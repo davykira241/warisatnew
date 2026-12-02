@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "1.0.0-beta.1",
+  "version": "2.0.0",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -41,7 +41,7 @@
           ]
         }
       ],
-      "artifactName": "Warisat-Setup-${version}-x64.${ext}",
+      "artifactName": "Warisat-Desktop-2.0-Setup-x64.${ext}",
       "extraResources": [
         {
           "from": "build/mpv/win-x64",

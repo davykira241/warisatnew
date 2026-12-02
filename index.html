@@ -933,15 +933,21 @@
             </p>
         </aside>
 
-        <!-- Cadre plein écran du flux TV -->
-        <iframe
+        <!-- Zone hôte du navigateur Electron -->
+        <div
             id="tv-frame"
+            role="region"
+            aria-label="Navigateur Warisat"
+            class="fixed inset-0 bg-black"
+        ></div>
+        <iframe
+            id="tv-frame-web"
             name="tv-frame"
             src="about:blank"
             title="Flux Warisat TV"
             allowfullscreen
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            class="w-full h-full border-0 bg-black block"
+            class="hidden w-full h-full border-0 bg-black"
         ></iframe>
 
         <section
@@ -1459,13 +1465,13 @@
                 const messageElement = document.getElementById('subscription-message');
                 if (messageElement) messageElement.textContent = message;
             }
-            const frame = document.getElementById('tv-frame');
-            if (frame) frame.src = 'about:blank';
+            if (window.warisatDesktop) void window.warisatDesktop.navigateTVUrl('about:blank');
             document.getElementById('auth-screen')?.classList.add('hidden');
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.remove('hidden');
+            window.requestAnimationFrame(syncDesktopBrowserBounds);
         }
 
         function updateSubscriptionNotice(user) {
@@ -1626,6 +1632,7 @@
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.add('hidden');
             document.getElementById('admin-panel')?.classList.remove('hidden');
+            window.requestAnimationFrame(syncDesktopBrowserBounds);
             try {
                 await syncUsersFromSupabase();
                 renderAdminUsers();
@@ -1649,6 +1656,7 @@
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.remove('hidden');
+            window.requestAnimationFrame(syncDesktopBrowserBounds);
 
             const adminBtn = document.getElementById('tv-admin-btn');
             if (adminBtn) {
@@ -1677,8 +1685,7 @@
             closeVypnDrawer();
             closeTVSettingsDrawer();
 
-            const frame = document.getElementById('tv-frame');
-            if (frame) frame.src = 'about:blank';
+            if (window.warisatDesktop) void window.warisatDesktop.navigateTVUrl('about:blank');
 
             const passInput = document.getElementById('auth-password');
             if (passInput) passInput.value = '';
@@ -1688,6 +1695,7 @@
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.add('hidden');
             document.getElementById('subscription-notice')?.classList.add('hidden');
+            window.requestAnimationFrame(syncDesktopBrowserBounds);
             document.getElementById('auth-screen')?.classList.remove('hidden');
             setAuthMode('login');
 
@@ -2038,9 +2046,8 @@
                 }
             });
 
-            const frame = document.getElementById('tv-frame');
-            if (frame && !document.getElementById('tv-interface')?.classList.contains('hidden')) {
-                frame.src = SERVERS[serverKey];
+            if (!document.getElementById('tv-interface')?.classList.contains('hidden')) {
+                void navigateTVUrl(SERVERS[serverKey]);
             }
 
             if (!silent) {
@@ -2065,6 +2072,23 @@
             return true;
         }
 
+        async function navigateTVUrl(url) {
+            if (window.warisatDesktop) {
+                try {
+                    await window.warisatDesktop.navigateTVUrl(url);
+                } catch (error) {
+                    console.error('Navigation du serveur impossible :', error);
+                    showToast('La navigation du serveur a échoué.');
+                    return false;
+                }
+                return true;
+            }
+
+            const frame = document.getElementById('tv-frame-web');
+            if (frame) frame.src = url;
+            return true;
+        }
+
         function openFilmsServer(silent = false) {
             void openExternalUrl(SERVERS.FILMS, silent ? '' : 'Films ouvert dans un nouvel onglet');
             resetInactivityTimer();
@@ -2084,18 +2108,8 @@
             }
 
             try {
-                const frameWindow = document.getElementById('tv-frame')?.contentWindow;
-                if (!frameWindow) throw new Error('Cadre de navigation indisponible.');
-                if (action === 'reload') {
-                    try {
-                        frameWindow.location.reload();
-                    } catch {
-                        const frame = document.getElementById('tv-frame');
-                        if (!frame || !SERVERS[activeServerKey]) throw new Error('Cadre de navigation indisponible.');
-                        frame.src = SERVERS[activeServerKey];
-                    }
-                } else {
-                    window.history[action]();
+                if (action === 'reload' && SERVERS[activeServerKey]) {
+                    await navigateTVUrl(SERVERS[activeServerKey]);
                 }
             } catch (error) {
                 console.error(`Navigation ${action} impossible :`, error);
@@ -2396,8 +2410,24 @@
 
         function handleDesktopPopup(request) {
             if (!request || typeof request.url !== 'string') return;
-            const frame = document.getElementById('tv-frame');
-            if (frame) frame.src = request.url;
+            void navigateTVUrl(request.url);
+        }
+
+        function syncDesktopBrowserBounds() {
+            if (!window.warisatDesktop) return;
+            const host = document.getElementById('tv-frame');
+            const tvInterface = document.getElementById('tv-interface');
+            if (!host || !tvInterface) return;
+            const rect = host.getBoundingClientRect();
+            const visible = !tvInterface.classList.contains('hidden') &&
+                document.visibilityState === 'visible';
+            void window.warisatDesktop.setBrowserVisible(visible);
+            void window.warisatDesktop.setBrowserBounds({
+                x: Math.max(0, Math.round(rect.left)),
+                y: Math.max(0, Math.round(rect.top)),
+                width: Math.max(0, Math.round(rect.width)),
+                height: Math.max(0, Math.round(rect.height))
+            });
         }
 
         // ==================== INITIALISATION PRINCIPALE ====================
@@ -2406,6 +2436,21 @@
             cachedUsers = getUsersDB();
             currentSession = null;
             loadAppearancePreviews();
+            const desktopFrame = document.getElementById('tv-frame');
+            const webFrame = document.getElementById('tv-frame-web');
+            if (window.warisatDesktop) {
+                desktopFrame?.classList.remove('hidden');
+                webFrame?.classList.add('hidden');
+            } else {
+                desktopFrame?.classList.add('hidden');
+                webFrame?.classList.remove('hidden');
+            }
+            if (window.warisatDesktop && 'ResizeObserver' in window) {
+                const browserResizeObserver = new ResizeObserver(syncDesktopBrowserBounds);
+                if (desktopFrame) browserResizeObserver.observe(desktopFrame);
+            }
+            window.addEventListener('resize', syncDesktopBrowserBounds);
+            document.addEventListener('fullscreenchange', syncDesktopBrowserBounds);
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');

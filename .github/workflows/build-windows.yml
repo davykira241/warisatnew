@@ -5,12 +5,14 @@ on:
     branches:
       - main
       - desktop-streaming-engine
+      - warisat-desktop-2.0
     tags:
       - 'v*'
   pull_request:
     branches:
       - main
       - desktop-streaming-engine
+      - warisat-desktop-2.0
   workflow_dispatch:
 
 permissions:
@@ -44,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           $version = node -p "require('./package.json').version"
-          $installer = "dist-app/Warisat-Setup-$version-x64.exe"
+          $installer = "dist-app/Warisat-Desktop-2.0-Setup-x64.exe"
           if (-not (Test-Path $installer)) {
             throw "Installateur absent: $installer"
           }
@@ -56,8 +58,8 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Warisat-Setup-x64-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist-app/Warisat-Setup-*-x64.exe
+          name: Warisat-Desktop-2.0-Setup-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist-app/Warisat-Desktop-2.0-Setup-x64.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -71,13 +73,13 @@ jobs:
       - name: Download installer artifact
         uses: actions/download-artifact@v4
         with:
-          name: Warisat-Setup-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          name: Warisat-Desktop-2.0-Setup-x64-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-app
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Warisat ${{ github.ref_name }}
-          files: dist-app/Warisat-Setup-*-x64.exe
+          files: dist-app/Warisat-Desktop-2.0-Setup-x64.exe
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

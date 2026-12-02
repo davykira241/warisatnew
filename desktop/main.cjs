@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
@@ -8,10 +8,16 @@ const { isBlockedAdUrl } = require('./ad-block.cjs');
 const { DevtoolsMonitor } = require('./network/devtools-monitor.cjs');
 const { StreamManager } = require('./streaming/stream-manager.cjs');
 const { MpvManager, findMpvExecutable } = require('./mpv/mpv-manager.cjs');
+const { TabManager } = require('./navigation/tab-manager.cjs');
+const { NavigationManager } = require('./navigation/navigation-manager.cjs');
+const { PopupManager } = require('./navigation/popup-manager.cjs');
 
 let mainWindow;
 let monitor;
 let streamManager;
+let tabManager;
+let navigationManager;
+let popupManager;
 let adBlockEnabled = false;
 let isQuitting = false;
 const mpvManager = new MpvManager({
@@ -42,6 +48,9 @@ function createWindow() {
         minWidth: 800,
         minHeight: 500,
         backgroundColor: '#050507',
+        frame: false,
+        titleBarStyle: 'hidden',
+        autoHideMenuBar: true,
         webPreferences: {
             preload: path.join(__dirname, 'preload.cjs'),
             contextIsolation: true,
@@ -50,12 +59,7 @@ function createWindow() {
             webSecurity: true
         }
     });
-
-    monitor = new DevtoolsMonitor(mainWindow.webContents, {
-        onMediaDetected: stream => sendToMain('media-stream-detected', stream),
-        onError: () => sendToMain('network-monitor-status', { status: 'limited' })
-    });
-    void monitor.attach();
+    Menu.setApplicationMenu(null);
 
     const appDocumentUrl = pathToFileURL(path.join(app.getAppPath(), 'index.html')).href;
     mainWindow.webContents.on('will-navigate', (event, url) => {
@@ -65,17 +69,7 @@ function createWindow() {
         if (isMainFrame && url !== appDocumentUrl) event.preventDefault();
     });
 
-    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-        const normalizedUrl = normalizeHttpUrl(url);
-        if (normalizedUrl) {
-            if (isDirectMediaUrl(normalizedUrl)) {
-                monitor?.offerPopup(normalizedUrl);
-            } else {
-                sendToMain('popup-requested', { url: normalizedUrl, isMedia: false });
-            }
-        }
-        return { action: 'deny' };
-    });
+    mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
         if (errorCode !== -3) {
@@ -91,6 +85,9 @@ function createWindow() {
     mainWindow.on('closed', () => {
         monitor?.detach();
         monitor = null;
+        tabManager?.destroy();
+        tabManager = null;
+        navigationManager = null;
         mainWindow = null;
     });
 }
@@ -143,18 +140,31 @@ ipcMain.handle('set-ad-block-enabled', (event, enabled) => {
 
 ipcMain.handle('navigate-tv-frame', async (event, action) => {
     assertTrustedFrame(event);
-    const commands = {
-        back: 'history.back()',
-        forward: 'history.forward()',
-        reload: 'location.reload()'
-    };
-    if (typeof action !== 'string' || !Object.hasOwn(commands, action)) {
+    if (typeof action !== 'string' || !['back', 'forward', 'reload'].includes(action)) {
         throw new Error('Commande de navigation invalide.');
     }
+    if (action === 'back') navigationManager.goBack();
+    if (action === 'forward') navigationManager.goForward();
+    if (action === 'reload') navigationManager.reload();
+    return { success: true };
+});
 
-    const frame = event.sender.mainFrame.frames.find(child => child.name === 'tv-frame');
-    if (!frame) throw new Error('Le cadre du serveur TV est indisponible.');
-    await frame.executeJavaScript(commands[action], true);
+ipcMain.handle('navigate-tv-url', async (event, value) => {
+    assertTrustedFrame(event);
+    if (!navigationManager) throw new Error('Le navigateur intégré n’est pas prêt.');
+    await navigationManager.navigate(value);
+    return { success: true };
+});
+
+ipcMain.handle('set-browser-bounds', (event, bounds) => {
+    assertTrustedFrame(event);
+    tabManager?.setBounds(bounds);
+    return { success: true };
+});
+
+ipcMain.handle('set-browser-visible', (event, visible) => {
+    assertTrustedFrame(event);
+    tabManager?.setVisible(Boolean(visible));
     return { success: true };
 });
 
@@ -167,14 +177,85 @@ ipcMain.handle('open-external-url', async (event, value) => {
 });
 
 app.whenReady().then(() => {
-    streamManager = new StreamManager({
-        mpvManager,
-        electronSession: session.defaultSession
+    const browserSession = session.fromPartition('persist:warisat-browser', { cache: true });
+    browserSession.setPermissionRequestHandler((webContents, permission, callback) => {
+        const allowed = ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
+        callback(Boolean(allowed));
     });
-    session.defaultSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+    browserSession.setPermissionCheckHandler((_webContents, permission) => {
+        return ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
+    });
+    browserSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
         callback({ cancel: adBlockEnabled && isBlockedAdUrl(details.url) });
     });
+
+    streamManager = new StreamManager({
+        mpvManager,
+        electronSession: browserSession
+    });
     createWindow();
+
+    tabManager = new TabManager({
+        browserWindow: mainWindow,
+        electronSession: browserSession,
+        onViewCreated: view => {
+            view.webContents.setWindowOpenHandler(details => popupManager.handlePopup(details));
+            view.webContents.on('will-navigate', (event, url) => {
+                try {
+                    if (!['http:', 'https:'].includes(new URL(url).protocol) && url !== 'about:blank') {
+                        event.preventDefault();
+                    }
+                } catch {
+                    event.preventDefault();
+                }
+            });
+            view.webContents.on('will-frame-navigate', (event, url) => {
+                try {
+                    if (!['http:', 'https:'].includes(new URL(url).protocol)) event.preventDefault();
+                } catch {
+                    event.preventDefault();
+                }
+            });
+            view.webContents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
+                if (isMainFrame && !isInPlace) sendToMain('browser-navigation-started', { url });
+            });
+            view.webContents.on('did-navigate', (_event, url) => {
+                sendToMain('browser-navigation-state', navigationManager.getNavigationState());
+                sendToMain('browser-navigation-did-navigate', { url });
+            });
+            view.webContents.on('did-navigate-in-page', (_event, url) => {
+                sendToMain('browser-navigation-state', navigationManager.getNavigationState());
+                sendToMain('browser-navigation-did-navigate', { url });
+            });
+            view.webContents.on('did-fail-load', (_event, errorCode, errorDescription, url, isMainFrame) => {
+                if (isMainFrame && errorCode !== -3) {
+                    sendToMain('network-load-error', {
+                        code: errorCode,
+                        description: String(errorDescription || 'Erreur réseau').slice(0, 160),
+                        isMainFrame: true
+                    });
+                }
+            });
+        },
+        onViewActivated: () => {
+            if (monitor) monitor.detach();
+            const activeView = tabManager.getActiveView();
+            if (!activeView) return;
+            monitor = new DevtoolsMonitor(activeView.webContents, {
+                onMediaDetected: stream => sendToMain('media-stream-detected', stream),
+                onError: () => sendToMain('network-monitor-status', { status: 'limited' })
+            });
+            void monitor.attach();
+            sendToMain('browser-navigation-state', navigationManager.getNavigationState());
+        }
+    });
+    navigationManager = new NavigationManager({ tabManager });
+    popupManager = new PopupManager({
+        tabManager,
+        onPopup: request => sendToMain('popup-requested', { ...request, isMedia: false }),
+        onMediaPopup: url => monitor?.offerPopup(url)
+    });
+    tabManager.createTab({ activate: true });
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
