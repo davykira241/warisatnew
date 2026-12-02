@@ -84,7 +84,7 @@ La distribution MPV est épinglée dans [`scripts/prepare-mpv.ps1`](./scripts/pr
 
 ### CI et publication
 
-Le workflow [build-windows.yml](./.github/workflows/build-windows.yml) exécute les tests et génère un artifact `.exe` téléchargeable sur les exécutions Actions. Un tag de version `v*` publie également l’installateur dans une GitHub Release. Le workflow n’a pas été exécuté depuis cet environnement; aucun `.exe` ou lien de Release n’est donc annoncé comme disponible.
+Le workflow [build-windows.yml](./.github/workflows/build-windows.yml) exécute les tests et génère un artifact `.exe` téléchargeable sur les exécutions Actions. Un tag `v*` publie l’installateur dans une GitHub Release; les tags avec suffixe, par exemple `v1.0.0-beta.1`, sont publiés comme préversions et les tags sans suffixe comme versions stables.
 
 ### Protocole de validation manuelle
 
