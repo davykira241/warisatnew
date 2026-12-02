@@ -5,9 +5,11 @@
   "main": "desktop/main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test desktop/*.test.cjs",
+    "test": "node --test \"desktop/**/*.test.cjs\"",
+    "prepare:mpv": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-mpv.ps1",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
+    "dist:win64": "npm run prepare:mpv && electron-builder --win nsis --x64",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux"
   },
@@ -26,10 +28,33 @@
       "index.html",
       "supabase-config.js",
       "image/**/*",
-      "!desktop/*.test.cjs"
+      "!desktop/*.test.cjs",
+      "!desktop/**/*.test.cjs",
+      "!desktop/tests/**/*"
     ],
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Warisat-Setup-${version}-x64.${ext}",
+      "extraResources": [
+        {
+          "from": "build/mpv/win-x64",
+          "to": "mpv"
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "perMachine": false
     },
     "mac": {
       "target": "dmg"

@@ -1,19 +1,24 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function subscribe(channel, callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
+}
+
 contextBridge.exposeInMainWorld('warisatDesktop', {
-    onPopupRequested(callback) {
-        ipcRenderer.on('popup-requested', (_event, request) => callback(request));
-    },
-    playWithMpv(url) {
-        return ipcRenderer.invoke('play-with-mpv', url);
-    },
-    setAdBlockEnabled(enabled) {
-        return ipcRenderer.invoke('set-ad-block-enabled', enabled);
-    },
-    navigateTVFrame(action) {
-        return ipcRenderer.invoke('navigate-tv-frame', action);
-    },
-    openExternalUrl(url) {
-        return ipcRenderer.invoke('open-external-url', url);
-    }
+    onPopupRequested: callback => subscribe('popup-requested', callback),
+    onMediaStreamDetected: callback => subscribe('media-stream-detected', callback),
+    onPlayerStateChanged: callback => subscribe('mpv-state-changed', callback),
+    onNetworkLoadError: callback => subscribe('network-load-error', callback),
+    onNetworkMonitorStatus: callback => subscribe('network-monitor-status', callback),
+    playWithMpv: url => ipcRenderer.invoke('play-with-mpv', url),
+    playDetectedStream: streamId => ipcRenderer.invoke('play-detected-stream', streamId),
+    copyDetectedStream: streamId => ipcRenderer.invoke('copy-detected-stream', streamId),
+    commandMpv: command => ipcRenderer.invoke('mpv-command', command),
+    getMpvStatus: () => ipcRenderer.invoke('mpv-status'),
+    setAdBlockEnabled: enabled => ipcRenderer.invoke('set-ad-block-enabled', enabled),
+    navigateTVFrame: action => ipcRenderer.invoke('navigate-tv-frame', action),
+    openExternalUrl: url => ipcRenderer.invoke('open-external-url', url)
 });

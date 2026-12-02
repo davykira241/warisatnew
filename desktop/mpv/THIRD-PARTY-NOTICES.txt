@@ -1,0 +1,24 @@
+WariSat Desktop bundles the Windows x64 mpv command-line player from the
+shinchiro/mpv-winbuild-cmake project. The binary is an unmodified upstream
+build. Its source archive, build recipe, and SHA-256 are pinned by
+scripts/prepare-mpv.ps1.
+
+mpv is distributed under GPL-2.0-or-later by default (see the accompanying
+LICENSE.GPL and Copyright files). The build recipe links a collection of
+third-party multimedia and system libraries, including FFmpeg, libass,
+libplacebo, libarchive, libbluray, libdvdnav, libdvdread, libjpeg, libpng,
+libcurl, LuaJIT, SDL2, shaderc, Vulkan-Headers/Loader, and others. Their source
+repositories and build configuration are documented at:
+
+https://github.com/shinchiro/mpv-winbuild-cmake/tree/20261111/packages
+https://github.com/mpv-player/mpv/tree/bcde6b93cc
+
+The relevant LGPL license text is included as LICENSE.LGPL. The separate
+d3dcompiler_43.dll is a Microsoft DirectX runtime component. The upstream .7z
+archive does not include its license text; confirm Microsoft's applicable
+DirectX SDK redistributable terms before publishing the installer.
+
+This notice is informational and is not legal advice. Before publishing a
+binary release, retain the pinned upstream source/build materials and verify
+that the corresponding source-code and offer obligations for every statically
+linked component are met.

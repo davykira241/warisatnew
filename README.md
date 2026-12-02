@@ -48,16 +48,44 @@ select * from public.renew_warisat_subscription('client@example.com', 30);
 
 Pour supprimer un compte, supprimez-le dans **Authentication → Users**. La clé étrangère supprime automatiquement son profil. Les fonctions SQL de blocage et de renouvellement sont exécutables par `postgres` (SQL Editor) et `service_role`, pas par les utilisateurs du site. Exécutez de nouveau [`supabase/schema.sql`](./supabase/schema.sql) pour installer ces fonctions si le schéma avait déjà été appliqué.
 
-## Lecteur vidéo et application MPV
+## WariSat Desktop et streaming
 
-La version web inclut un lecteur HTML5 pour les URL directes de vidéo et les flux HLS. Les formats disponibles dépendent du navigateur; le serveur du flux doit autoriser la lecture depuis le site (CORS). La page ne peut pas lire ni réécrire les liens ouverts par les sites tiers intégrés dans l’iframe, car ils sont d’une autre origine.
+La version Web conserve le lecteur HTML5 et HLS.js; elle reste soumise aux formats du navigateur, aux règles CORS et aux protections HTTP/HTTPS. Le navigateur Electron conserve `contextIsolation`, `sandbox`, `nodeIntegration: false` et `webSecurity: true`. Il ne désactive pas les protections Chromium.
 
-La version desktop intercepte les ouvertures de nouvelle fenêtre des sites intégrés : les pages sont chargées dans la fenêtre Warisat et les URL directes de vidéo sont envoyées à MPV. MPV doit être installé séparément et accessible dans le `PATH` (`mpv` sur Linux/macOS, `mpv.exe` sur Windows). Pour indiquer un autre emplacement, définissez `MPV_PATH`.
+Dans Desktop, le moniteur CDP observe les événements réseau des frames et cibles enfants attachées. Il classe les manifestes HLS/DASH et les médias directs et présente une action manuelle lorsqu’une requête média échoue avec un motif de blocage. Aucun flux détecté n’est lancé automatiquement. Les URL affichées masquent les paramètres de requête; le bouton de copie et l’action de lecture utilisent la valeur intacte.
+
+MPV est lancé dans une fenêtre indépendante. Pour les flux détectés dans la session Electron, WariSat transmet uniquement le User-Agent, Referer et Origin autorisés ainsi que les cookies applicables au domaine du flux. Les cookies sont conservés dans un fichier temporaire privé, puis supprimés à l’arrêt. Les en-têtes Authorization et les cookies d’autres domaines ne sont pas transmis. La lecture ne contourne ni DRM ni autorisation d’accès.
+
+Les limites restent liées au serveur, à l’authentification permise, aux formats/codecs de la distribution MPV et aux pilotes Windows. Le MPV upstream épinglé importe notamment le chargeur Vulkan du système; son absence sur une installation Windows peut empêcher son démarrage. Il faut donc effectuer le test sur une installation propre avec les pilotes graphiques visés avant publication.
+
+### Développement
 
 ```sh
-npm install
+npm ci
 npm start
 npm test
 ```
 
-Pour créer le paquet de la plateforme courante, lancez `npm run dist`. Les paquets ciblés se créent avec `npm run dist:win`, `npm run dist:mac` ou `npm run dist:linux`; la compilation de chaque cible doit être réalisée sur un environnement compatible avec cette plateforme. L’application desktop charge les mêmes fichiers locaux que le site et utilise la configuration publique de Supabase dans `supabase-config.js`.
+En développement, MPV peut être sélectionné par `MPV_PATH`; sur les builds Windows il est préparé depuis la distribution upstream épinglée ci-dessous. Supabase et HLS.js sont encore chargés depuis un CDN, comme dans la version Web, et nécessitent une connexion Internet. La clé Supabase intégrée est une clé publique anon/publishable; ne jamais y mettre `service_role`.
+
+### Générer l’installateur Windows x64
+
+Exécuter sur Windows x64 avec Node.js 22 et PowerShell :
+
+```powershell
+npm ci
+npm test
+npm run dist:win64
+```
+
+`dist:win64` prépare MPV et ses fichiers de licence, vérifie le SHA-256 de l’archive upstream et son architecture PE x64, puis lance electron-builder/NSIS. Le résultat attendu est `dist-app/Warisat-Setup-<version-package.json>-x64.exe`. NSIS permet de choisir le dossier d’installation et crée les raccourcis Bureau et Menu Démarrer. Les paramètres restent dans le profil utilisateur Electron et ne sont pas supprimés lors d’une mise à jour.
+
+La distribution MPV est épinglée dans [`scripts/prepare-mpv.ps1`](./scripts/prepare-mpv.ps1) sur le paquet `mpv-x86_64-20261111-git-bcde6b93cc.7z` de [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111). Le script vérifie le SHA-256 publié par GitHub et récupère les notices/licences mpv correspondantes. Les fichiers générés dans `build/mpv/win-x64` ne sont pas suivis par Git. Voir [`desktop/mpv/THIRD-PARTY-NOTICES.txt`](./desktop/mpv/THIRD-PARTY-NOTICES.txt); les obligations de source correspondante pour toutes les dépendances statiquement liées doivent être satisfaites avant diffusion commerciale ou publique. L’installateur n’est pas signé Authenticode.
+
+### CI et publication
+
+Le workflow [build-windows.yml](./.github/workflows/build-windows.yml) exécute les tests et génère un artifact `.exe` téléchargeable sur les exécutions Actions. Un tag de version `v*` publie également l’installateur dans une GitHub Release. Le workflow n’a pas été exécuté depuis cet environnement; aucun `.exe` ou lien de Release n’est donc annoncé comme disponible.
+
+### Protocole de validation manuelle
+
+Suivre [`desktop/tests/manual-test-plan.md`](./desktop/tests/manual-test-plan.md) pour les flux HTTP/HTTPS, HLS/DASH, redirections, cookies, navigation, Supabase et l’installation Windows. Les tests unitaires Node.js ne remplacent pas un essai d’installation propre ni le test CDP sur une page intégrée réelle.

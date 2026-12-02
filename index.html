@@ -659,6 +659,19 @@
                 <button type="button" onclick="dismissSubscriptionNotice()" aria-label="Fermer le rappel d’abonnement" class="shrink-0 text-amber-200/70 hover:text-white">✕</button>
             </div>
         </div>
+        <aside id="media-detected-notice" role="status" aria-live="polite" class="hidden fixed bottom-20 left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 rounded-xl border border-amber-400/30 bg-neutral-950/95 p-4 text-amber-50 shadow-2xl backdrop-blur">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="min-w-0">
+                    <p id="media-detected-title" class="text-sm font-semibold">Flux vidéo bloqué par le navigateur. Lecture alternative disponible.</p>
+                    <p id="media-detected-details" class="mt-1 truncate text-xs text-neutral-400"></p>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                    <button type="button" onclick="copyDetectedStream()" class="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10">Copier l’URL</button>
+                    <button type="button" onclick="playDetectedStream()" class="rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black hover:bg-amber-400">Lire avec WariSat</button>
+                    <button type="button" onclick="dismissDetectedStream()" aria-label="Fermer la notification" class="rounded-lg px-2 py-2 text-sm text-neutral-400 hover:bg-white/10 hover:text-white">✕</button>
+                </div>
+            </div>
+        </aside>
 
         <!-- Zone de détection du survol supérieur -->
         <div
@@ -969,6 +982,11 @@
                         Lire la vidéo
                     </button>
                 </form>
+                <div id="desktop-mpv-controls" class="hidden items-center gap-2">
+                    <span id="desktop-mpv-status" class="mr-auto text-xs text-neutral-400">MPV prêt</span>
+                    <button type="button" onclick="controlMpv('toggle-pause')" class="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10">Pause / Reprendre</button>
+                    <button type="button" onclick="controlMpv('stop')" class="rounded-lg border border-red-500/30 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/15">Arrêter MPV</button>
+                </div>
                 <video
                     id="video-player"
                     controls
@@ -1055,6 +1073,7 @@
         let subscriptionCheckTimer = null;
         let subscriptionCheckInProgress = false;
         let toastTimer = null;
+        let detectedStreamId = null;
 
         function loadStoredSupabaseConfig() {
             try {
@@ -2202,8 +2221,9 @@
             if (!modal || !mode) return;
 
             mode.textContent = window.warisatDesktop
-                ? 'Les flux s’ouvrent dans MPV installé sur cet appareil.'
+                ? 'Les flux s’ouvrent dans le lecteur MPV fourni avec WariSat Desktop.'
                 : 'Lecteur intégré au navigateur · collez une URL directe de vidéo ou de flux HLS.';
+            document.getElementById('desktop-mpv-controls')?.classList.toggle('hidden', !window.warisatDesktop);
             modal.classList.remove('hidden');
             document.getElementById('video-player-url')?.focus();
             resetInactivityTimer();
@@ -2232,6 +2252,73 @@
                 console.error('Impossible de démarrer MPV :', error);
                 showToast(error.message || 'Impossible de démarrer MPV');
                 return false;
+            }
+
+            function handleDetectedMedia(stream) {
+                if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
+                detectedStreamId = stream.id;
+                document.getElementById('media-detected-title').textContent = stream.blockedReason === 'mixed-content'
+                    ? 'Flux vidéo bloqué par le navigateur. Lecture alternative disponible.'
+                    : 'Flux vidéo détecté. Lecture alternative disponible.';
+                const details = [stream.type, stream.pageOrigin, stream.blockedReason]
+                    .filter(Boolean)
+                    .join(' · ');
+                document.getElementById('media-detected-details').textContent = `${stream.url}${details ? ` · ${details}` : ''}`;
+                document.getElementById('media-detected-notice')?.classList.remove('hidden');
+            }
+
+            function dismissDetectedStream() {
+                document.getElementById('media-detected-notice')?.classList.add('hidden');
+                detectedStreamId = null;
+            }
+
+            async function playDetectedStream() {
+                if (!detectedStreamId || !window.warisatDesktop) return;
+                const streamId = detectedStreamId;
+                document.getElementById('video-player-modal')?.classList.remove('hidden');
+                document.getElementById('video-player-mode').textContent = 'Transmission du flux détecté au lecteur MPV fourni avec WariSat.';
+                document.getElementById('video-player-status').textContent = 'Ouverture du flux dans MPV…';
+                try {
+                    await window.warisatDesktop.playDetectedStream(streamId);
+                    document.getElementById('video-player-status').textContent = 'Le flux a été transmis à MPV.';
+                    document.getElementById('desktop-mpv-status').textContent = 'Lecture MPV en cours';
+                    dismissDetectedStream();
+                } catch (error) {
+                    console.error('Impossible de transmettre le flux détecté à MPV :', error);
+                    document.getElementById('video-player-status').textContent = error.message || 'Impossible de démarrer la lecture alternative.';
+                }
+            }
+
+            async function copyDetectedStream() {
+                if (!detectedStreamId || !window.warisatDesktop) return;
+                try {
+                    await window.warisatDesktop.copyDetectedStream(detectedStreamId);
+                    showToast('URL du flux copiée');
+                } catch (error) {
+                    console.error('Impossible de copier l’URL du flux :', error);
+                    showToast(error.message || 'Impossible de copier cette URL.');
+                }
+            }
+
+            async function controlMpv(command) {
+                if (!window.warisatDesktop) return;
+                try {
+                    await window.warisatDesktop.commandMpv(command);
+                    if (command === 'stop') document.getElementById('desktop-mpv-status').textContent = 'Lecture arrêtée';
+                } catch (error) {
+                    console.error('Commande MPV impossible :', error);
+                    document.getElementById('desktop-mpv-status').textContent = error.message || 'Commande MPV indisponible.';
+                }
+            }
+
+            function updateDesktopPlayerState(state) {
+                const status = document.getElementById('desktop-mpv-status');
+                if (!status || !state) return;
+                status.textContent = state.state === 'playing'
+                    ? 'Lecture MPV en cours'
+                    : state.state === 'error'
+                        ? state.message || 'Erreur de démarrage MPV'
+                        : 'MPV arrêté';
             }
         }
 
@@ -2309,11 +2396,6 @@
 
         function handleDesktopPopup(request) {
             if (!request || typeof request.url !== 'string') return;
-            if (request.isMedia) {
-                void launchWithMpv(request.url);
-                return;
-            }
-
             const frame = document.getElementById('tv-frame');
             if (frame) frame.src = request.url;
         }
@@ -2349,6 +2431,16 @@
             });
 
             window.warisatDesktop?.onPopupRequested(handleDesktopPopup);
+            window.warisatDesktop?.onMediaStreamDetected(handleDetectedMedia);
+            window.warisatDesktop?.onPlayerStateChanged(updateDesktopPlayerState);
+            window.warisatDesktop?.onNetworkLoadError(error => {
+                if (error?.code !== undefined) {
+                    showToast(`Erreur réseau ${error.code}${error.description ? ` · ${error.description}` : ''}`);
+                }
+            });
+            window.warisatDesktop?.onNetworkMonitorStatus(() => {
+                showToast('La surveillance des flux est partiellement indisponible.');
+            });
 
             window.addEventListener('pageshow', () => {
                 if (!currentSession && document.getElementById('subscription-screen')?.classList.contains('hidden')) {

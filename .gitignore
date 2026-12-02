@@ -1,3 +1,4 @@
 node_modules/
 /dist-app/
+/build/mpv/win-x64/
 /supabase/.temp/
