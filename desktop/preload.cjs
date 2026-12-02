@@ -26,5 +26,10 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     navigateTVUrl: url => ipcRenderer.invoke('navigate-tv-url', url),
     setBrowserBounds: bounds => ipcRenderer.invoke('set-browser-bounds', bounds),
     setBrowserVisible: visible => ipcRenderer.invoke('set-browser-visible', visible),
+    minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximizeWindow: () => ipcRenderer.invoke('window:toggle-maximize'),
+    closeWindow: () => ipcRenderer.invoke('window:close'),
+    getWindowState: () => ipcRenderer.invoke('window:get-state'),
+    onWindowStateChanged: callback => subscribe('window-state-changed', callback),
     openExternalUrl: url => ipcRenderer.invoke('open-external-url', url)
 });

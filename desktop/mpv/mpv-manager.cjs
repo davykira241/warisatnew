@@ -46,11 +46,30 @@ function findMpvExecutable({
     return null;
 }
 
+function formatNativeWindowHandle(handle) {
+    if (!Buffer.isBuffer(handle) || ![4, 8].includes(handle.length)) {
+        throw new Error('Le handle natif de la fenêtre MPV est invalide.');
+    }
+    const windowId = handle.length === 8
+        ? handle.readBigUInt64LE(0)
+        : BigInt(handle.readUInt32LE(0));
+    if (windowId === 0n) throw new Error('Le handle natif de la fenêtre MPV est nul.');
+    return windowId.toString();
+}
+
 class MpvManager {
-    constructor({ executable = findMpvExecutable(), spawnProcess = spawn, onStateChange = () => {} } = {}) {
+    constructor({
+        executable = findMpvExecutable(),
+        spawnProcess = spawn,
+        onStateChange = () => {},
+        platform = process.platform,
+        getWindowHandle = () => null
+    } = {}) {
         this.executable = executable;
         this.spawnProcess = spawnProcess;
         this.onStateChange = onStateChange;
+        this.platform = platform;
+        this.getWindowHandle = getWindowHandle;
         this.current = null;
         this.sequence = 0;
     }
@@ -63,8 +82,12 @@ class MpvManager {
         }
 
         await this.stop();
+        const handle = this.platform === 'win32' ? this.getWindowHandle() : null;
+        const windowId = handle === null || handle === undefined
+            ? null
+            : formatNativeWindowHandle(handle);
         const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-mpv-'));
-        const ipcAddress = process.platform === 'win32'
+        const ipcAddress = this.platform === 'win32'
             ? `\\\\.\\pipe\\warisat-mpv-${process.pid}-${++this.sequence}`
             : path.join(tempDirectory, 'mpv.sock');
         const cookieFile = cookies.length ? path.join(tempDirectory, 'cookies.txt') : null;
@@ -80,6 +103,7 @@ class MpvManager {
         }
 
         const args = [
+            ...(windowId ? [`--wid=${windowId}`] : []),
             '--force-window=yes',
             `--input-ipc-server=${ipcAddress}`,
             `--include=${configFile}`,

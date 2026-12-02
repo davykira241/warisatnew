@@ -21,6 +21,8 @@
             overflow-x: hidden;
             user-select: none;
         }
+        .desktop-titlebar-drag { app-region: drag; }
+        .desktop-window-controls, .desktop-window-controls button { app-region: no-drag; }
 
         /* Mouvement panoramique subtil du mur de programmes en arrière-plan */
         @keyframes bgPanSlow {
@@ -653,6 +655,17 @@
 
     <!-- ==================== INTERFACE SMART TV WARISAT ==================== -->
     <div id="tv-interface" class="hidden fixed inset-0 z-30 bg-black overflow-hidden">
+        <header id="desktop-titlebar" class="fixed top-0 left-0 right-0 h-10 z-[70] flex items-center justify-between border-b border-white/10 bg-neutral-950 px-3 text-neutral-200">
+            <div class="desktop-titlebar-drag flex min-w-0 flex-1 items-center gap-2">
+                <span class="h-2 w-2 rounded-full bg-red-600"></span>
+                <span class="text-xs font-black tracking-[0.18em]">WARISAT</span>
+            </div>
+            <div class="desktop-window-controls flex shrink-0 items-center gap-1">
+                <button type="button" data-window-action="minimize" aria-label="Minimiser" title="Minimiser" class="h-8 w-10 text-neutral-300 hover:bg-white/10">−</button>
+                <button type="button" data-window-action="toggle-maximize" aria-label="Agrandir" title="Agrandir" class="h-8 w-10 text-neutral-300 hover:bg-white/10">□</button>
+                <button type="button" data-window-action="close" aria-label="Fermer" title="Fermer" class="h-8 w-10 text-neutral-300 hover:bg-red-600">×</button>
+            </div>
+        </header>
         <div id="subscription-notice" role="status" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-xl rounded-xl border border-amber-400/25 bg-neutral-950/95 px-4 py-3 text-sm text-amber-100 shadow-xl">
             <div class="flex items-start justify-between gap-4">
                 <p id="subscription-notice-text" class="leading-relaxed"></p>
@@ -677,14 +690,14 @@
         <div
             id="top-hover-zone"
             onmouseenter="handleTopZoneHover()"
-            class="fixed top-0 left-0 right-0 h-5 z-50"
+            class="fixed top-10 left-0 right-0 h-6 z-[55]"
         ></div>
 
         <!-- Barre de navigation supérieure Warisat -->
         <header
             id="tv-top-bar"
             onmouseenter="resetInactivityTimer()"
-            class="fixed top-3 left-1/2 -translate-x-1/2 z-40 w-[96%] max-w-5xl rounded-2xl bg-black/75 hover:bg-black/88 backdrop-blur-xl border border-red-600/35 shadow-[0_12px_40px_rgba(0,0,0,0.85)] px-3 sm:px-5 py-2.5 transition-all duration-300"
+            class="fixed top-12 left-1/2 -translate-x-1/2 z-40 w-[96%] max-w-5xl rounded-2xl bg-black/75 hover:bg-black/88 backdrop-blur-xl border border-red-600/35 shadow-[0_12px_40px_rgba(0,0,0,0.85)] px-3 sm:px-5 py-2.5 transition-all duration-300"
         >
             <div class="flex flex-nowrap items-center justify-between gap-2 overflow-x-auto">
                 <!-- Marque Warisat -->
@@ -935,20 +948,25 @@
 
         <!-- Zone hôte du navigateur Electron -->
         <div
-            id="tv-frame"
-            role="region"
-            aria-label="Navigateur Warisat"
-            class="fixed inset-0 bg-black"
-        ></div>
-        <iframe
-            id="tv-frame-web"
-            name="tv-frame"
-            src="about:blank"
-            title="Flux Warisat TV"
-            allowfullscreen
-            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            class="hidden w-full h-full border-0 bg-black"
-        ></iframe>
+            id="browser-viewport"
+            class="fixed left-0 right-0 bottom-0 top-16 bg-black"
+        >
+            <div
+                id="tv-frame"
+                role="region"
+                aria-label="Navigateur Warisat"
+                class="absolute inset-0 bg-black"
+            ></div>
+            <iframe
+                id="tv-frame-web"
+                name="tv-frame"
+                src="about:blank"
+                title="Flux Warisat TV"
+                allowfullscreen
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                class="hidden absolute inset-0 w-full h-full border-0 bg-black"
+            ></iframe>
+        </div>
 
         <section
             id="video-player-modal"
@@ -2124,6 +2142,7 @@
             menuHidden = false;
             bar.classList.remove('opacity-0', '-translate-y-24', 'pointer-events-none');
             bar.classList.add('opacity-100', 'translate-y-0');
+            window.requestAnimationFrame(syncDesktopBrowserBounds);
             if (startTimer) {
                 resetInactivityTimer();
             }
@@ -2138,6 +2157,7 @@
             menuHidden = true;
             bar.classList.remove('opacity-100', 'translate-y-0');
             bar.classList.add('opacity-0', '-translate-y-24', 'pointer-events-none');
+            window.requestAnimationFrame(syncDesktopBrowserBounds);
         }
 
         function handleTopZoneHover() {
@@ -2413,11 +2433,45 @@
             void navigateTVUrl(request.url);
         }
 
+        function initDesktopWindowControls() {
+            if (!window.warisatDesktop) return;
+            document.querySelectorAll('[data-window-action]').forEach(button => {
+                button.addEventListener('click', () => {
+                    const action = button.dataset.windowAction;
+                    if (action === 'minimize') void window.warisatDesktop.minimizeWindow();
+                    if (action === 'toggle-maximize') void window.warisatDesktop.toggleMaximizeWindow();
+                    if (action === 'close') void window.warisatDesktop.closeWindow();
+                });
+            });
+            const updateWindowControls = state => {
+                if (!state || state.closed) return;
+                const maximizeButton = document.querySelector('[data-window-action="toggle-maximize"]');
+                if (maximizeButton) {
+                    maximizeButton.textContent = state.maximized ? '❐' : '□';
+                    maximizeButton.setAttribute('aria-label', state.maximized ? 'Restaurer' : 'Agrandir');
+                    maximizeButton.title = state.maximized ? 'Restaurer' : 'Agrandir';
+                }
+                window.requestAnimationFrame(syncDesktopBrowserBounds);
+            };
+            window.warisatDesktop.onWindowStateChanged(updateWindowControls);
+            void window.warisatDesktop.getWindowState().then(updateWindowControls);
+        }
+
         function syncDesktopBrowserBounds() {
             if (!window.warisatDesktop) return;
-            const host = document.getElementById('tv-frame');
+            const host = document.getElementById('browser-viewport');
             const tvInterface = document.getElementById('tv-interface');
             if (!host || !tvInterface) return;
+            const permanentTitlebar = document.getElementById('desktop-titlebar');
+            const menu = document.getElementById('tv-top-bar');
+            const baseTop = permanentTitlebar ? permanentTitlebar.getBoundingClientRect().bottom : 40;
+            const hoverHeight = 24;
+            const menuVisible = menu && !menuHidden &&
+                !menu.classList.contains('pointer-events-none');
+            const menuRect = menu?.getBoundingClientRect();
+            const menuBottom = menuVisible ? Math.max(0, menuRect.bottom) : baseTop + hoverHeight;
+            const viewportTop = Math.max(baseTop + hoverHeight, menuBottom);
+            host.style.top = `${Math.round(viewportTop)}px`;
             const rect = host.getBoundingClientRect();
             const visible = !tvInterface.classList.contains('hidden') &&
                 document.visibilityState === 'visible';
@@ -2432,6 +2486,7 @@
 
         // ==================== INITIALISATION PRINCIPALE ====================
         function initWarisatTV() {
+            initDesktopWindowControls();
             initSupabaseBackend();
             cachedUsers = getUsersDB();
             currentSession = null;
@@ -2447,7 +2502,9 @@
             }
             if (window.warisatDesktop && 'ResizeObserver' in window) {
                 const browserResizeObserver = new ResizeObserver(syncDesktopBrowserBounds);
-                if (desktopFrame) browserResizeObserver.observe(desktopFrame);
+                browserResizeObserver.observe(document.getElementById('browser-viewport'));
+                browserResizeObserver.observe(document.getElementById('tv-top-bar'));
+                browserResizeObserver.observe(document.getElementById('desktop-titlebar'));
             }
             window.addEventListener('resize', syncDesktopBrowserBounds);
             document.addEventListener('fullscreenchange', syncDesktopBrowserBounds);

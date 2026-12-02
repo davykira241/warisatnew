@@ -1,0 +1,25 @@
+{
+  "appId": "com.warisat.tv",
+  "productName": "Warisat Desktop",
+  "directories": { "output": "dist-app" },
+  "files": [
+    "desktop/**/*",
+    "index.html",
+    "supabase-config.js",
+    "image/**/*",
+    "!desktop/*.test.cjs",
+    "!desktop/**/*.test.cjs"
+  ],
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "artifactName": "Warisat-Desktop-3.0-Preview-x64.${ext}",
+    "extraResources": [{ "from": "build/mpv/win-x64", "to": "mpv" }]
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "perMachine": false
+  }
+}

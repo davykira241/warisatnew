@@ -6,6 +6,7 @@ on:
       - main
       - desktop-streaming-engine
       - warisat-desktop-2.0
+      - warisat-beta-3.0
     tags:
       - 'v*'
   pull_request:
@@ -13,6 +14,7 @@ on:
       - main
       - desktop-streaming-engine
       - warisat-desktop-2.0
+      - warisat-beta-3.0
   workflow_dispatch:
 
 permissions:
@@ -39,27 +41,35 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Build Windows x64 installer
-        run: npm run dist:win64
+      - name: Build standard and VYPN Lab Windows x64 installers
+        run: |
+          npm run dist:beta3:win64
+          npm run dist:beta3-lab:win64
 
       - name: Verify installer
         shell: pwsh
         run: |
-          $version = node -p "require('./package.json').version"
-          $installer = "dist-app/Warisat-Desktop-2.0-Setup-x64.exe"
-          if (-not (Test-Path $installer)) {
-            throw "Installateur absent: $installer"
+          $installers = @(
+            "dist-app/Warisat-Desktop-3.0-Preview-x64.exe",
+            "dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe"
+          )
+          foreach ($installer in $installers) {
+            if (-not (Test-Path $installer)) {
+              throw "Installateur absent: $installer"
+            }
+            if ((Get-Item $installer).Length -lt 1MB) {
+              throw "L’installateur est trop petit pour être valide: $installer"
+            }
+            "Installateur vérifié: $installer"
           }
-          if ((Get-Item $installer).Length -lt 1MB) {
-            throw "L’installateur est trop petit pour être valide: $installer"
-          }
-          "Installateur vérifié: $installer"
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Warisat-Desktop-2.0-Setup-x64-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist-app/Warisat-Desktop-2.0-Setup-x64.exe
+          name: Warisat-Beta-3.0-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist-app/Warisat-Desktop-3.0-Preview-x64.exe
+            dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -73,13 +83,15 @@ jobs:
       - name: Download installer artifact
         uses: actions/download-artifact@v4
         with:
-          name: Warisat-Desktop-2.0-Setup-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          name: Warisat-Beta-3.0-x64-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-app
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Warisat ${{ github.ref_name }}
-          files: dist-app/Warisat-Desktop-2.0-Setup-x64.exe
+          files: |
+            dist-app/Warisat-Desktop-3.0-Preview-x64.exe
+            dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

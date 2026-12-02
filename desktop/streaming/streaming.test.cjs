@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getAllowedStreamHeaders, createMpvConfig } = require('./stream-headers.cjs');
 const { getCookiesForStream, serializeNetscapeCookies } = require('./cookie-manager.cjs');
+const { isPrivateAddress } = require('./stream-proxy.cjs');
 
 test('allows only validated, non-sensitive playback headers', () => {
     const headers = getAllowedStreamHeaders({
@@ -41,4 +42,12 @@ test('serializes only cookies returned for the requested host', async () => {
     assert.match(serialized, /#HttpOnly_\.media\.example/);
     assert.match(serialized, /\tsid\tvalue/);
     assert.equal(serialized.includes('private'), false);
+});
+
+test('proxy rejects loopback and link-local destinations', () => {
+    assert.equal(isPrivateAddress('127.0.0.1'), true);
+    assert.equal(isPrivateAddress('169.254.10.20'), true);
+    assert.equal(isPrivateAddress('192.168.1.20'), true);
+    assert.equal(isPrivateAddress('10.0.0.5'), true);
+    assert.equal(isPrivateAddress('::1'), true);
 });

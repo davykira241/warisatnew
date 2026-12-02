@@ -1,17 +1,21 @@
 {
   "name": "warisat",
-  "version": "2.0.0",
+  "version": "3.0.0-beta.1",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
     "start": "electron .",
+    "start:beta3-lab": "node scripts/start-beta3-lab.cjs",
+    "test:beta3": "npm test",
     "test": "node --test \"desktop/**/*.test.cjs\"",
     "prepare:mpv": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-mpv.ps1",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "dist:beta3-lab:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never --config electron-builder.beta3-lab.json",
+    "dist:beta3:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never --config electron-builder.beta3.json"
   },
   "devDependencies": {
     "electron": "^45.5.0",

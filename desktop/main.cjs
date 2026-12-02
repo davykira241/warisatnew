@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu } = require('electron');
 const path = require('node:path');
+const { existsSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 const { isTrustedMainFrame } = require('./security/ipc-security.cjs');
@@ -11,8 +12,33 @@ const { MpvManager, findMpvExecutable } = require('./mpv/mpv-manager.cjs');
 const { TabManager } = require('./navigation/tab-manager.cjs');
 const { NavigationManager } = require('./navigation/navigation-manager.cjs');
 const { PopupManager } = require('./navigation/popup-manager.cjs');
+const { HeaderModifier } = require('./network/header-modifier.cjs');
+const { StreamProxy } = require('./streaming/stream-proxy.cjs');
+
+const profile = process.env.WARISAT_PROFILE === 'vypn-lab'
+    ? 'vypn-lab'
+    : 'standard';
+const isVypnLab = profile === 'vypn-lab';
+
+if (isVypnLab) {
+    app.setAppUserModelId('com.warisat.tv.beta3lab');
+    app.setPath('userData', path.join(app.getPath('appData'), 'Warisat-Beta-3.0-VYPN-Lab'));
+    app.commandLine.appendSwitch('use-gpu-in-tests');
+    app.commandLine.appendSwitch('ignore-gpu-blacklist');
+    app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport');
+    app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+    if (process.platform === 'win32') {
+        const mpvReleaseDirectory = app.isPackaged
+            ? path.join(process.resourcesPath, 'mpv')
+            : path.join(app.getAppPath(), 'build', 'mpv', 'win-x64');
+        if (existsSync(path.join(mpvReleaseDirectory, 'mpv.exe'))) {
+            process.chdir(mpvReleaseDirectory);
+        }
+    }
+}
 
 let mainWindow;
+let mpvWindow;
 let monitor;
 let streamManager;
 let tabManager;
@@ -20,12 +46,56 @@ let navigationManager;
 let popupManager;
 let adBlockEnabled = false;
 let isQuitting = false;
+let headerModifier;
+let streamProxy;
+
+function closeMpvWindow() {
+    const window = mpvWindow;
+    mpvWindow = null;
+    if (window && !window.isDestroyed()) window.close();
+}
+
+function getMpvWindowHandle() {
+    if (process.platform !== 'win32') return null;
+    if (!mainWindow || mainWindow.isDestroyed()) {
+        throw new Error('La fenêtre principale doit être ouverte pour intégrer MPV.');
+    }
+    if (!mpvWindow || mpvWindow.isDestroyed()) {
+        const hostWindow = new BrowserWindow({
+            parent: mainWindow,
+            width: 1024,
+            height: 576,
+            minWidth: 640,
+            minHeight: 360,
+            backgroundColor: '#000000',
+            autoHideMenuBar: true,
+            title: 'Warisat - Lecteur vidéo',
+            webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true,
+                webSecurity: true
+            }
+        });
+        mpvWindow = hostWindow;
+        hostWindow.on('closed', () => {
+            if (mpvWindow === hostWindow) mpvWindow = null;
+            if (mpvManager.current) void mpvManager.stop();
+        });
+    }
+    return mpvWindow.getNativeWindowHandle();
+}
+
 const mpvManager = new MpvManager({
     executable: findMpvExecutable({
         isPackaged: app.isPackaged,
         resourcesPath: process.resourcesPath
     }),
-    onStateChange: state => sendToMain('mpv-state-changed', state)
+    getWindowHandle: getMpvWindowHandle,
+    onStateChange: state => {
+        sendToMain('mpv-state-changed', state);
+        if (state.state === 'stopped' || state.state === 'error') closeMpvWindow();
+    }
 });
 function assertTrustedFrame(event) {
     if (!isTrustedMainFrame(event, mainWindow?.webContents)) {
@@ -37,8 +107,26 @@ function sendToMain(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
+function getTrustedWindowState() {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    return {
+        minimized: mainWindow.isMinimized(),
+        maximized: mainWindow.isMaximized(),
+        fullscreen: mainWindow.isFullScreen()
+    };
+}
+
 function playStream(url) {
-    return streamManager.playManual(url);
+    return withMpvWindow(() => streamManager.playManual(url));
+}
+
+async function withMpvWindow(play) {
+    try {
+        return await play();
+    } catch (error) {
+        closeMpvWindow();
+        throw error;
+    }
 }
 
 function createWindow() {
@@ -82,6 +170,13 @@ function createWindow() {
     });
 
     mainWindow.loadFile(path.join(app.getAppPath(), 'index.html'));
+    for (const channel of ['maximize', 'unmaximize', 'restore', 'minimize', 'closed']) {
+        if (channel === 'closed') {
+            mainWindow.on(channel, () => sendToMain('window-state-changed', { closed: true }));
+        } else {
+            mainWindow.on(channel, () => sendToMain('window-state-changed', getTrustedWindowState()));
+        }
+    }
     mainWindow.on('closed', () => {
         monitor?.detach();
         monitor = null;
@@ -105,7 +200,7 @@ ipcMain.handle('play-detected-stream', async (event, streamId) => {
     const stream = monitor?.detector.get(streamId);
     if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
 
-    return streamManager.playDetected(stream);
+    return withMpvWindow(() => streamManager.playDetected(stream));
 });
 
 ipcMain.handle('copy-detected-stream', (event, streamId) => {
@@ -168,6 +263,31 @@ ipcMain.handle('set-browser-visible', (event, visible) => {
     return { success: true };
 });
 
+ipcMain.handle('window:minimize', event => {
+    assertTrustedFrame(event);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+    return getTrustedWindowState();
+});
+
+ipcMain.handle('window:toggle-maximize', event => {
+    assertTrustedFrame(event);
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return getTrustedWindowState();
+});
+
+ipcMain.handle('window:close', event => {
+    assertTrustedFrame(event);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    return { success: true };
+});
+
+ipcMain.handle('window:get-state', event => {
+    assertTrustedFrame(event);
+    return getTrustedWindowState();
+});
+
 ipcMain.handle('open-external-url', async (event, value) => {
     assertTrustedFrame(event);
     const url = normalizeHttpUrl(value);
@@ -177,7 +297,10 @@ ipcMain.handle('open-external-url', async (event, value) => {
 });
 
 app.whenReady().then(() => {
-    const browserSession = session.fromPartition('persist:warisat-browser', { cache: true });
+    const partition = isVypnLab
+        ? 'persist:warisat-beta3-vypn-lab'
+        : 'persist:warisat-browser';
+    const browserSession = session.fromPartition(partition, { cache: true });
     browserSession.setPermissionRequestHandler((webContents, permission, callback) => {
         const allowed = ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
         callback(Boolean(allowed));
@@ -185,6 +308,7 @@ app.whenReady().then(() => {
     browserSession.setPermissionCheckHandler((_webContents, permission) => {
         return ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
     });
+    headerModifier = new HeaderModifier(browserSession);
     browserSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
         callback({ cancel: adBlockEnabled && isBlockedAdUrl(details.url) });
     });
@@ -193,6 +317,8 @@ app.whenReady().then(() => {
         mpvManager,
         electronSession: browserSession
     });
+    streamProxy = new StreamProxy();
+    void streamProxy.start();
     createWindow();
 
     tabManager = new TabManager({
@@ -262,6 +388,8 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', event => {
+    headerModifier?.clear();
+    if (streamProxy) void streamProxy.close();
     if (isQuitting || !mpvManager.current) return;
     event.preventDefault();
     isQuitting = true;

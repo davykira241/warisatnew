@@ -78,6 +78,7 @@ test('starts a player without a shell and removes temporary session files on sto
     assert.equal(call.executable, '/bundled/mpv.exe');
     assert.equal(call.options.shell, false);
     assert.equal(call.args.at(-1), signedUrl);
+    assert.equal(call.args.some(arg => arg.startsWith('--wid=')), false);
     assert.equal(manager.current !== null, true);
     const tempDirectory = manager.current.tempDirectory;
     const cookieFile = await fs.readFile(path.join(tempDirectory, 'cookies.txt'), 'utf8');
@@ -90,6 +91,45 @@ test('starts a player without a shell and removes temporary session files on sto
     assert.equal(child.killed, true);
     assert.equal(manager.current, null);
     await assert.rejects(fs.access(tempDirectory));
+});
+
+test('embeds Windows playback in the supplied native window', async () => {
+    let call;
+    const nativeHandle = Buffer.alloc(8);
+    nativeHandle.writeBigUInt64LE(0x1234n);
+    const manager = new MpvManager({
+        executable: '/bundled/mpv.exe',
+        platform: 'win32',
+        getWindowHandle: () => nativeHandle,
+        spawnProcess: (executable, args, options) => {
+            call = { executable, args, options };
+            return new FakeChild();
+        }
+    });
+
+    await manager.play({ url: 'https://media.example/video.mp4' });
+    assert.ok(call.args.includes('--wid=4660'));
+    await manager.stop();
+});
+
+test('rejects invalid Windows window handles before spawning MPV', async () => {
+    let spawned = false;
+    for (const handle of [Buffer.alloc(3), Buffer.alloc(8)]) {
+        const manager = new MpvManager({
+            executable: '/bundled/mpv.exe',
+            platform: 'win32',
+            getWindowHandle: () => handle,
+            spawnProcess: () => {
+                spawned = true;
+                return new FakeChild();
+            }
+        });
+        await assert.rejects(
+            manager.play({ url: 'https://media.example/video.mp4' }),
+            /handle natif.*(?:invalide|nul)/
+        );
+    }
+    assert.equal(spawned, false);
 });
 
 test('reports absent MPV and process-launch errors explicitly', async () => {
