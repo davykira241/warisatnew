@@ -14,7 +14,17 @@ $extractPath = Join-Path $tempRoot 'extracted'
 New-Item -ItemType Directory -Force -Path $tempRoot, $extractPath, $destination | Out-Null
 $downloadUrl = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$releaseTag/$assetName"
 Invoke-WebRequest -Uri $downloadUrl -OutFile $archive -UseBasicParsing
-$actualSha256 = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+$sha256 = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $stream = [System.IO.File]::OpenRead($archive)
+    try {
+        $actualSha256 = [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $stream.Dispose()
+    }
+} finally {
+    $sha256.Dispose()
+}
 if ($actualSha256 -ne $expectedSha256) {
     throw "Le hash SHA-256 du paquet MPV ne correspond pas à la version épinglée."
 }
