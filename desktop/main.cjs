@@ -50,32 +50,25 @@ let navigationManager;
 function closeMpvWindow() {
     const window = mpvWindow;
     mpvWindow = null;
-    if (window && !window.isDestroyed()) window.close();
+    if (window && !window.isDestroyed()) window.destroy();
 }
 
 function getMpvWindowHandle() {
-    if (process.platform !== 'win32') return null;
-    if (!mainWindow || mainWindow.isDestroyed()) {
-        throw new Error('La fenêtre principale doit être ouverte pour intégrer MPV.');
+    closeMpvWindow();
+    return null;
+}
+
+const mpvManager = new MpvManager({
+    executable: findMpvExecutable({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath
+    }),
+    getWindowHandle: getMpvWindowHandle,
+    onStateChange: state => {
+        sendToMain('mpv-state-changed', state);
+        if (state.state === 'stopped' || state.state === 'error') closeMpvWindow();
     }
-    if (!mpvWindow || mpvWindow.isDestroyed()) {
-        const hostWindow = new BrowserWindow({
-            parent: mainWindow,
-            width: 1024,
-            height: 576,
-            minWidth: 640,
-            minHeight: 360,
-            backgroundColor: '#000000',
-            autoHideMenuBar: true,
-            title: 'Warisat - Lecteur vidéo',
-            webPreferences: {
-                contextIsolation: true,
-                nodeIntegration: false,
-                sandbox: true,
-                webSecurity: true,
-                allowRunningInsecureContent: true
-            }
-        });
+});
         mpvWindow = hostWindow;
         hostWindow.on('closed', () => {
             if (mpvWindow === hostWindow) mpvWindow = null;
@@ -121,12 +114,8 @@ function playStream(url) {
 }
 
 async function withMpvWindow(play) {
-    try {
-        return await play();
-    } catch (error) {
-        closeMpvWindow();
-        throw error;
-    }
+    closeMpvWindow();
+    return await play();
 }
 
 function createWindow() {

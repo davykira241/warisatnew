@@ -722,7 +722,7 @@
                             Server HU
                         </button>
                         <button
-                            type="button"
+                           type="button"
                             id="srv-btn-FILMS"
                             onclick="selectServer('FILMS')"
                             disabled
@@ -744,6 +744,7 @@
                         <button
                             type="button"
                             id="tv-vpn-btn"
+                            hidden
                             onclick="toggleVypnDrawer()"
                             class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition-colors"
                         >
@@ -941,24 +942,7 @@
                     onchange="updateTVSetting('adBlock', this.checked)"
                     class="w-4 h-4 accent-red-600 rounded"
                 />
-            </label>
-            <label class="flex items-center justify-between gap-3 cursor-pointer">
-                <span class="text-xs text-neutral-300">Publicités</span>
-                <input id="adblock-ads" type="checkbox" onchange="updateProtectionOption('ads', this.checked)" class="w-4 h-4 accent-red-600 rounded" />
-            </label>
-            <label class="flex items-center justify-between gap-3 cursor-pointer">
-                <span class="text-xs text-neutral-300">Trackers</span>
-                <input id="adblock-trackers" type="checkbox" onchange="updateProtectionOption('trackers', this.checked)" class="w-4 h-4 accent-red-600 rounded" />
-            </label>
-            <label class="flex items-center justify-between gap-3 cursor-pointer">
-                <span class="text-xs text-neutral-300">Pop-ups publicitaires</span>
-                <input id="adblock-popups" type="checkbox" onchange="updateProtectionOption('popups', this.checked)" class="w-4 h-4 accent-red-600 rounded" />
-            </label>
-            <p id="adblock-protection-status" role="status" class="text-[11px] leading-relaxed text-neutral-400">
-                Chargement du moteur de protection…
-            </p>
-            <p id="adblock-statistics" class="text-[11px] text-neutral-500">Aucune ressource bloquée.</p>
-            <div class="space-y-2 border-t border-white/10 pt-3">
+          <div hidden class="hidden space-y-2 border-t border-white/10 pt-3">
                 <label for="adblock-domain" class="block text-xs font-medium text-neutral-300">Autoriser un domaine</label>
                 <div class="flex gap-2">
                     <input id="adblock-domain" type="text" maxlength="255" placeholder="exemple.com" class="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-2 text-xs text-white outline-none focus:border-amber-400" />
@@ -966,19 +950,6 @@
                 </div>
                 <ul id="adblock-whitelist" class="space-y-1 text-[11px] text-neutral-400"></ul>
             </div>
-            <button type="button" onclick="refreshAdblockFilters()" class="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-left text-xs font-semibold text-neutral-200 hover:bg-white/10">
-                Actualiser les listes de filtres
-            </button>
-            <p class="text-[11px] leading-relaxed text-neutral-500">
-                Les flux vidéo et leurs segments sont exclus du filtrage réseau pour préserver la lecture. Le tunnel VPN WireGuard reste indépendant du bloqueur Adblock.
-            </p>
-        </aside>
-
-        <!-- Zone hôte du navigateur Electron -->
-        <div
-            id="browser-viewport"
-            class="fixed left-0 right-0 bottom-0 top-12 bg-black"
-        >
             <iframe
                 id="tv-frame-web"
                 name="tv-frame"
@@ -1124,7 +1095,7 @@
             FILMS: 'https://french-stream.net'
         };
         const SERVER_KEYS = Object.keys(SERVERS);
-        const EMBEDDED_SERVER_KEYS = SERVER_KEYS.filter(key => key !== 'FILMS');
+        const EMBEDDED_SERVER_KEYS = SERVER_KEYS;
 
         let supabaseClient = null;
         let isSupabaseReady = false;
@@ -2053,9 +2024,8 @@
 
         function selectServer(serverKey, silent = false) {
             if (!SERVERS[serverKey]) return;
-            if (serverKey === 'FILMS') {
-                void openFilmsServer(silent);
-                return;
+            // Traite 'FILMS' comme les autres serveurs intégrés (vue/iframe interne ou navigation interne)
+             resetInactivityTimer();
             }
             activeServerKey = serverKey;
 
@@ -2103,24 +2073,46 @@
         }
 
         function openFilmsServer(silent = false) {
-            void openExternalUrl(SERVERS.FILMS, silent ? '' : 'Films ouvert dans un nouvel onglet');
+            // Charge l'URL dans la vue/iframe ou l'onglet interne de l'app (à adapter à ta fonction interne, ex. loadServerUrl / setActiveServer)
+             void selectServer('FILMS', silent);
             resetInactivityTimer();
         }
 
-        async function navigateTVFrame(action) {
-            if (!['back', 'forward', 'reload'].includes(action)) return;
-            try {
-                const frameWindow = document.getElementById('tv-frame-web')?.contentWindow;
-                if (!frameWindow) return;
-                if (action === 'back') frameWindow.history.back();
-                if (action === 'forward') frameWindow.history.forward();
-                if (action === 'reload') frameWindow.location.reload();
-            } catch (error) {
-                console.error(`Navigation ${action} impossible :`, error);
-                showToast('La navigation du serveur a échoué.');
+       async function navigateTVFrame(action) {
+    if (!['back', 'forward', 'reload'].includes(action)) return;
+    const frame = document.getElementById('tv-frame-web');
+    if (!frame) return;
+
+    try {
+        // Si l'app expose un contrôle de navigation IPC vers le main process, privilégie-le
+        if (window.warisat?.navigateFrame) {
+            const handled = await window.warisat.navigateFrame(action);
+            if (handled) {
+                resetInactivityTimer();
+                return;
             }
-            resetInactivityTimer();
         }
+
+        const frameWindow = frame.contentWindow;
+        if (!frameWindow) return;
+
+        if (action === 'back') frameWindow.history.back();
+        if (action === 'forward') frameWindow.history.forward();
+        if (action === 'reload') {
+            try {
+                frameWindow.location.reload();
+            } catch {
+                // Fallback si cross-origin bloque location.reload()
+                const currentSrc = frame.getAttribute('src');
+                if (currentSrc) frame.setAttribute('src', currentSrc);
+            }
+        }
+    } catch (error) {
+        console.error(`Navigation ${action} impossible :`, error);
+        showToast('La navigation du serveur a échoué.');
+    }
+    resetInactivityTimer();
+}
 
         function showTVMenu(startTimer = true) {
             const bar = document.getElementById('tv-top-bar');

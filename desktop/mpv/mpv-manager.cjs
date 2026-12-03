@@ -104,7 +104,7 @@ class MpvManager {
 
         const args = [
             ...(windowId ? [`--wid=${windowId}`] : []),
-            '--force-window=yes',
+            '--force-window=no',
             `--input-ipc-server=${ipcAddress}`,
             `--include=${configFile}`,
             url
