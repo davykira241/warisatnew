@@ -69,26 +69,6 @@ const mpvManager = new MpvManager({
         if (state.state === 'stopped' || state.state === 'error') closeMpvWindow();
     }
 });
-        mpvWindow = hostWindow;
-        hostWindow.on('closed', () => {
-            if (mpvWindow === hostWindow) mpvWindow = null;
-            if (mpvManager.current) void mpvManager.stop();
-        });
-    }
-    return mpvWindow.getNativeWindowHandle();
-}
-
-const mpvManager = new MpvManager({
-    executable: findMpvExecutable({
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath
-    }),
-    getWindowHandle: getMpvWindowHandle,
-    onStateChange: state => {
-        sendToMain('mpv-state-changed', state);
-        if (state.state === 'stopped' || state.state === 'error') closeMpvWindow();
-    }
-});
 
 function assertTrustedFrame(event) {
     if (!isTrustedMainFrame(event, mainWindow?.webContents)) {
