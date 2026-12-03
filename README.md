@@ -62,7 +62,7 @@ Les limites restent liées au serveur, à l’authentification permise, aux form
 
 ```sh
 npm ci
-npm start
+npm run start:lab
 npm test
 ```
 
@@ -75,10 +75,24 @@ Exécuter sur Windows x64 avec Node.js 22 et PowerShell :
 ```powershell
 npm ci
 npm test
-npm run dist:win64
+npm run dist:lab:win64
 ```
 
-`dist:win64` prépare MPV et ses fichiers de licence, vérifie le SHA-256 de l’archive upstream et son architecture PE x64, puis lance electron-builder/NSIS. Le résultat attendu est `dist-app/Warisat-Setup-<version-package.json>-x64.exe`. NSIS permet de choisir le dossier d’installation et crée les raccourcis Bureau et Menu Démarrer. Les paramètres restent dans le profil utilisateur Electron et ne sont pas supprimés lors d’une mise à jour.
+`dist:lab:win64` prépare MPV et ses fichiers de licence, vérifie le SHA-256 de l’archive upstream et son architecture PE x64, puis lance electron-builder/NSIS. Le résultat attendu est `dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe`. NSIS permet de choisir le dossier d’installation et crée les raccourcis Bureau et Menu Démarrer. Les paramètres restent dans le profil utilisateur Electron et ne sont pas supprimés lors d’une mise à jour.
+
+### VPN WireGuard Windows
+
+WariSat Desktop peut importer une configuration WireGuard `.conf` fournie par l’utilisateur. Le tunnel est géré par le logiciel officiel WireGuard for Windows installé sur le poste. Les opérations privilégiées passent par [`scripts/warisat-vpn-helper.ps1`](./scripts/warisat-vpn-helper.ps1); le renderer Electron ne reçoit ni n’exécute de commande système arbitraire.
+
+- Avant la première connexion, installez WireGuard for Windows dans `C:\Program Files\WireGuard`.
+- Importez uniquement une configuration explicitement autorisée par votre fournisseur.
+- Les clés privées ne sont jamais renvoyées à l’interface ni écrites dans les journaux.
+- Les fichiers `.conf` sont convertis en blobs protégés avec DPAPI au niveau de l’utilisateur Windows.
+- Le statut affiché provient des services Windows `WireGuardTunnel$Warisat-*`.
+- Le kill switch n’est pas annoncé comme actif tant que les scénarios de fuite réseau n’ont pas été certifiés.
+- Aucun serveur VPN, pays ou emplacement n’est inventé par l’application.
+
+Architecture cible officielle: [`embeddable-dll-service`](https://github.com/WireGuard/wireguard-windows/tree/master/embeddable-dll-service). Cette première version utilise le binaire officiel `wireguard.exe` comme backend de service installé. Elle ne mélange pas Wintun avec un autre backend.
 
 La distribution MPV est épinglée dans [`scripts/prepare-mpv.ps1`](./scripts/prepare-mpv.ps1) sur le paquet `mpv-x86_64-20261111-git-bcde6b93cc.7z` de [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111). Le script vérifie le SHA-256 publié par GitHub et récupère les notices/licences mpv correspondantes. Les fichiers générés dans `build/mpv/win-x64` ne sont pas suivis par Git. Voir [`desktop/mpv/THIRD-PARTY-NOTICES.txt`](./desktop/mpv/THIRD-PARTY-NOTICES.txt); les obligations de source correspondante pour toutes les dépendances statiquement liées doivent être satisfaites avant diffusion commerciale ou publique. L’installateur n’est pas signé Authenticode.
 

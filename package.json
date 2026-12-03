@@ -1,12 +1,11 @@
 {
   "name": "warisat",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
-    "start": "electron .",
-    "start:beta3-lab": "node scripts/start-beta3-lab.cjs",
-    "test:beta3": "npm test",
+    "start": "node scripts/start-beta3-lab.cjs",
+    "start:lab": "node scripts/start-beta3-lab.cjs",
     "test": "node --test \"desktop/**/*.test.cjs\"",
     "prepare:mpv": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-mpv.ps1",
     "dist": "electron-builder",
@@ -14,16 +13,15 @@
     "dist:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
-    "dist:beta3-lab:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never --config electron-builder.beta3-lab.json",
-    "dist:beta3:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never --config electron-builder.beta3.json"
+    "dist:lab:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never --config electron-builder.beta3-lab.json"
   },
   "devDependencies": {
-    "electron": "^45.5.0",
+    "electron": "^45.6.0",
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.warisat.tv",
-    "productName": "Warisat",
+    "appId": "com.warisat.tv.beta3lab",
+    "productName": "Warisat Beta 3.0 VYPN Lab",
     "directories": {
       "output": "dist-app"
     },
@@ -45,11 +43,15 @@
           ]
         }
       ],
-      "artifactName": "Warisat-Desktop-2.0-Setup-x64.${ext}",
+      "artifactName": "Warisat-Beta-3.0-VYPN-Lab-x64.${ext}",
       "extraResources": [
         {
           "from": "build/mpv/win-x64",
           "to": "mpv"
+        },
+        {
+          "from": "scripts/warisat-vpn-helper.ps1",
+          "to": "scripts/warisat-vpn-helper.ps1"
         }
       ]
     },
@@ -66,5 +68,21 @@
     "linux": {
       "target": "AppImage"
     }
-  }
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3"
+  },
+  "description": "Le site utilise Supabase Auth pour les comptes et `public.profiles` pour les abonnements. Les politiques RLS empêchent un utilisateur de modifier son échéance ou son statut. Les nouveaux comptes reçoivent un essai d’un jour.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davykira241/warisatnew.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/davykira241/warisatnew/issues"
+  },
+  "homepage": "https://github.com/davykira241/warisatnew#readme"
 }

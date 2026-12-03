@@ -1,39 +1,36 @@
-const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu, dialog } = require('electron');
 const path = require('node:path');
 const { existsSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 const { isTrustedMainFrame } = require('./security/ipc-security.cjs');
 const { isDirectMediaUrl } = require('./media-url.cjs');
-const { isBlockedAdUrl } = require('./ad-block.cjs');
 const { DevtoolsMonitor } = require('./network/devtools-monitor.cjs');
 const { StreamManager } = require('./streaming/stream-manager.cjs');
 const { MpvManager, findMpvExecutable } = require('./mpv/mpv-manager.cjs');
-const { TabManager } = require('./navigation/tab-manager.cjs');
-const { NavigationManager } = require('./navigation/navigation-manager.cjs');
-const { PopupManager } = require('./navigation/popup-manager.cjs');
 const { HeaderModifier } = require('./network/header-modifier.cjs');
+const { WebRequestCoordinator } = require('./network/web-request-coordinator.cjs');
+const { AdblockManager } = require('./adblock/adblock-manager.cjs');
 const { StreamProxy } = require('./streaming/stream-proxy.cjs');
+const { VpnManager } = require('./vpn/vpn-manager.cjs');
 
-const profile = process.env.WARISAT_PROFILE === 'vypn-lab'
-    ? 'vypn-lab'
-    : 'standard';
-const isVypnLab = profile === 'vypn-lab';
+const browserPartition = 'persist:warisat-beta3-vypn-lab';
 
-if (isVypnLab) {
-    app.setAppUserModelId('com.warisat.tv.beta3lab');
-    app.setPath('userData', path.join(app.getPath('appData'), 'Warisat-Beta-3.0-VYPN-Lab'));
-    app.commandLine.appendSwitch('use-gpu-in-tests');
-    app.commandLine.appendSwitch('ignore-gpu-blacklist');
-    app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport');
-    app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-    if (process.platform === 'win32') {
-        const mpvReleaseDirectory = app.isPackaged
-            ? path.join(process.resourcesPath, 'mpv')
-            : path.join(app.getAppPath(), 'build', 'mpv', 'win-x64');
-        if (existsSync(path.join(mpvReleaseDirectory, 'mpv.exe'))) {
-            process.chdir(mpvReleaseDirectory);
-        }
+app.setAppUserModelId('com.warisat.tv.beta3lab');
+app.setPath('userData', path.join(app.getPath('appData'), 'Warisat-Beta-3.0-VYPN-Lab'));
+app.commandLine.appendSwitch('use-gpu-in-tests');
+app.commandLine.appendSwitch('ignore-gpu-blacklist');
+app.commandLine.appendSwitch('enable-features', 'PlatformHEVCDecoderSupport');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// Autorise le chargement de flux/ressources HTTP dans un contexte sécurisé pendant les tests
+app.commandLine.appendSwitch('allow-running-insecure-content');
+
+if (process.platform === 'win32') {
+    const mpvReleaseDirectory = app.isPackaged
+        ? path.join(process.resourcesPath, 'mpv')
+        : path.join(app.getAppPath(), 'build', 'mpv', 'win-x64');
+    if (existsSync(path.join(mpvReleaseDirectory, 'mpv.exe'))) {
+        process.chdir(mpvReleaseDirectory);
     }
 }
 
@@ -41,13 +38,14 @@ let mainWindow;
 let mpvWindow;
 let monitor;
 let streamManager;
-let tabManager;
-let navigationManager;
-let popupManager;
-let adBlockEnabled = false;
 let isQuitting = false;
 let headerModifier;
 let streamProxy;
+let webRequestCoordinator;
+let adBlockManager;
+let vpnManager;
+let tabManager;
+let navigationManager;
 
 function closeMpvWindow() {
     const window = mpvWindow;
@@ -74,7 +72,8 @@ function getMpvWindowHandle() {
                 contextIsolation: true,
                 nodeIntegration: false,
                 sandbox: true,
-                webSecurity: true
+                webSecurity: true,
+                allowRunningInsecureContent: true
             }
         });
         mpvWindow = hostWindow;
@@ -97,6 +96,7 @@ const mpvManager = new MpvManager({
         if (state.state === 'stopped' || state.state === 'error') closeMpvWindow();
     }
 });
+
 function assertTrustedFrame(event) {
     if (!isTrustedMainFrame(event, mainWindow?.webContents)) {
         throw new Error('Requête de l’application non autorisée.');
@@ -144,7 +144,9 @@ function createWindow() {
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true,
-            webSecurity: true
+            webSecurity: true,
+            allowRunningInsecureContent: true,
+            partition: browserPartition
         }
     });
     Menu.setApplicationMenu(null);
@@ -157,7 +159,35 @@ function createWindow() {
         if (isMainFrame && url !== appDocumentUrl) event.preventDefault();
     });
 
-    mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    mainWindow.webContents.setWindowOpenHandler(details => {
+        const url = normalizeHttpUrl(details.url);
+        if (!url) return { action: 'deny' };
+        if (isDirectMediaUrl(url)) {
+            monitor?.offerPopup(url);
+            return { action: 'deny' };
+        }
+        if (adBlockManager?.shouldBlockPopup(url, details.referrer)) return { action: 'deny' };
+        sendToMain('popup-requested', { url, tabId: 'vypn-iframe' });
+        return { action: 'deny' };
+    });
+
+    mainWindow.webContents.on('will-frame-navigate', (event, url) => {
+        try {
+            if (url !== 'about:blank' && !['http:', 'https:'].includes(new URL(url).protocol)) {
+                event.preventDefault();
+            }
+        } catch {
+            event.preventDefault();
+        }
+    });
+
+    mainWindow.webContents.once('did-finish-load', () => {
+        monitor = new DevtoolsMonitor(mainWindow.webContents, {
+            onMediaDetected: stream => sendToMain('media-stream-detected', stream),
+            onError: () => sendToMain('network-monitor-status', { status: 'limited' })
+        });
+        void monitor.attach();
+    });
 
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
         if (errorCode !== -3) {
@@ -180,7 +210,7 @@ function createWindow() {
     mainWindow.on('closed', () => {
         monitor?.detach();
         monitor = null;
-        tabManager?.destroy();
+        tabManager?.destroy?.();
         tabManager = null;
         navigationManager = null;
         mainWindow = null;
@@ -224,43 +254,61 @@ ipcMain.handle('mpv-status', event => {
     return { playing: Boolean(mpvManager.current) };
 });
 
-ipcMain.handle('set-ad-block-enabled', (event, enabled) => {
+ipcMain.handle('adblock:get-status', event => {
     assertTrustedFrame(event);
-    if (typeof enabled !== 'boolean') {
-        throw new Error('Le réglage du bloqueur doit être booléen.');
-    }
-    adBlockEnabled = enabled;
-    return { enabled: adBlockEnabled };
+    return adBlockManager.getStatus();
 });
 
-ipcMain.handle('navigate-tv-frame', async (event, action) => {
+ipcMain.handle('adblock:set-option', (event, key, enabled) => {
     assertTrustedFrame(event);
-    if (typeof action !== 'string' || !['back', 'forward', 'reload'].includes(action)) {
-        throw new Error('Commande de navigation invalide.');
-    }
-    if (action === 'back') navigationManager.goBack();
-    if (action === 'forward') navigationManager.goForward();
-    if (action === 'reload') navigationManager.reload();
-    return { success: true };
+    return adBlockManager.setOption(key, enabled);
 });
 
-ipcMain.handle('navigate-tv-url', async (event, value) => {
+ipcMain.handle('adblock:set-whitelist', (event, domain, enabled) => {
     assertTrustedFrame(event);
-    if (!navigationManager) throw new Error('Le navigateur intégré n’est pas prêt.');
-    await navigationManager.navigate(value);
-    return { success: true };
+    return adBlockManager.setWhitelisted(domain, enabled);
 });
 
-ipcMain.handle('set-browser-bounds', (event, bounds) => {
+ipcMain.handle('adblock:refresh-filters', event => {
     assertTrustedFrame(event);
-    tabManager?.setBounds(bounds);
-    return { success: true };
+    return adBlockManager.refreshFilters();
 });
 
-ipcMain.handle('set-browser-visible', (event, visible) => {
+ipcMain.handle('vpn:get-status', event => {
     assertTrustedFrame(event);
-    tabManager?.setVisible(Boolean(visible));
-    return { success: true };
+    return vpnManager.getStatus();
+});
+
+ipcMain.handle('vpn:get-servers', event => {
+    assertTrustedFrame(event);
+    return vpnManager.getServers();
+});
+
+ipcMain.handle('vpn:connect', async (event, serverId) => {
+    assertTrustedFrame(event);
+    return vpnManager.connect(serverId);
+});
+
+ipcMain.handle('vpn:disconnect', async event => {
+    assertTrustedFrame(event);
+    return vpnManager.disconnect();
+});
+
+ipcMain.handle('vpn:import-dialog', async event => {
+    assertTrustedFrame(event);
+    const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Importer une configuration WireGuard',
+        filters: [{ name: 'Configuration WireGuard', extensions: ['conf'] }],
+        properties: ['openFile']
+    });
+    if (result.canceled || !result.filePaths[0]) return { canceled: true };
+    const server = await vpnManager.importConfiguration(result.filePaths[0]);
+    return { canceled: false, server };
+});
+
+ipcMain.handle('vpn:remove', async (event, serverId) => {
+    assertTrustedFrame(event);
+    return vpnManager.removeConfiguration(serverId);
 });
 
 ipcMain.handle('window:minimize', event => {
@@ -296,92 +344,62 @@ ipcMain.handle('open-external-url', async (event, value) => {
     return { success: true };
 });
 
-app.whenReady().then(() => {
-    const partition = isVypnLab
-        ? 'persist:warisat-beta3-vypn-lab'
-        : 'persist:warisat-browser';
-    const browserSession = session.fromPartition(partition, { cache: true });
-    browserSession.setPermissionRequestHandler((webContents, permission, callback) => {
+app.whenReady().then(async () => {
+    const browserSession = session.fromPartition(browserPartition, { cache: true });
+    browserSession.setPermissionRequestHandler((_webContents, permission, callback) => {
         const allowed = ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
         callback(Boolean(allowed));
     });
     browserSession.setPermissionCheckHandler((_webContents, permission) => {
         return ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
     });
-    headerModifier = new HeaderModifier(browserSession);
-    browserSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
-        callback({ cancel: adBlockEnabled && isBlockedAdUrl(details.url) });
-    });
-
-    streamManager = new StreamManager({
-        mpvManager,
-        electronSession: browserSession
-    });
-    streamProxy = new StreamProxy();
-    void streamProxy.start();
-    createWindow();
-
-    tabManager = new TabManager({
-        browserWindow: mainWindow,
-        electronSession: browserSession,
-        onViewCreated: view => {
-            view.webContents.setWindowOpenHandler(details => popupManager.handlePopup(details));
-            view.webContents.on('will-navigate', (event, url) => {
-                try {
-                    if (!['http:', 'https:'].includes(new URL(url).protocol) && url !== 'about:blank') {
-                        event.preventDefault();
-                    }
-                } catch {
-                    event.preventDefault();
-                }
-            });
-            view.webContents.on('will-frame-navigate', (event, url) => {
-                try {
-                    if (!['http:', 'https:'].includes(new URL(url).protocol)) event.preventDefault();
-                } catch {
-                    event.preventDefault();
-                }
-            });
-            view.webContents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
-                if (isMainFrame && !isInPlace) sendToMain('browser-navigation-started', { url });
-            });
-            view.webContents.on('did-navigate', (_event, url) => {
-                sendToMain('browser-navigation-state', navigationManager.getNavigationState());
-                sendToMain('browser-navigation-did-navigate', { url });
-            });
-            view.webContents.on('did-navigate-in-page', (_event, url) => {
-                sendToMain('browser-navigation-state', navigationManager.getNavigationState());
-                sendToMain('browser-navigation-did-navigate', { url });
-            });
-            view.webContents.on('did-fail-load', (_event, errorCode, errorDescription, url, isMainFrame) => {
-                if (isMainFrame && errorCode !== -3) {
-                    sendToMain('network-load-error', {
-                        code: errorCode,
-                        description: String(errorDescription || 'Erreur réseau').slice(0, 160),
-                        isMainFrame: true
-                    });
-                }
-            });
-        },
-        onViewActivated: () => {
-            if (monitor) monitor.detach();
-            const activeView = tabManager.getActiveView();
-            if (!activeView) return;
-            monitor = new DevtoolsMonitor(activeView.webContents, {
-                onMediaDetected: stream => sendToMain('media-stream-detected', stream),
-                onError: () => sendToMain('network-monitor-status', { status: 'limited' })
-            });
-            void monitor.attach();
-            sendToMain('browser-navigation-state', navigationManager.getNavigationState());
+    webRequestCoordinator = new WebRequestCoordinator(browserSession, {
+        onError: (error, event) => {
+            console.error(`Erreur du gestionnaire webRequest (${event}):`, error.message);
+            sendToMain('adblock-error', { message: 'Une erreur réseau a limité la protection.' });
         }
     });
-    navigationManager = new NavigationManager({ tabManager });
-    popupManager = new PopupManager({
-        tabManager,
-        onPopup: request => sendToMain('popup-requested', { ...request, isMedia: false }),
-        onMediaPopup: url => monitor?.offerPopup(url)
+    headerModifier = new HeaderModifier();
+    webRequestCoordinator.addHandler('beforeSendHeaders', 'header-modifier', details =>
+        headerModifier.apply(details)
+    );
+    adBlockManager = new AdblockManager({
+        electronSession: browserSession,
+        ipcMain,
+        webRequestCoordinator,
+        userDataPath: app.getPath('userData'),
+        onStatusChange: status => sendToMain('adblock-status-changed', status),
+        onError: (error, source) => {
+            console.error(`Erreur Adblock (${source}):`, error.message);
+            sendToMain('adblock-error', { message: 'La protection publicitaire a rencontré une erreur.' });
+        }
     });
-    tabManager.createTab({ activate: true });
+    try {
+        await adBlockManager.initialize();
+    } catch (error) {
+        adBlockManager.error = 'Les listes de protection sont indisponibles.';
+        console.error('Initialisation du moteur Adblock impossible :', error.message);
+    }
+
+    vpnManager = new VpnManager({
+        app,
+        onStatusChange: status => sendToMain('vpn-status-changed', status)
+    });
+    await vpnManager.initialize();
+
+    streamProxy = new StreamProxy();
+    try {
+        await streamProxy.start();
+    } catch (error) {
+        console.error('Démarrage de StreamProxy impossible :', error.message);
+    }
+    streamManager = new StreamManager({
+        mpvManager,
+        electronSession: browserSession,
+        streamProxy
+    });
+    createWindow();
+
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
@@ -389,6 +407,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', event => {
     headerModifier?.clear();
+    adBlockManager?.dispose();
+    webRequestCoordinator?.detach();
     if (streamProxy) void streamProxy.close();
     if (isQuitting || !mpvManager.current) return;
     event.preventDefault();

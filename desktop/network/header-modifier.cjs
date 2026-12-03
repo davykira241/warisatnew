@@ -1,28 +1,23 @@
 const { getAllowedStreamHeaders } = require('../streaming/stream-headers.cjs');
 
 class HeaderModifier {
-    constructor(electronSession) {
-        this.session = electronSession;
+    constructor() {
         this.rules = new Map();
-        this.listener = (details, callback) => {
-            let origin = '';
-            try {
-                origin = new URL(details.url).origin;
-            } catch {
-                callback({ requestHeaders: details.requestHeaders });
-                return;
-            }
-            const rule = this.rules.get(origin);
-            if (!rule) {
-                callback({ requestHeaders: details.requestHeaders });
-                return;
-            }
-            const requestHeaders = { ...details.requestHeaders };
-            for (const name of rule.remove) delete requestHeaders[name];
-            for (const [name, value] of Object.entries(rule.headers)) requestHeaders[name] = value;
-            callback({ requestHeaders });
-        };
-        electronSession.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, this.listener);
+    }
+
+    apply(details) {
+        let origin = '';
+        try {
+            origin = new URL(details.url).origin;
+        } catch {
+            return { requestHeaders: details.requestHeaders };
+        }
+        const rule = this.rules.get(origin);
+        if (!rule) return { requestHeaders: details.requestHeaders };
+        const requestHeaders = { ...details.requestHeaders };
+        for (const name of rule.remove) delete requestHeaders[name];
+        for (const [name, value] of Object.entries(rule.headers)) requestHeaders[name] = value;
+        return { requestHeaders };
     }
 
     setForOrigin(origin, headers = {}, remove = []) {
@@ -47,9 +42,6 @@ class HeaderModifier {
         this.rules.clear();
     }
 
-    detach() {
-        this.session.webRequest.onBeforeSendHeaders(null);
-    }
 }
 
 module.exports = { HeaderModifier };
