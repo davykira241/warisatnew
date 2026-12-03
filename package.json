@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "3.0.0-beta.2",
+  "version": "4.0.0-beta.1",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -21,7 +21,7 @@
   },
   "build": {
     "appId": "com.warisat.tv.beta3lab",
-    "productName": "Warisat Beta 3.0 VYPN Lab",
+    "productName": "Warisat Beta 4.0",
     "directories": {
       "output": "dist-app"
     },
