@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "4.0.0-beta.1",
+  "version": "4.1.0-beta.2",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -18,7 +18,7 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.warisat.tv",
+    "appId": "com.warisat.tv.beta3lab",
     "productName": "Warisat",
     "directories": {
       "output": "dist-app"
@@ -70,12 +70,17 @@
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3"
   },
-  "description": "Le site utilise Supabase Auth pour les comptes et `public.profiles` pour les abonnements. Les politiques RLS empêchent un utilisateur de modifier son échéance ou son statut. Les nouveaux comptes reçoivent un essai d’un jour.",
+  "description": "Warisat Desktop : navigateur Smart TV, lecture multimédia et gestion des abonnements Supabase.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/davykira241/warisatnew.git"
   },
-  "keywords": [],
+  "keywords": [
+    "warisat",
+    "desktop",
+    "smart-tv",
+    "electron"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
