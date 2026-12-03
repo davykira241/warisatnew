@@ -4,24 +4,22 @@
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
-    "start": "node scripts/start-beta3-lab.cjs",
-    "start:lab": "node scripts/start-beta3-lab.cjs",
+    "start": "electron .",
     "test": "node --test \"desktop/**/*.test.cjs\"",
     "prepare:mpv": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-mpv.ps1",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux",
-    "dist:lab:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never --config electron-builder.beta3-lab.json"
+    "dist:linux": "electron-builder --linux"
   },
   "devDependencies": {
     "electron": "^45.6.0",
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "com.warisat.tv.beta3lab",
-    "productName": "Warisat Beta 4.0",
+    "appId": "com.warisat.tv",
+    "productName": "Warisat",
     "directories": {
       "output": "dist-app"
     },
@@ -43,7 +41,7 @@
           ]
         }
       ],
-      "artifactName": "Warisat-Beta-3.0-VYPN-Lab-x64.${ext}",
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
       "extraResources": [
         {
           "from": "build/mpv/win-x64",

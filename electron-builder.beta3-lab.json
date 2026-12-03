@@ -1,7 +1,9 @@
 {
-  "appId": "com.warisat.tv.beta3lab",
-  "productName": "Warisat Beta 3.0 VYPN Lab",
-  "directories": { "output": "dist-app" },
+  "appId": "com.warisat.tv",
+  "productName": "Warisat",
+  "directories": {
+    "output": "dist-app"
+  },
   "files": [
     "desktop/**/*",
     "index.html",
@@ -11,15 +13,28 @@
     "!desktop/**/*.test.cjs"
   ],
   "win": {
-    "target": [{ "target": "nsis", "arch": ["x64"] }],
-    "artifactName": "Warisat-Beta-3.0-VYPN-Lab-x64.${ext}",
-    "extraResources": [{ "from": "build/mpv/win-x64", "to": "mpv" }]
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "extraResources": [
+      {
+        "from": "build/mpv/win-x64",
+        "to": "mpv"
+      }
+    ]
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "perMachine": false
+    "perMachine": false,
+    "artifactName": "${productName}-${version}-${arch}.${ext}"
   }
 }

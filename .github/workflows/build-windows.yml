@@ -41,14 +41,14 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Build VYPN Lab Windows x64 installer
+      - name: Build Warisat Windows x64 installer
         run: npm run dist:lab:win64
 
       - name: Verify installer
         shell: pwsh
         run: |
           $installers = @(
-            "dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe"
+            "dist-app/Warisat-4.0.0-beta.1-x64.exe"
           )
           foreach ($installer in $installers) {
             if (-not (Test-Path $installer)) {
@@ -65,7 +65,7 @@ jobs:
         with:
           name: Warisat-Beta-3.0-x64-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe
+            dist-app/Warisat-4.0.0-beta.1-x64.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -87,6 +87,6 @@ jobs:
         with:
           name: Warisat ${{ github.ref_name }}
           files: |
-            dist-app/Warisat-Beta-3.0-VYPN-Lab-x64.exe
+            dist-app/Warisat-4.0.0-beta.1-x64.exe
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
