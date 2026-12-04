@@ -20,6 +20,7 @@ jobs:
     name: Build Warisat installer
     runs-on: windows-latest
     permissions:
+      actions: read
       contents: read
     outputs:
       artifact_name: ${{ steps.package-info.outputs.artifact_name }}
@@ -74,7 +75,19 @@ jobs:
           Write-Host "Version du package : $version"
           Write-Host "Installateur attendu : dist-app/$artifactName"
 
+      # Pour cette publication Beta 2, réutiliser l'installateur déjà compilé
+      # et vérifié par le run 47324651630 sur le même code applicatif/version.
+      - name: Download verified Beta 2 installer
+        if: github.ref == 'refs/heads/release/beta-4.5'
+        uses: actions/download-artifact@v4
+        with:
+          name: Warisat-setup-47324651630-1
+          path: dist-app
+          run-id: 47324651630
+          github-token: ${{ github.token }}
+
       - name: Build Windows x64 installer
+        if: github.ref != 'refs/heads/release/beta-4.5'
         run: npm run dist:win64
 
       - name: Verify installer
