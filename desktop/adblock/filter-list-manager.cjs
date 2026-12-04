@@ -2,12 +2,24 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 
+const UASSETS = 'https://ublockorigin.github.io/uAssets/filters/';
+
 const FILTER_LISTS = Object.freeze({
-    ads: [
+    ads: Object.freeze([
         'https://easylist.to/easylist/easylist.txt',
-        'https://ublockorigin.github.io/uAssets/filters/filters.txt'
-    ],
-    trackers: ['https://easylist.to/easylist/easyprivacy.txt']
+        UASSETS + 'filters.txt',
+        UASSETS + 'unbreak.txt',
+        UASSETS + 'badware.txt',
+        UASSETS + 'resource-abuse.txt',
+        UASSETS + 'annoyances.txt',
+        // uAssets uses an include directive in annoyances.txt. Fetch the included
+        // rules directly as Ghostery's list loader does not expand remote includes.
+        UASSETS + 'annoyances-others.txt'
+    ]),
+    trackers: Object.freeze([
+        'https://easylist.to/easylist/easyprivacy.txt',
+        UASSETS + 'privacy.txt'
+    ])
 });
 
 class FilterListManager {

@@ -118,25 +118,26 @@ jobs:
         with:
           tag_name: v${{ needs.build.outputs.package_version }}
           target_commitish: ${{ github.sha }}
-          name: WariSat Beta 4.5 — Beta 2
+          name: WariSat Beta 4.5 — ${{ needs.build.outputs.package_version }}
           body: |
-            ## WariSat Beta 4.5.0-beta.2
+            ## WariSat ${{ needs.build.outputs.package_version }}
 
-            Cette préversion consolide l'affichage du serveur Films et retire les notifications MPV déclenchées par la simple détection d'un flux.
+            Cette préversion renforce le filtrage publicitaire et la protection des lecteurs intégrés.
 
-            ### Correctifs
-            - Blocage explicite des redirections publicitaires connues, notamment w1fky.com, avant les exceptions de ressources vidéo.
-            - Filtrage des redirections publicitaires dans les fenêtres secondaires du serveur Films.
-            - Les erreurs ERR_ABORTED (-3) et ERR_BLOCKED_BY_CLIENT (-20) ne sont plus présentées comme des pannes fatales de Films.
-            - Suppression complète de la notification contextuelle de détection des flux vidéo.
-            - Détection vidéo silencieuse ; MPV ne démarre jamais automatiquement à la détection.
+            ### Correctifs et protections
+            - Listes EasyList et EasyPrivacy conservées.
+            - Ajout des listes uBlock Origin Filters, Unbreak, Badware, Resource Abuse, Annoyances, Annoyances Others et Privacy dans les moteurs Ghostery.
+            - Scriptlet anti-popup injecté dans chaque frame, avant les scripts de la page.
+            - Vérification explicite des navigations document et sous-document.
+            - Les requêtes média ne sont plus exemptées d'office : elles sont bloquées uniquement lorsqu'une règle de filtrage les cible.
+            - Les flux vidéo légitimes sans correspondance de filtre restent autorisés.
 
             ### Éléments conservés
             - Serveurs KO, VA et HU dans leur iframe actuelle.
             - Serveur Films dans une WebContentsView Electron native.
-            - Navigation intégrée, session persistante et gestion des flux vidéo à la demande.
+            - MPV reste silencieux à la détection et utilisable à la demande.
 
-            Cette version reste une préversion et nécessite encore des essais interactifs de lecture sur Windows.
+            La préversion utilise le moteur Ghostery avec des listes compatibles uBlock Origin. L'extension Chrome uBlock Origin n'est pas chargée en parallèle, afin d'éviter un conflit de bloqueurs et de webRequest. Des essais interactifs sur Windows restent nécessaires.
           files: dist-app/${{ needs.build.outputs.artifact_name }}
           generate_release_notes: true
           prerelease: true

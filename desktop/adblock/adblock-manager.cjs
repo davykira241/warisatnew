@@ -31,6 +31,32 @@ function isStreamingRequest(details) {
         STREAMING_RESOURCE.test(details.url);
 }
 
+function getDocumentRequestType(details) {
+    const resourceType = String(details.resourceType || '').toLowerCase();
+    if (resourceType === 'mainframe' || resourceType === 'main_frame') return 'main_frame';
+    if (resourceType === 'subframe' || resourceType === 'sub_frame') return 'sub_frame';
+    return null;
+}
+
+function runDocumentBlocker(blocker, details) {
+    const type = getDocumentRequestType(details);
+    if (!type) return {};
+
+    // Ghostery's Electron adapter intentionally skips top-level document requests.
+    // Match them explicitly so document/subdocument and badware rules are effective.
+    const request = Request.fromRawDetails({
+        requestId: String(details.id ?? details.requestId ?? 'warisat-document-request'),
+        url: details.url,
+        type,
+        sourceUrl: details.referrer || getTopFrameUrl(details),
+        _originalRequestDetails: details
+    });
+    const { redirect, match } = blocker.match(request);
+    if (redirect?.dataUrl) return { redirectURL: redirect.dataUrl };
+    if (match) return { cancel: true };
+    return {};
+}
+
 class AdblockManager {
     constructor({
         electronSession,
@@ -58,7 +84,8 @@ class AdblockManager {
         this.ready = false;
         this.error = null;
         this.removeHandlers = [];
-        this.preloadScriptId = null;
+        this.ghosteryPreloadScriptId = null;
+        this.antiPopupPreloadScriptId = null;
     }
 
     async initialize() {
@@ -75,8 +102,10 @@ class AdblockManager {
     }
 
     registerCosmeticFilters() {
+        // The dedicated popup guard is registered first so it runs before page scripts.
+        this.syncAntiPopupPreload();
         const preloadPath = require.resolve('@ghostery/adblocker-electron-preload');
-        this.preloadScriptId = this.session.registerPreloadScript({
+        this.ghosteryPreloadScriptId = this.session.registerPreloadScript({
             type: 'frame',
             filePath: preloadPath
         });
@@ -92,30 +121,43 @@ class AdblockManager {
         });
     }
 
+    syncAntiPopupPreload() {
+        const shouldEnable = this.settings.value.enabled && this.settings.value.popups;
+        if (shouldEnable && this.antiPopupPreloadScriptId === null) {
+            this.antiPopupPreloadScriptId = this.session.registerPreloadScript({
+                type: 'frame',
+                filePath: path.join(__dirname, 'anti-popup-preload.cjs')
+            });
+        } else if (!shouldEnable && this.antiPopupPreloadScriptId !== null) {
+            this.session.unregisterPreloadScript(this.antiPopupPreloadScriptId);
+            this.antiPopupPreloadScriptId = null;
+        }
+    }
+
     async onBeforeRequest(details) {
         if (!this.ready || !this.settings.value.enabled) return {};
         if (this.whitelist.has(getTopFrameUrl(details))) return {};
 
-        // Protection prioritaire contre les domaines de redirection publicitaire connus.
-        // Cette vérification précède l'exception des flux vidéo afin qu'un redirecteur
-        // publicitaire ne puisse pas se faire passer pour une ressource média.
+        // Bloquer prioritairement les redirecteurs publicitaires connus.
+        // Cette règle passe avant tout traitement réservé aux médias.
         if (isKnownAdRedirectUrl(details.url)) {
             this.statistics.record('ads');
             this.onStatusChange(this.getStatus());
             return { cancel: true };
         }
 
-        if (isStreamingRequest(details)) return {};
-
         for (const category of ['ads', 'trackers']) {
             if (!this.settings.value[category]) continue;
             const engine = this.engines[category];
-            const result = await runBlocker(engine, details);
+            // Les requêtes média ne sont plus exemptées d'office : elles sont filtrées
+            // uniquement lorsqu'une règle EasyList/uBO les cible. Les flux légitimes
+            // sans correspondance continuent donc normalement leur lecture.
+            const result = getDocumentRequestType(details)
+                ? runDocumentBlocker(engine, details)
+                : await runBlocker(engine, details);
             if (result.cancel || result.redirectURL) {
-                if (result.cancel) {
-                    this.statistics.record(category);
-                    this.onStatusChange(this.getStatus());
-                }
+                this.statistics.record(category);
+                this.onStatusChange(this.getStatus());
                 return result;
             }
         }
@@ -160,6 +202,7 @@ class AdblockManager {
     async setOption(key, enabled) {
         if (!this.ready) throw new Error('Le moteur Adblock n’est pas prêt.');
         await this.settings.set(key, enabled);
+        if (key === 'enabled' || key === 'popups') this.syncAntiPopupPreload();
         return this.getStatus();
     }
 
@@ -216,9 +259,13 @@ class AdblockManager {
 
     dispose() {
         for (const remove of this.removeHandlers.splice(0)) remove();
-        if (this.preloadScriptId !== null) {
-            this.session.unregisterPreloadScript(this.preloadScriptId);
-            this.preloadScriptId = null;
+        if (this.ghosteryPreloadScriptId !== null) {
+            this.session.unregisterPreloadScript(this.ghosteryPreloadScriptId);
+            this.ghosteryPreloadScriptId = null;
+        }
+        if (this.antiPopupPreloadScriptId !== null) {
+            this.session.unregisterPreloadScript(this.antiPopupPreloadScriptId);
+            this.antiPopupPreloadScriptId = null;
         }
         this.ipcMain.removeHandler(COSMETIC_FILTERS_CHANNEL);
         this.ipcMain.removeHandler(MUTATION_OBSERVER_CHANNEL);
@@ -226,4 +273,10 @@ class AdblockManager {
     }
 }
 
-module.exports = { AdblockManager, getTopFrameUrl, isStreamingRequest };
+module.exports = {
+    AdblockManager,
+    getTopFrameUrl,
+    isStreamingRequest,
+    getDocumentRequestType,
+    runDocumentBlocker
+};

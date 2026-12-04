@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "4.5.0-beta.2",
+  "version": "4.5.0-beta.3",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -70,7 +70,7 @@
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3"
   },
-  "description": "Warisat Beta 4.5.0-beta.2 Desktop : vue Films fiabilisée, blocage des redirections publicitaires et détection silencieuse des flux MPV.",
+  "description": "Warisat Beta 4.5.0-beta.3 Desktop : filtres uBlock Origin compatibles, protection anti-popup par frame et filtrage prudent des requêtes média.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/davykira241/warisatnew.git"
