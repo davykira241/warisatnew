@@ -37,9 +37,64 @@
             transition: top 220ms ease;
         }
         #tv-interface.menu-collapsed #browser-viewport {
-            /* Garder la bande de survol libre : WebContentsView ne peut pas
-               être recouverte par les éléments HTML de cette fenêtre. */
+            /* Réserver un accès au menu lorsque la barre est masquée. */
             top: 8px;
+        }
+
+        #mobile-menu-reveal {
+            position: fixed;
+            z-index: 56;
+            top: 5px;
+            left: 50%;
+            transform: translate(-50%, -150%);
+            opacity: 0;
+            pointer-events: none;
+            transition: transform 180ms ease, opacity 180ms ease;
+        }
+        #tv-interface.menu-collapsed #mobile-menu-reveal {
+            transform: translate(-50%, 0);
+            opacity: 1;
+            pointer-events: auto;
+        }
+        #tv-top-bar button:focus-visible,
+        #mobile-menu-reveal:focus-visible {
+            outline: 3px solid #fbbf24;
+            outline-offset: 2px;
+        }
+
+        @media (max-width: 700px), (pointer: coarse) {
+            #tv-top-bar {
+                height: 60px;
+                padding-left: 6px;
+                padding-right: 6px;
+            }
+            #tv-top-bar > div {
+                gap: 6px;
+            }
+            #tv-top-bar button {
+                min-width: 44px;
+                min-height: 44px;
+                justify-content: center;
+            }
+            #tv-top-bar .tv-nav-scroll {
+                gap: 6px;
+                overscroll-behavior-x: contain;
+                -webkit-overflow-scrolling: touch;
+            }
+            #browser-viewport {
+                top: 60px !important;
+            }
+            #tv-interface.menu-collapsed #browser-viewport {
+                top: 0 !important;
+            }
+            .desktop-titlebar-drag,
+            .desktop-window-controls {
+                display: none !important;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #mobile-menu-reveal { transition: none; }
         }
 
         @keyframes bgPanSlow {
@@ -499,8 +554,22 @@
         <div
             id="top-hover-zone"
             onmouseenter="handleTopZoneHover()"
+            ontouchstart="handleTopZoneHover()"
             class="fixed top-0 left-0 right-0 h-2 z-[55]"
         ></div>
+
+        <!-- Accès tactile permanent au menu lorsqu'il est replié. -->
+        <button
+            type="button"
+            id="mobile-menu-reveal"
+            onclick="showTVMenu(true)"
+            aria-label="Afficher le menu de navigation"
+            aria-controls="tv-top-bar"
+            aria-expanded="false"
+            class="rounded-b-xl border border-white/15 border-t-0 bg-neutral-950/95 px-5 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md"
+        >
+            ☰ Menu
+        </button>
 
         <!-- Barre de navigation compacte avec contrôles de fenêtre intégrés -->
         <header
@@ -595,6 +664,7 @@
                     <div class="flex items-center gap-1.5 shrink-0">
                         <button
                             type="button"
+                            id="tv-video-player-open"
                             onclick="openVideoPlayer()"
                             class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 transition-colors"
                         >
@@ -2070,6 +2140,7 @@
             menuHidden = false;
             bar.classList.remove('menu-hidden');
             tvContainer?.classList.remove('menu-collapsed');
+            document.getElementById('mobile-menu-reveal')?.setAttribute('aria-expanded', 'true');
             trackFilmViewViewportTransition();
             if (startTimer) resetInactivityTimer();
         }
@@ -2084,6 +2155,7 @@
             menuHidden = true;
             bar.classList.add('menu-hidden');
             tvContainer?.classList.add('menu-collapsed');
+            document.getElementById('mobile-menu-reveal')?.setAttribute('aria-expanded', 'false');
             trackFilmViewViewportTransition();
         }
 
@@ -2092,6 +2164,56 @@
                 showTVMenu(true);
             } else {
                 resetInactivityTimer();
+            }
+        }
+
+        function initMobileNavigationControls() {
+            let touchStartY = null;
+
+            // Un balayage vers le bas depuis le bord supérieur rouvre le menu.
+            document.addEventListener('touchstart', event => {
+                if (!menuHidden || document.getElementById('tv-interface')?.classList.contains('hidden')) return;
+                const touch = event.changedTouches?.[0];
+                if (touch && touch.clientY <= 90) touchStartY = touch.clientY;
+            }, { passive: true });
+
+            document.addEventListener('touchend', event => {
+                if (touchStartY === null) return;
+                const touch = event.changedTouches?.[0];
+                const deltaY = touch ? touch.clientY - touchStartY : 0;
+                touchStartY = null;
+                if (menuHidden && deltaY >= 36) showTVMenu(true);
+            }, { passive: true });
+
+            document.getElementById('mobile-menu-reveal')?.addEventListener('click', () => {
+                showTVMenu(true);
+            });
+        }
+
+        function handleAndroidTVRemoteKey(event) {
+            const key = event.detail?.key;
+            const tvInterface = document.getElementById('tv-interface');
+            if (!key || !tvInterface || tvInterface.classList.contains('hidden')) return;
+
+            if (key === 'ArrowUp') {
+                showTVMenu(true);
+                const firstControl = document.querySelector(
+                    '#tv-top-bar button:not(:disabled):not([hidden])'
+                );
+                firstControl?.focus({ preventScroll: true });
+                return;
+            }
+
+            if (key === 'Escape') {
+                if (!document.getElementById('tv-settings-drawer')?.classList.contains('hidden')) {
+                    closeTVSettingsDrawer();
+                } else if (!document.getElementById('vypn-drawer')?.classList.contains('hidden')) {
+                    closeVypnDrawer();
+                } else if (menuHidden) {
+                    showTVMenu(true);
+                } else {
+                    hideTVMenu();
+                }
             }
         }
 
@@ -2592,6 +2714,10 @@
         // ==================== INITIALISATION PRINCIPALE ====================
         async function initWarisatTV() {
             initDesktopWindowControls();
+            initMobileNavigationControls();
+            window.addEventListener('warisatRemoteKey', handleAndroidTVRemoteKey);
+            const playerButton = document.getElementById('tv-video-player-open');
+            if (playerButton && !window.warisatDesktop) playerButton.textContent = 'Lecteur vidéo';
             initializeRememberMe();
             initSupabaseBackend();
             cachedUsers = getUsersDB();
@@ -2683,14 +2809,18 @@
                         hideTVMenu();
                     }
                 } else if (!menuHidden) {
-                    const order = EMBEDDED_SERVER_KEYS.filter(key => SERVERS[key]);
-                    const idx = order.indexOf(activeServerKey);
-                    if (e.key === 'ArrowRight') {
-                        e.preventDefault();
-                        selectServer(order[(idx + 1) % order.length]);
-                    } else if (e.key === 'ArrowLeft') {
-                        e.preventDefault();
-                        selectServer(order[(idx - 1 + order.length) % order.length]);
+                    const focusedToolbarControl =
+                        e.target instanceof HTMLElement && Boolean(e.target.closest('#tv-top-bar'));
+                    if (!focusedToolbarControl) {
+                        const order = EMBEDDED_SERVER_KEYS.filter(key => SERVERS[key]);
+                        const idx = order.indexOf(activeServerKey);
+                        if (e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            selectServer(order[(idx + 1) % order.length]);
+                        } else if (e.key === 'ArrowLeft') {
+                            e.preventDefault();
+                            selectServer(order[(idx - 1 + order.length) % order.length]);
+                        }
                     }
                 }
             });
