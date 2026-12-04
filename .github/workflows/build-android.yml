@@ -20,7 +20,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v7
 
-      - name: Set up Node.js for Capacitor 9
+      - name: Set up Node.js for Capacitor 8
         uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
