@@ -122,6 +122,68 @@ test('les fenêtres secondaires ne remplacent jamais le serveur Films, bloqueur 
     assert.equal(loadAttempts, 0);
 });
 
+test('le plein écran HTML du serveur Films est relayé à la fenêtre hôte', () => {
+    const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    const moduleStub = { exports: {} };
+    const fakeRequire = id => {
+        if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === './security/url-validator.cjs') return {
+            normalizeHttpUrl: value => {
+                try {
+                    const url = new URL(value);
+                    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+                } catch {
+                    return null;
+                }
+            }
+        };
+        throw new Error('Module inattendu dans le test : ' + id);
+    };
+
+    vm.runInNewContext(source, {
+        module: moduleStub,
+        exports: moduleStub.exports,
+        require: fakeRequire,
+        console,
+        setImmediate,
+        URL
+    });
+
+    const { FilmViewManager } = moduleStub.exports;
+    let fullscreen = false;
+    const changes = [];
+    const hostWindow = {
+        isDestroyed: () => false,
+        isFullScreen: () => fullscreen,
+        setFullScreen: value => {
+            fullscreen = value;
+            changes.push(value);
+        }
+    };
+    const manager = new FilmViewManager({
+        getWindow: () => hostWindow,
+        partition: 'persist:test'
+    });
+
+    assert.equal(manager.setFilmFullscreen(true), true);
+    assert.equal(fullscreen, true);
+    assert.equal(manager.setFilmFullscreen(false), true);
+    assert.equal(fullscreen, false);
+    assert.deepEqual(changes, [true, false]);
+
+    // Si WariSat était déjà en plein écran par son propre bouton,
+    // la sortie du plein écran HTML de Films ne doit pas le fermer.
+    fullscreen = true;
+    const externalFullscreenManager = new FilmViewManager({
+        getWindow: () => hostWindow,
+        partition: 'persist:test'
+    });
+    externalFullscreenManager.setFilmFullscreen(true);
+    externalFullscreenManager.setFilmFullscreen(false);
+    assert.equal(fullscreen, true);
+    assert.deepEqual(changes, [true, false]);
+});
+
 test('les erreurs ERR_ABORTED de navigations secondaires ne sont pas des pannes Films', () => {
     const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
     const moduleStub = { exports: {} };
