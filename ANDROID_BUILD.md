@@ -49,7 +49,7 @@ Le workflow GitHub Actions **Build WariSat Android APK** effectue ces étapes et
 - Le bouton Retour agit comme Échap : il ferme d'abord les tiroirs, puis replie ou rouvre la barre.
 - Les flèches gauche/droite peuvent déplacer le focus entre les commandes; OK/Entrée active le contrôle sélectionné.
 
-Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les ouvertures de fenêtres secondaires sont reprises dans la fenêtre principale; les domaines publicitaires connus sont écartés.
+Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les pop-ups du même domaine peuvent être repris dans la WebView courante; les pop-ups externes sont fermés afin qu'une publicité ou une redirection inconnue ne remplace pas la page du serveur.
 
 Sur Desktop, Films conserve sa `WebContentsView` Electron native. MPV et le VPN WireGuard natif Windows ne sont pas embarqués dans cette version Android; la lecture directe dépend des codecs, des capacités du WebView Android et des autorisations du serveur.
 
