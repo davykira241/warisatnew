@@ -69,6 +69,8 @@ test('les erreurs ERR_ABORTED de navigations secondaires ne sont pas des pannes 
     const { isNavigationAbortedError } = moduleStub.exports;
     assert.equal(isNavigationAbortedError({ message: "ERR_ABORTED (-3) loading 'https://w1fky.com/link2'" }), true);
     assert.equal(isNavigationAbortedError({ errno: -3 }), true);
+    assert.equal(isNavigationAbortedError({ message: 'net::ERR_BLOCKED_BY_CLIENT' }), true);
+    assert.equal(isNavigationAbortedError({ errno: -20 }), true);
     assert.equal(isNavigationAbortedError({ message: 'net::ERR_CONNECTION_TIMED_OUT' }), false);
 });
 
