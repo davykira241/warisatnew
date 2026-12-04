@@ -6,6 +6,9 @@ const { contextBridge } = require('electron');
 // protections dans le contexte JavaScript de la page, avant ses scripts.
 function installWarisatPopupProtection() {
     const pageWindow = window;
+    // Ne jamais toucher à l'interface locale de WariSat : la protection ne vise
+    // que les pages web distantes et leurs sous-frames HTTP(S).
+    if (!['http:', 'https:'].includes(pageWindow.location?.protocol)) return;
     const guardKey = '__warisatPopupGuardV1';
     if (pageWindow[guardKey]) return;
 

@@ -14,7 +14,7 @@ const FILTER_LISTS = Object.freeze({
         UASSETS + 'annoyances.txt',
         // uAssets uses an include directive in annoyances.txt. Fetch the included
         // rules directly as Ghostery's list loader does not expand remote includes.
-        UASSETS + 'annoyances-others.txt'
+        'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt'
     ]),
     trackers: Object.freeze([
         'https://easylist.to/easylist/easyprivacy.txt',

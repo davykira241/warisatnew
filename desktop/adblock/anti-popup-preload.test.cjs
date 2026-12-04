@@ -24,6 +24,7 @@ test('le preload anti-popup agit dans le monde principal de chaque frame', () =>
             };
         },
         window: pageWindow,
+        location: { protocol: 'https:' },
         document: pageDocument,
         console
     });
