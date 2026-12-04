@@ -36,5 +36,12 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     closeWindow: () => ipcRenderer.invoke('window:close'),
     getWindowState: () => ipcRenderer.invoke('window:get-state'),
     onWindowStateChanged: callback => subscribe('window-state-changed', callback),
+    // Native WebContentsView used exclusively by the Films server.
+    onFilmViewStateChanged: callback => subscribe('film-view:state-changed', callback),
+    openFilmView: () => ipcRenderer.invoke('film-view:open'),
+    setFilmViewBounds: bounds => ipcRenderer.invoke('film-view:set-bounds', bounds),
+    setFilmViewVisible: visible => ipcRenderer.invoke('film-view:set-visible', visible),
+    navigateFilmView: action => ipcRenderer.invoke('film-view:navigate', action),
+    destroyFilmView: () => ipcRenderer.invoke('film-view:destroy'),
     openExternalUrl: url => ipcRenderer.invoke('open-external-url', url)
 });
