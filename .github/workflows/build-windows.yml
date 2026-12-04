@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - warisat-beta-3.0
+      - release/beta-4.5
     tags:
       - 'v*'
   pull_request:
@@ -100,7 +101,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release/beta-4.5'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -113,11 +114,24 @@ jobs:
           path: dist-app
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Warisat ${{ github.ref_name }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v4.5.0-beta.1' }}
+          target_commitish: ${{ github.sha }}
+          name: Warisat Beta 4.5
+          body: |
+            ## WariSat Beta 4.5
+
+            Cette préversion introduit le moteur d'affichage natif WebContentsView pour le serveur Films, dans la zone de navigation WariSat existante.
+
+            ### Principales évolutions
+            - Serveurs KO, VA et HU conservés dans leur iframe actuelle.
+            - Serveur Films affiché dans une WebContentsView Electron native.
+            - Navigation, dimensions et transitions adaptées au moteur sélectionné.
+            - Session Electron persistante partagée avec les autres serveurs.
+            - Surveillance des flux du serveur Films conservée ; MPV reste déclenché à la demande.
+            - Nettoyage de la vue Films à la déconnexion et à la fermeture.
           files: dist-app/${{ needs.build.outputs.artifact_name }}
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: true
           fail_on_unmatched_files: true
