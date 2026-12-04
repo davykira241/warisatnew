@@ -2,3 +2,6 @@ node_modules/
 /dist-app/
 /build/mpv/win-x64/
 /supabase/.temp/
+dist-mobile/
+/android/
+*.apk
