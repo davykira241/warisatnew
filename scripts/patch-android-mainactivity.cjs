@@ -17,7 +17,7 @@ function findFiles(directory, filename, results = []) {
 
 const activities = findFiles(javaRoot, 'MainActivity.java');
 if (activities.length !== 1) {
-    throw new Error(`MainActivity.java introuvable ou ambiguë (${activities.length} trouvé).`);
+    throw new Error(\`MainActivity.java introuvable ou ambiguë (\${activities.length} trouvé).\`);
 }
 
 const activityPath = activities[0];
@@ -26,7 +26,7 @@ const packageMatch = currentSource.match(/^package\s+([\w.]+);/m);
 if (!packageMatch) throw new Error('Déclaration package introuvable dans MainActivity.java.');
 
 const packageName = packageMatch[1];
-const activitySource = `package ${packageName};
+const activitySource = String.raw\`package \${packageName};
 
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -36,6 +36,7 @@ import android.view.View;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.JSObject;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -50,7 +51,6 @@ public class MainActivity extends BridgeActivity {
 
     private void applyAndroidTVMode() {
         if (!isAndroidTV()) return;
-
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         hideSystemBars();
     }
@@ -76,24 +76,52 @@ public class MainActivity extends BridgeActivity {
         Bridge bridge = getBridge();
         if (bridge == null) return false;
 
-        String payload = "{\\\"key\\\":\\\"" + key + "\\\"}";
-        bridge.triggerJSEvent("warisatRemoteKey", "window", payload);
+        JSObject payload = new JSObject();
+        payload.put("key", key);
+        bridge.triggerJSEvent("warisatRemoteKey", "window", payload.toString());
         return true;
+    }
+
+    private String getWarisatRemoteKey(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_ESCAPE:
+                return "Escape";
+            case KeyEvent.KEYCODE_DPAD_UP:
+                return "ArrowUp";
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                return "ArrowDown";
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                return "ArrowLeft";
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return "ArrowRight";
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                return "Enter";
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                return "MediaPlayPause";
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+                return "MediaPlay";
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                return "MediaPause";
+            case KeyEvent.KEYCODE_MEDIA_STOP:
+                return "MediaStop";
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+                return "MediaNextTrack";
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                return "MediaPreviousTrack";
+            default:
+                return null;
+        }
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
-                if (dispatchWarisatRemoteKey("Escape")) return true;
-            }
-
-            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
-                if (dispatchWarisatRemoteKey("ArrowUp")) return true;
-            }
+            String key = getWarisatRemoteKey(event.getKeyCode());
+            if (key != null && dispatchWarisatRemoteKey(key)) return true;
         }
-
         return super.dispatchKeyEvent(event);
     }
 
@@ -105,9 +133,10 @@ public class MainActivity extends BridgeActivity {
         }
     }
 }
-`;
+// WARISAT_DPAD_V2
+\`;
 
-if (!currentSource.includes('warisatRemoteKey')) {
+if (!currentSource.includes('WARISAT_DPAD_V2')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
 }
 
@@ -122,7 +151,7 @@ const features = [
 for (const feature of features) {
     const featureName = feature.match(/android:name="([^"]+)"/)[1];
     if (!manifest.includes(featureName)) {
-        manifest = manifest.replace(/(<application\b)/, `${feature}\n    $1`);
+        manifest = manifest.replace(/(<application\b)/, \`\${feature}\n    $1\`);
     }
 }
 
@@ -132,9 +161,8 @@ if (!manifest.includes(leanbackCategory)) {
     if (!manifest.includes(launcherCategory)) {
         throw new Error('Intent filter LAUNCHER introuvable dans AndroidManifest.xml.');
     }
-    manifest = manifest.replace(launcherCategory, `${launcherCategory}\n                ${leanbackCategory}`);
+    manifest = manifest.replace(launcherCategory, \`\${launcherCategory}\n                \${leanbackCategory}\`);
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
-
-console.log('MainActivity Android TV configurée : D-pad haut et Retour transmis à WariSat.');
+console.log('MainActivity configurée : télécommandes D-pad, boutons médias et lanceur Android TV.');
