@@ -7,12 +7,22 @@ const { AdblockManager } = require('./adblock-manager.cjs');
 const { AdblockSettings } = require('./adblock-settings.cjs');
 const { FilterListManager } = require('./filter-list-manager.cjs');
 const { WhitelistManager } = require('./whitelist-manager.cjs');
+const { isKnownAdRedirectUrl } = require('./ad-domain-rules.cjs');
 
 async function makeTempDirectory(t) {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-adblock-test-'));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     return directory;
 }
+
+test('known Monetag redirect hosts are recognized without matching lookalike domains', () => {
+    assert.equal(isKnownAdRedirectUrl('https://w1fky.com/link2?var=1'), true);
+    assert.equal(isKnownAdRedirectUrl('https://sub.w1fky.com/path'), true);
+    assert.equal(isKnownAdRedirectUrl('https://monetag.com/script.js'), true);
+    assert.equal(isKnownAdRedirectUrl('https://w1fky.com.example.test/'), false);
+    assert.equal(isKnownAdRedirectUrl('https://example.com/'), false);
+    assert.equal(isKnownAdRedirectUrl('not a url'), false);
+});
 
 test('settings persist boolean options and reject invalid values', async t => {
     const directory = await makeTempDirectory(t);
@@ -136,6 +146,17 @@ test('adblock manager blocks matched requests, counts observed blocks, and respe
     assert.deepEqual(adsResult, { cancel: true });
     assert.equal(manager.getStatus().statistics.ads, 1);
 
+    assert.deepEqual(await beforeRequest({
+        url: 'https://w1fky.com/link2?var=361759',
+        resourceType: 'MainFrame',
+        referrer: 'https://site.test/watch'
+    }), { cancel: true });
+    assert.equal(manager.getStatus().statistics.ads, 2);
+    assert.equal(manager.shouldBlockPopup(
+        'https://w1fky.com/link2?var=361759',
+        'https://site.test/watch'
+    ), true);
+
     await manager.setWhitelisted('site.test', true);
     assert.deepEqual(await beforeRequest({
         url: 'https://ads.cdn.test/banner.js',
@@ -147,6 +168,10 @@ test('adblock manager blocks matched requests, counts observed blocks, and respe
         resourceType: 'XHR',
         referrer: 'https://other.test/watch'
     }), {});
-    assert.equal(manager.getStatus().statistics.ads, 1);
+    assert.equal(manager.getStatus().statistics.ads, 2);
+    assert.equal(manager.shouldBlockPopup(
+        'https://w1fky.com/link2?var=361759',
+        'https://site.test/watch'
+    ), false);
     manager.dispose();
 });
