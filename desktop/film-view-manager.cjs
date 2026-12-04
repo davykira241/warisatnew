@@ -1,0 +1,313 @@
+'use strict';
+
+const { WebContentsView } = require('electron');
+const { normalizeHttpUrl } = require('./security/url-validator.cjs');
+
+const DEFAULT_FILMS_URL = 'https://french-stream.net';
+
+class FilmViewManager {
+    constructor({ getWindow, partition, onStateChange = () => {} }) {
+        if (typeof getWindow !== 'function') {
+            throw new TypeError('getWindow doit être une fonction.');
+        }
+
+        this.getWindow = getWindow;
+        this.partition = partition;
+        this.onStateChange = onStateChange;
+        this.view = null;
+        this.loadingPromise = null;
+        this.lastBounds = null;
+        this.visible = false;
+    }
+
+    get webContents() {
+        const contents = this.view?.webContents;
+        return contents && !contents.isDestroyed() ? contents : null;
+    }
+
+    getState(extra = {}) {
+        const contents = this.webContents;
+
+        return {
+            created: Boolean(contents),
+            url: contents?.getURL() || '',
+            loading: Boolean(contents?.isLoading()),
+            canGoBack: Boolean(contents?.canGoBack()),
+            canGoForward: Boolean(contents?.canGoForward()),
+            visible: this.visible,
+            ...extra
+        };
+    }
+
+    emitState(extra = {}) {
+        try {
+            this.onStateChange(this.getState(extra));
+        } catch (error) {
+            console.error('Transmission de l’état Films impossible :', error);
+        }
+    }
+
+    assertWindow() {
+        const win = this.getWindow();
+
+        if (!win || win.isDestroyed()) {
+            throw new Error('La fenêtre principale de WariSat est indisponible.');
+        }
+
+        return win;
+    }
+
+    createView() {
+        const win = this.assertWindow();
+
+        if (this.view && this.webContents) {
+            return this.view;
+        }
+
+        const view = new WebContentsView({
+            webPreferences: {
+                partition: this.partition,
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true,
+                webSecurity: true
+            }
+        });
+
+        this.view = view;
+        this.visible = false;
+        this.lastBounds = null;
+
+        win.contentView.addChildView(view);
+        view.setBounds({ x: 0, y: 0, width: 1, height: 1 });
+        view.setVisible(false);
+
+        const contents = view.webContents;
+
+        contents.setWindowOpenHandler(({ url }) => {
+            const targetUrl = normalizeHttpUrl(url);
+
+            // Les fenêtres demandées par le site restent dans la vue Films.
+            // Aucun navigateur externe et aucun MPV ne sont lancés ici.
+            if (targetUrl) {
+                setImmediate(() => {
+                    if (!contents.isDestroyed()) {
+                        contents.loadURL(targetUrl).catch(error => {
+                            this.emitState({ error: error.message });
+                        });
+                    }
+                });
+            }
+
+            return { action: 'deny' };
+        });
+
+        contents.on('will-navigate', (event, navigationUrl) => {
+            if (!normalizeHttpUrl(navigationUrl)) {
+                event.preventDefault();
+            }
+        });
+
+        contents.on('will-redirect', (event, navigationUrl) => {
+            if (!normalizeHttpUrl(navigationUrl)) {
+                event.preventDefault();
+            }
+        });
+
+        contents.on('did-start-loading', () => {
+            this.emitState({ loading: true, error: null });
+        });
+
+        contents.on('did-stop-loading', () => {
+            this.emitState({ loading: false });
+        });
+
+        contents.on('did-navigate', () => this.emitState());
+        contents.on('did-navigate-in-page', () => this.emitState());
+
+        contents.on(
+            'did-fail-load',
+            (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+                if (!isMainFrame || errorCode === -3) return;
+
+                this.emitState({
+                    loading: false,
+                    error: \`\${errorDescription || 'Erreur de chargement'} (\${errorCode})\`,
+                    failedURL: validatedURL
+                });
+            }
+        );
+
+        contents.on('render-process-gone', (_event, details) => {
+            this.visible = false;
+            this.emitState({
+                loading: false,
+                error: \`Le processus de la page Films s’est arrêté (\${details.reason}).\`
+            });
+        });
+
+        contents.on('destroyed', () => {
+            if (this.view === view) {
+                this.view = null;
+                this.loadingPromise = null;
+                this.visible = false;
+                this.lastBounds = null;
+            }
+        });
+
+        this.emitState();
+        return view;
+    }
+
+    async open(value = DEFAULT_FILMS_URL) {
+        const url = normalizeHttpUrl(value);
+
+        if (!url) {
+            throw new Error('L’adresse du serveur Films est invalide.');
+        }
+
+        const view = this.createView();
+        const contents = view.webContents;
+
+        if (this.loadingPromise) {
+            await this.loadingPromise;
+            return this.getState();
+        }
+
+        // Une page déjà chargée est conservée lorsque l'utilisateur
+        // quitte Films puis revient sur ce serveur.
+        if (contents.getURL()) {
+            this.emitState();
+            return this.getState();
+        }
+
+        this.loadingPromise = contents.loadURL(url);
+
+        try {
+            await this.loadingPromise;
+        } catch (error) {
+            this.emitState({ loading: false, error: error.message });
+            throw error;
+        } finally {
+            this.loadingPromise = null;
+        }
+
+        this.emitState({ loading: false, error: null });
+        return this.getState();
+    }
+
+    setBounds(bounds) {
+        const win = this.assertWindow();
+        const view = this.view;
+
+        if (!view || !this.webContents) {
+            return { success: false, reason: 'view-unavailable' };
+        }
+
+        if (
+            !bounds ||
+            !['x', 'y', 'width', 'height'].every(
+                key => Number.isFinite(bounds[key])
+            )
+        ) {
+            throw new Error('Les dimensions de la vue Films sont invalides.');
+        }
+
+        const [contentWidth, contentHeight] = win.getContentSize();
+
+        const x = Math.max(0, Math.floor(bounds.x));
+        const y = Math.max(0, Math.floor(bounds.y));
+        const right = Math.min(contentWidth, Math.ceil(bounds.x + bounds.width));
+        const bottom = Math.min(contentHeight, Math.ceil(bounds.y + bounds.height));
+        const width = Math.max(0, right - x);
+        const height = Math.max(0, bottom - y);
+
+        if (x >= contentWidth || y >= contentHeight || width < 1 || height < 1) {
+            view.setVisible(false);
+            this.visible = false;
+            return { success: false, reason: 'empty-bounds' };
+        }
+
+        this.lastBounds = { x, y, width, height };
+        view.setBounds(this.lastBounds);
+
+        return { success: true, bounds: this.lastBounds };
+    }
+
+    setVisible(visible) {
+        if (typeof visible !== 'boolean') {
+            throw new Error('La visibilité de Films doit être booléenne.');
+        }
+
+        const view = this.view;
+
+        if (!view || !this.webContents) {
+            return { success: false, visible: false };
+        }
+
+        if (visible && !this.lastBounds) {
+            return { success: false, visible: false, reason: 'bounds-not-set' };
+        }
+
+        view.setVisible(visible);
+        this.visible = visible;
+        this.emitState();
+
+        return { success: true, visible };
+    }
+
+    async navigate(action) {
+        const contents = this.webContents;
+
+        if (!contents) {
+            throw new Error('La vue Films n’est pas initialisée.');
+        }
+
+        switch (action) {
+            case 'back':
+                if (contents.canGoBack()) contents.goBack();
+                break;
+            case 'forward':
+                if (contents.canGoForward()) contents.goForward();
+                break;
+            case 'reload':
+                contents.reload();
+                break;
+            default:
+                throw new Error('Commande de navigation Films invalide.');
+        }
+
+        return this.getState();
+    }
+
+    destroy() {
+        const view = this.view;
+
+        this.view = null;
+        this.loadingPromise = null;
+        this.visible = false;
+        this.lastBounds = null;
+
+        if (!view) return;
+
+        const win = this.getWindow();
+
+        try {
+            if (win && !win.isDestroyed()) {
+                win.contentView.removeChildView(view);
+            }
+        } catch (error) {
+            console.warn('Retrait de la vue Films impossible :', error.message);
+        }
+
+        try {
+            if (!view.webContents.isDestroyed()) {
+                view.webContents.destroy();
+            }
+        } catch (error) {
+            console.warn('Destruction du webContents Films impossible :', error.message);
+        }
+    }
+}
+
+module.exports = { FilmViewManager, DEFAULT_FILMS_URL };
