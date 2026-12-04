@@ -4,6 +4,7 @@ const { AdblockSettings } = require('./adblock-settings.cjs');
 const { FilterListManager } = require('./filter-list-manager.cjs');
 const { WhitelistManager } = require('./whitelist-manager.cjs');
 const { StatisticsManager } = require('./statistics-manager.cjs');
+const { isKnownAdRedirectUrl } = require('./ad-domain-rules.cjs');
 
 const COSMETIC_FILTERS_CHANNEL = '@ghostery/adblocker/inject-cosmetic-filters';
 const MUTATION_OBSERVER_CHANNEL = '@ghostery/adblocker/is-mutation-observer-enabled';
@@ -92,8 +93,19 @@ class AdblockManager {
     }
 
     async onBeforeRequest(details) {
-        if (!this.ready || !this.settings.value.enabled || isStreamingRequest(details)) return {};
+        if (!this.ready || !this.settings.value.enabled) return {};
         if (this.whitelist.has(getTopFrameUrl(details))) return {};
+
+        // Protection prioritaire contre les domaines de redirection publicitaire connus.
+        // Cette vérification précède l'exception des flux vidéo afin qu'un redirecteur
+        // publicitaire ne puisse pas se faire passer pour une ressource média.
+        if (isKnownAdRedirectUrl(details.url)) {
+            this.statistics.record('ads');
+            this.onStatusChange(this.getStatus());
+            return { cancel: true };
+        }
+
+        if (isStreamingRequest(details)) return {};
 
         for (const category of ['ads', 'trackers']) {
             if (!this.settings.value[category]) continue;
@@ -167,6 +179,12 @@ class AdblockManager {
     shouldBlockPopup(url, sourceUrl = '') {
         if (!this.ready || !this.settings.value.enabled || !this.settings.value.popups ||
             this.whitelist.has(sourceUrl)) return false;
+        if (isKnownAdRedirectUrl(url)) {
+            this.statistics.record('popups');
+            this.onStatusChange(this.getStatus());
+            return true;
+        }
+
         const details = { id: -1, url, resourceType: 'mainFrame', referrer: sourceUrl };
         const request = Request.fromRawDetails({
             requestId: 'warisat-popup',
