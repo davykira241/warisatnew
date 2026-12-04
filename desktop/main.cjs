@@ -213,6 +213,8 @@ function createWindow() {
         // Arrêter la vue native avant la destruction de sa fenêtre hôte.
         filmViewManager?.destroy();
         filmViewManager = null;
+        filmMonitor?.detach();
+        filmMonitor = null;
     });
 
     mainWindow.on('closed', () => {
@@ -223,6 +225,8 @@ function createWindow() {
         navigationManager = null;
         filmViewManager?.destroy();
         filmViewManager = null;
+        filmMonitor?.detach();
+        filmMonitor = null;
         mainWindow = null;
     });
 }
