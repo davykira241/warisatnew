@@ -2,62 +2,144 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { AdblockManager } = require('./adblock-manager.cjs');
+const {
+    AdblockManager,
+    mapElectronRequestType,
+    getEngineResult
+} = require('./adblock-manager.cjs');
 
-function makeManager(engine) {
+function makeManager(engines) {
+    const records = [];
     const manager = Object.create(AdblockManager.prototype);
     manager.ready = true;
     manager.settings = {
-        value: { enabled: true, ads: true, trackers: false, popups: true },
-        get: () => ({ enabled: true, ads: true, trackers: false, popups: true })
+        value: { enabled: true, ads: true, trackers: true, popups: true },
+        get: () => ({ enabled: true, ads: true, trackers: true, popups: true })
     };
     manager.whitelist = { has: () => false };
-    manager.engines = { ads: engine, trackers: null };
-    manager.statistics = { record: () => {} };
+    manager.engines = engines;
+    manager.statistics = { record: category => records.push(category) };
     manager.onStatusChange = () => {};
     manager.getStatus = () => ({ ready: true });
+    manager.testRecords = records;
     return manager;
 }
 
-test('les requêtes média sont examinées par les filtres au lieu d’être ignorées', async () => {
+test('les types de ressources Electron sont traduits vers les types Brave', () => {
+    assert.equal(mapElectronRequestType('mainFrame'), 'document');
+    assert.equal(mapElectronRequestType('subFrame'), 'subdocument');
+    assert.equal(mapElectronRequestType('xhr'), 'xmlhttprequest');
+    assert.equal(mapElectronRequestType('media'), 'media');
+    assert.equal(mapElectronRequestType('script'), 'script');
+    assert.equal(mapElectronRequestType('unknown'), 'other');
+});
+
+test('les requêtes média sont examinées par le moteur Brave', async () => {
     let checked = null;
     const manager = makeManager({
-        onBeforeRequest: (details, callback) => {
-            checked = details;
-            callback({ cancel: true });
-        }
+        ads: {
+            check: (...args) => {
+                checked = args;
+                return { should_block: true, rewritten_url: null };
+            }
+        },
+        trackers: { check: () => ({ should_block: false }) }
     });
 
     const result = await manager.onBeforeRequest({
         id: 27,
         url: 'https://cdn.example/video.mp4',
         resourceType: 'media',
+        method: 'GET',
         referrer: 'https://player.example/watch'
     });
 
-    assert.equal(checked.url, 'https://cdn.example/video.mp4');
+    assert.deepEqual(checked, [
+        'https://cdn.example/video.mp4',
+        'https://player.example/watch',
+        'media',
+        'get',
+        true
+    ]);
     assert.deepEqual(result, { cancel: true });
+    assert.deepEqual(manager.testRecords, ['ads']);
 });
 
-test('les règles de document et sous-document sont vérifiées explicitement', async () => {
-    let matchedRequest = null;
+test('un flux vidéo sans règle correspondante reste autorisé', async () => {
     const manager = makeManager({
-        match: request => {
-            matchedRequest = request;
-            return { match: true };
-        },
-        onBeforeRequest: () => {
-            throw new Error('Les requêtes de document doivent utiliser match().');
-        }
+        ads: { check: () => ({ should_block: false }) },
+        trackers: { check: () => ({ should_block: false }) }
     });
 
     const result = await manager.onBeforeRequest({
-        id: 28,
-        url: 'https://redirector.example/',
-        resourceType: 'mainFrame',
+        url: 'https://cdn.example/episode.m3u8',
+        resourceType: 'media',
         referrer: 'https://player.example/watch'
     });
 
-    assert.equal(matchedRequest.url, 'https://redirector.example/');
+    assert.deepEqual(result, {});
+    assert.deepEqual(manager.testRecords, []);
+});
+
+test('les navigations principales sont évaluées comme des documents', async () => {
+    let checkedType = null;
+    const manager = makeManager({
+        ads: {
+            check: (_url, _source, type) => {
+                checkedType = type;
+                return { should_block: true };
+            }
+        },
+        trackers: { check: () => ({ should_block: false }) }
+    });
+
+    const result = await manager.onBeforeRequest({
+        url: 'https://redirector.example/',
+        resourceType: 'mainFrame',
+        referrer: 'https://player.example/'
+    });
+
+    assert.equal(checkedType, 'document');
     assert.deepEqual(result, { cancel: true });
+});
+
+test('la réécriture d’une URL demandée est renvoyée à Electron', async () => {
+    const manager = makeManager({
+        ads: {
+            check: () => ({ should_block: false, rewritten_url: 'https://safe.example/video.mp4' })
+        },
+        trackers: { check: () => ({ should_block: false }) }
+    });
+
+    const result = await manager.onBeforeRequest({
+        url: 'https://safe.example/video.mp4?utm_source=ad',
+        resourceType: 'media',
+        referrer: 'https://player.example/'
+    });
+
+    assert.deepEqual(result, { redirectURL: 'https://safe.example/video.mp4' });
+});
+
+test('la vérification des résultats Brave garde le format boolean ou objet', () => {
+    assert.deepEqual(
+        getEngineResult({ check: () => true }, 'https://a.example/', '', 'document'),
+        { shouldBlock: true, rewrittenUrl: null, redirect: null }
+    );
+});
+
+test('les fenêtres publicitaires sont vérifiées par le moteur Brave', () => {
+    const manager = makeManager({
+        ads: {
+            check: (url, sourceUrl, type) => ({
+                should_block: url.includes('advert') && sourceUrl.includes('player') && type === 'document'
+            })
+        },
+        trackers: { check: () => ({ should_block: false }) }
+    });
+
+    assert.equal(manager.shouldBlockPopup(
+        'https://advert.example/pop',
+        'https://player.example/watch'
+    ), true);
+    assert.deepEqual(manager.testRecords, ['popups']);
 });

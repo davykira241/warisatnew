@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "4.5.0-beta.3",
+  "version": "4.5.0-beta.4",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -65,12 +65,15 @@
     },
     "linux": {
       "target": "AppImage"
-    }
+    },
+    "asarUnpack": [
+      "**/*.node"
+    ]
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.20.3"
+    "adblock-rs": "0.13.5"
   },
-  "description": "Warisat Beta 4.5.0-beta.3 Desktop : filtres uBlock Origin compatibles, protection anti-popup par frame et filtrage prudent des requêtes média.",
+  "description": "Warisat Beta 4.5.0-beta.4 Desktop : moteur publicitaire Brave adblock-rust, filtres réseau et cosmétiques, protection des lecteurs.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/davykira241/warisatnew.git"

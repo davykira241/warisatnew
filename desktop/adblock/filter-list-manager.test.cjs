@@ -2,24 +2,31 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { FILTER_LISTS } = require('./filter-list-manager.cjs');
+const { FILTER_LISTS, BRAVE_RESOURCES_URL } = require('./filter-list-manager.cjs');
 
-test('les listes uBlock Origin complémentaires sont présentes dans les moteurs Ghostery', () => {
+test('le moteur Brave charge les principales listes officielles Brave et uBlock Origin', () => {
     const ads = FILTER_LISTS.ads.join('\n');
     const trackers = FILTER_LISTS.trackers.join('\n');
 
-    for (const list of [
+    for (const value of [
         'filters.txt',
-        'unbreak.txt',
+        'filters-general.txt',
         'badware.txt',
         'resource-abuse.txt',
-        'annoyances.txt',
-        'annoyances-others.txt'
+        'unbreak.txt',
+        'quick-fixes.txt',
+        'easylist.txt',
+        'brave-specific.txt',
+        'brave-social.txt',
+        'brave-sugarcoat.txt',
+        'brave-firstparty.txt',
+        'annoyances-cookies.txt',
+        'brave-cookie-specific.txt'
     ]) {
-        assert.ok(ads.includes(list), 'Liste publicitaire uBO manquante : ' + list);
+        assert.ok(ads.includes(value), 'Liste Brave manquante : ' + value);
     }
 
-    assert.ok(trackers.includes('privacy.txt'), 'Liste uBO Privacy manquante.');
-    assert.ok(ads.includes('easylist.txt'), 'EasyList doit rester active.');
-    assert.ok(trackers.includes('easyprivacy.txt'), 'EasyPrivacy doit rester active.');
+    assert.ok(trackers.includes('easyprivacy.txt'), 'EasyPrivacy doit être chargée.');
+    assert.ok(trackers.includes('privacy.txt'), 'uBlock Privacy doit être chargée.');
+    assert.match(BRAVE_RESOURCES_URL, /brave\\/adblock-resources/);
 });

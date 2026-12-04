@@ -34,6 +34,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Set up Rust toolchain for Brave adblock-rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
       - name: Install dependencies
         run: npm ci
 
@@ -122,22 +128,22 @@ jobs:
           body: |
             ## WariSat ${{ needs.build.outputs.package_version }}
 
-            Cette préversion renforce le filtrage publicitaire et la protection des lecteurs intégrés.
+            Cette préversion remplace le moteur publicitaire Ghostery par Brave adblock-rust.
 
-            ### Correctifs et protections
-            - Listes EasyList et EasyPrivacy conservées.
-            - Ajout des listes uBlock Origin Filters, Unbreak, Badware, Resource Abuse, Annoyances, Annoyances Others et Privacy dans les moteurs Ghostery.
-            - Scriptlet anti-popup injecté dans chaque frame, avant les scripts de la page.
-            - Vérification explicite des navigations document et sous-document.
-            - Les requêtes média ne sont plus exemptées d'office : elles sont bloquées uniquement lorsqu'une règle de filtrage les cible.
-            - Les flux vidéo légitimes sans correspondance de filtre restent autorisés.
+            ### Évolutions
+            - Moteur natif Brave adblock-rust compilé en module Node N-API pour Windows.
+            - Chargement du catalogue officiel Brave : listes uBlock Origin, EasyList, EasyPrivacy, Brave Specific, Brave Social, Brave First-Party et protections contre les ressources malveillantes.
+            - Chargement des ressources de remplacement et scriptlets publiées par Brave.
+            - Filtrage des requêtes média uniquement lorsqu'une règle correspond ; les flux sans correspondance restent autorisés.
+            - Filtres cosmétiques CSS et scriptlets injectés dans les frames web.
+            - Conservation de la protection anti-popup, des statistiques, des paramètres et de la liste blanche.
 
             ### Éléments conservés
             - Serveurs KO, VA et HU dans leur iframe actuelle.
             - Serveur Films dans une WebContentsView Electron native.
-            - MPV reste silencieux à la détection et utilisable à la demande.
+            - Détection silencieuse des flux et lancement manuel de MPV.
 
-            La préversion utilise le moteur Ghostery avec des listes compatibles uBlock Origin. L'extension Chrome uBlock Origin n'est pas chargée en parallèle, afin d'éviter un conflit de bloqueurs et de webRequest. Des essais interactifs sur Windows restent nécessaires.
+            Cette version nécessite des essais interactifs de lecture, de plein écran et de navigation sur Windows. Le moteur Brave ne signifie pas que toutes les fonctions de Brave Shields sont reproduites à l'identique.
           files: dist-app/${{ needs.build.outputs.artifact_name }}
           generate_release_notes: true
           prerelease: true

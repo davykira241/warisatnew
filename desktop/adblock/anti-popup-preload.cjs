@@ -1,13 +1,95 @@
 'use strict';
 
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
-// Ce preload s'exécute dans chaque frame. executeInMainWorld applique les
-// protections dans le contexte JavaScript de la page, avant ses scripts.
+const COSMETIC_FILTERS_CHANNEL = 'warisat:brave-adblock:get-cosmetic-resources';
+
+function requestCosmeticResources(classes = [], ids = []) {
+    try {
+        return ipcRenderer.sendSync(
+            COSMETIC_FILTERS_CHANNEL,
+            window.location.href,
+            classes,
+            ids
+        ) || { selectors: [], injectedScript: '' };
+    } catch {
+        return { selectors: [], injectedScript: '' };
+    }
+}
+
+function applyCosmeticSelectors(selectors) {
+    if (!Array.isArray(selectors) || selectors.length === 0) return;
+    const style = document.createElement('style');
+    style.setAttribute('data-warisat-brave-cosmetics', 'true');
+    style.textContent = selectors
+        .filter(selector => typeof selector === 'string' && selector.length > 0 && selector.length < 1000)
+        .slice(0, 3000)
+        .map(selector => selector + ' { display: none !important; }')
+        .join('\n');
+    const root = document.head || document.documentElement;
+    if (root) root.appendChild(style);
+}
+
+function injectMainWorldScript(source) {
+    if (typeof source !== 'string' || !source.trim()) return;
+    try {
+        contextBridge.executeInMainWorld({
+            func: scriptSource => {
+                try {
+                    const script = document.createElement('script');
+                    script.textContent = scriptSource;
+                    const root = document.head || document.documentElement;
+                    if (!root) return;
+                    root.appendChild(script);
+                    script.remove();
+                } catch {}
+            },
+            args: [source]
+        });
+    } catch (error) {
+        console.warn('[WariSat] Injection d’une ressource Brave impossible :', error.message);
+    }
+}
+
+function collectClassNamesAndIds() {
+    const classes = new Set();
+    const ids = new Set();
+    const nodes = document.querySelectorAll('[class], [id]');
+
+    for (let index = 0; index < nodes.length && index < 5000; index += 1) {
+        const node = nodes[index];
+        if (node.id) ids.add(node.id);
+        if (node.classList) {
+            for (const className of node.classList) {
+                if (className) classes.add(className);
+            }
+        }
+    }
+    return { classes: Array.from(classes), ids: Array.from(ids) };
+}
+
+function installCosmeticFilters() {
+    const base = requestCosmeticResources();
+    applyCosmeticSelectors(base.selectors);
+    injectMainWorldScript(base.injectedScript);
+
+    const applyGenericFilters = () => {
+        const names = collectClassNamesAndIds();
+        const generic = requestCosmeticResources(names.classes, names.ids);
+        applyCosmeticSelectors(generic.selectors);
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyGenericFilters, { once: true });
+    } else {
+        applyGenericFilters();
+    }
+}
+
+// This function is executed in the page's main world; it intentionally contains
+// no references to preload-only variables.
 function installWarisatPopupProtection() {
     const pageWindow = window;
-    // Ne jamais toucher à l'interface locale de WariSat : la protection ne vise
-    // que les pages web distantes et leurs sous-frames HTTP(S).
     if (!['http:', 'https:'].includes(pageWindow.location?.protocol)) return;
     const guardKey = '__warisatPopupGuardV1';
     if (pageWindow[guardKey]) return;
@@ -67,9 +149,12 @@ function installWarisatPopupProtection() {
 }
 
 if (typeof contextBridge.executeInMainWorld === 'function') {
-    try {
-        contextBridge.executeInMainWorld({ func: installWarisatPopupProtection });
-    } catch (error) {
-        console.warn('[WariSat] Impossible d’installer la protection anti-popup :', error);
+    if (window.location && ['http:', 'https:'].includes(window.location.protocol)) {
+        installCosmeticFilters();
+        try {
+            contextBridge.executeInMainWorld({ func: installWarisatPopupProtection });
+        } catch (error) {
+            console.warn('[WariSat] Impossible d’installer la protection anti-popup :', error);
+        }
     }
 }

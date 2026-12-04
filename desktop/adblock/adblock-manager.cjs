@@ -1,24 +1,14 @@
+'use strict';
+
 const path = require('node:path');
-const { Request } = require('@ghostery/adblocker-electron');
 const { AdblockSettings } = require('./adblock-settings.cjs');
 const { FilterListManager } = require('./filter-list-manager.cjs');
 const { WhitelistManager } = require('./whitelist-manager.cjs');
 const { StatisticsManager } = require('./statistics-manager.cjs');
 const { isKnownAdRedirectUrl } = require('./ad-domain-rules.cjs');
 
-const COSMETIC_FILTERS_CHANNEL = '@ghostery/adblocker/inject-cosmetic-filters';
-const MUTATION_OBSERVER_CHANNEL = '@ghostery/adblocker/is-mutation-observer-enabled';
-const STREAMING_RESOURCE = /\.(?:m3u8|mpd|m4s|ts|m2ts|aac|ac3|eac3|dts)(?:$|[?#])/i;
-
-function runBlocker(blocker, details) {
-    return new Promise((resolve, reject) => {
-        try {
-            blocker.onBeforeRequest(details, resolve);
-        } catch (error) {
-            reject(error);
-        }
-    });
-}
+const COSMETIC_FILTERS_CHANNEL = 'warisat:brave-adblock:get-cosmetic-resources';
+const EMPTY_COSMETICS = Object.freeze({ selectors: [], injectedScript: '' });
 
 function getTopFrameUrl(details) {
     let frame = details.frame;
@@ -26,35 +16,64 @@ function getTopFrameUrl(details) {
     return frame?.url || details.referrer || '';
 }
 
-function isStreamingRequest(details) {
-    return String(details.resourceType || '').toLowerCase() === 'media' ||
-        STREAMING_RESOURCE.test(details.url);
+function mapElectronRequestType(resourceType) {
+    switch (String(resourceType || '').toLowerCase()) {
+        case 'mainframe':
+        case 'main_frame':
+        case 'document':
+            return 'document';
+        case 'subframe':
+        case 'sub_frame':
+        case 'subdocument':
+            return 'subdocument';
+        case 'xhr':
+        case 'fetch':
+        case 'xmlhttprequest':
+            return 'xmlhttprequest';
+        case 'stylesheet':
+            return 'stylesheet';
+        case 'script':
+            return 'script';
+        case 'image':
+        case 'imageset':
+            return 'image';
+        case 'media':
+            return 'media';
+        case 'font':
+            return 'font';
+        case 'object':
+        case 'object_subrequest':
+            return 'object';
+        case 'ping':
+        case 'beacon':
+            return 'ping';
+        case 'websocket':
+            return 'websocket';
+        case 'csp_report':
+            return 'csp';
+        default:
+            return 'other';
+    }
 }
 
-function getDocumentRequestType(details) {
-    const resourceType = String(details.resourceType || '').toLowerCase();
-    if (resourceType === 'mainframe' || resourceType === 'main_frame') return 'main_frame';
-    if (resourceType === 'subframe' || resourceType === 'sub_frame') return 'sub_frame';
-    return null;
-}
+function getEngineResult(engine, url, sourceUrl, requestType, method = 'GET') {
+    const result = engine.check(
+        url,
+        sourceUrl || '',
+        requestType,
+        String(method || 'GET').toLowerCase(),
+        true
+    );
 
-function runDocumentBlocker(blocker, details) {
-    const type = getDocumentRequestType(details);
-    if (!type) return {};
+    if (typeof result === 'boolean') {
+        return { shouldBlock: result, rewrittenUrl: null };
+    }
 
-    // Ghostery's Electron adapter intentionally skips top-level document requests.
-    // Match them explicitly so document/subdocument and badware rules are effective.
-    const request = Request.fromRawDetails({
-        requestId: String(details.id ?? details.requestId ?? 'warisat-document-request'),
-        url: details.url,
-        type,
-        sourceUrl: details.referrer || getTopFrameUrl(details),
-        _originalRequestDetails: details
-    });
-    const { redirect, match } = blocker.match(request);
-    if (redirect?.dataUrl) return { redirectURL: redirect.dataUrl };
-    if (match) return { cancel: true };
-    return {};
+    return {
+        shouldBlock: Boolean(result?.should_block),
+        rewrittenUrl: typeof result?.rewritten_url === 'string' ? result.rewritten_url : null,
+        redirect: typeof result?.redirect === 'string' ? result.redirect : null
+    };
 }
 
 class AdblockManager {
@@ -77,15 +96,15 @@ class AdblockManager {
         this.whitelist = new WhitelistManager(path.join(adblockDirectory, 'whitelist.json'));
         this.filterLists = filterListManager || new FilterListManager({
             cacheDirectory: path.join(adblockDirectory, 'filters'),
-            onWarning: message => this.onError(new Error(message), 'filter-cache')
+            onWarning: message => this.onError(new Error(message), 'brave-filter-cache')
         });
         this.statistics = new StatisticsManager();
         this.engines = null;
         this.ready = false;
         this.error = null;
         this.removeHandlers = [];
-        this.ghosteryPreloadScriptId = null;
         this.antiPopupPreloadScriptId = null;
+        this.cosmeticMessageListener = this.handleCosmeticRequest.bind(this);
     }
 
     async initialize() {
@@ -93,8 +112,7 @@ class AdblockManager {
         this.engines = await this.filterLists.load();
         this.registerCosmeticFilters();
         this.removeHandlers.push(
-            this.coordinator.addHandler('beforeRequest', 'ghostery-adblock', details => this.onBeforeRequest(details)),
-            this.coordinator.addHandler('headersReceived', 'ghostery-csp', details => this.onHeadersReceived(details))
+            this.coordinator.addHandler('beforeRequest', 'brave-adblock', details => this.onBeforeRequest(details))
         );
         this.ready = true;
         this.error = null;
@@ -102,27 +120,14 @@ class AdblockManager {
     }
 
     registerCosmeticFilters() {
-        // The dedicated popup guard is registered first so it runs before page scripts.
         this.syncAntiPopupPreload();
-        const preloadPath = require.resolve('@ghostery/adblocker-electron-preload');
-        this.ghosteryPreloadScriptId = this.session.registerPreloadScript({
-            type: 'frame',
-            filePath: preloadPath
-        });
-        this.ipcMain.handle(COSMETIC_FILTERS_CHANNEL, async (event, url, message) => {
-            if (event.sender.session !== this.session || !this.isCosmeticsEnabled(url)) return;
-            await Promise.all(this.activeEngines().map(engine =>
-                engine.onInjectCosmeticFilters(event, url, message)
-            ));
-        });
-        this.ipcMain.handle(MUTATION_OBSERVER_CHANNEL, event => {
-            if (event.sender.session !== this.session) return false;
-            return this.settings.value.enabled && this.settings.value.ads;
-        });
+        this.ipcMain.on(COSMETIC_FILTERS_CHANNEL, this.cosmeticMessageListener);
     }
 
     syncAntiPopupPreload() {
-        const shouldEnable = this.settings.value.enabled && this.settings.value.popups;
+        const shouldEnable = this.settings.value.enabled &&
+            (this.settings.value.popups || this.settings.value.ads);
+
         if (shouldEnable && this.antiPopupPreloadScriptId === null) {
             this.antiPopupPreloadScriptId = this.session.registerPreloadScript({
                 type: 'frame',
@@ -134,57 +139,102 @@ class AdblockManager {
         }
     }
 
+    handleCosmeticRequest(event, url, classes = [], ids = []) {
+        if (event.sender.session !== this.session) {
+            event.returnValue = EMPTY_COSMETICS;
+            return;
+        }
+        event.returnValue = this.getCosmeticResources(url, classes, ids);
+    }
+
+    getCosmeticResources(value, classes = [], ids = []) {
+        if (!this.isCosmeticsEnabled(value)) return EMPTY_COSMETICS;
+
+        let parsedUrl;
+        try {
+            parsedUrl = new URL(value);
+        } catch {
+            return EMPTY_COSMETICS;
+        }
+        if (!['http:', 'https:'].includes(parsedUrl.protocol)) return EMPTY_COSMETICS;
+
+        const selectors = new Set();
+        const injectedScripts = [];
+
+        for (const category of ['ads', 'trackers']) {
+            if (!this.settings.value[category] || !this.engines?.[category]) continue;
+            const engine = this.engines[category];
+            const resources = engine.urlCosmeticResources(parsedUrl.href);
+
+            for (const selector of resources.hide_selectors || []) {
+                if (typeof selector === 'string' && selector.length > 0 && selector.length < 1000) {
+                    selectors.add(selector);
+                }
+            }
+
+            if (!resources.generichide && Array.isArray(classes) && Array.isArray(ids)) {
+                const classNames = classes.slice(0, 5000).filter(value => typeof value === 'string');
+                const idNames = ids.slice(0, 5000).filter(value => typeof value === 'string');
+                const genericSelectors = engine.hiddenClassIdSelectors(
+                    classNames,
+                    idNames,
+                    resources.exceptions || []
+                );
+                for (const selector of genericSelectors || []) {
+                    if (typeof selector === 'string' && selector.length > 0 && selector.length < 1000) {
+                        selectors.add(selector);
+                    }
+                }
+            }
+
+            if (typeof resources.injected_script === 'string' && resources.injected_script.trim()) {
+                injectedScripts.push(resources.injected_script);
+            }
+        }
+
+        return {
+            selectors: Array.from(selectors).slice(0, 3000),
+            injectedScript: injectedScripts.join('\n')
+        };
+    }
+
     async onBeforeRequest(details) {
         if (!this.ready || !this.settings.value.enabled) return {};
-        if (this.whitelist.has(getTopFrameUrl(details))) return {};
 
-        // Bloquer prioritairement les redirecteurs publicitaires connus.
-        // Cette règle passe avant tout traitement réservé aux médias.
-        if (isKnownAdRedirectUrl(details.url)) {
+        const sourceUrl = getTopFrameUrl(details) || details.referrer || '';
+        if (sourceUrl && this.whitelist.has(sourceUrl)) return {};
+
+        if (this.settings.value.ads && isKnownAdRedirectUrl(details.url)) {
             this.statistics.record('ads');
             this.onStatusChange(this.getStatus());
             return { cancel: true };
         }
 
+        const requestType = mapElectronRequestType(details.resourceType);
+        const method = details.method || 'GET';
+
         for (const category of ['ads', 'trackers']) {
             if (!this.settings.value[category]) continue;
-            const engine = this.engines[category];
-            // Les requêtes média ne sont plus exemptées d'office : elles sont filtrées
-            // uniquement lorsqu'une règle EasyList/uBO les cible. Les flux légitimes
-            // sans correspondance continuent donc normalement leur lecture.
-            const result = getDocumentRequestType(details)
-                ? runDocumentBlocker(engine, details)
-                : await runBlocker(engine, details);
-            if (result.cancel || result.redirectURL) {
+            const engine = this.engines?.[category];
+            if (!engine) continue;
+
+            const match = getEngineResult(engine, details.url, sourceUrl, requestType, method);
+
+            if (match.shouldBlock) {
                 this.statistics.record(category);
                 this.onStatusChange(this.getStatus());
-                return result;
+                // Unresolved resource replacement bodies are cancelled rather than
+                // allowing the advertising request through. Legitimate media URLs
+                // without a matching rule remain untouched.
+                return { cancel: true };
+            }
+
+            if (match.rewrittenUrl && match.rewrittenUrl !== details.url) {
+                return { redirectURL: match.rewrittenUrl };
             }
         }
+
         return {};
-    }
-
-    onHeadersReceived(details) {
-        if (!this.ready || !this.settings.value.enabled ||
-            this.whitelist.has(getTopFrameUrl(details))) return {};
-        return this.applyResponseFilters(details);
-    }
-
-    async applyResponseFilters(details) {
-        let response = {};
-        const currentDetails = { ...details };
-        for (const engine of this.activeEngines()) {
-            const result = await new Promise((resolve, reject) => {
-                try {
-                    engine.onHeadersReceived(currentDetails, resolve);
-                } catch (error) {
-                    reject(error);
-                }
-            });
-            response = { ...response, ...result };
-            if (result.responseHeaders) currentDetails.responseHeaders = result.responseHeaders;
-        }
-        return response;
     }
 
     isCosmeticsEnabled(url) {
@@ -192,22 +242,17 @@ class AdblockManager {
         return !this.whitelist.has(url);
     }
 
-    activeEngines() {
-        if (!this.ready || !this.settings.value.enabled) return [];
-        return ['ads', 'trackers']
-            .filter(category => this.settings.value[category])
-            .map(category => this.engines[category]);
-    }
-
     async setOption(key, enabled) {
-        if (!this.ready) throw new Error('Le moteur Adblock n’est pas prêt.');
+        if (!this.ready) throw new Error('Le moteur Brave n’est pas prêt.');
         await this.settings.set(key, enabled);
-        if (key === 'enabled' || key === 'popups') this.syncAntiPopupPreload();
+        if (key === 'enabled' || key === 'popups' || key === 'ads') {
+            this.syncAntiPopupPreload();
+        }
         return this.getStatus();
     }
 
     async setWhitelisted(domain, allowed) {
-        if (!this.ready) throw new Error('Le moteur Adblock n’est pas prêt.');
+        if (!this.ready) throw new Error('Le moteur Brave n’est pas prêt.');
         await this.whitelist.set(domain, allowed);
         return this.getStatus();
     }
@@ -222,22 +267,23 @@ class AdblockManager {
     shouldBlockPopup(url, sourceUrl = '') {
         if (!this.ready || !this.settings.value.enabled || !this.settings.value.popups ||
             this.whitelist.has(sourceUrl)) return false;
-        if (isKnownAdRedirectUrl(url)) {
+
+        if (this.settings.value.ads && isKnownAdRedirectUrl(url)) {
             this.statistics.record('popups');
             this.onStatusChange(this.getStatus());
             return true;
         }
 
-        const details = { id: -1, url, resourceType: 'mainFrame', referrer: sourceUrl };
-        const request = Request.fromRawDetails({
-            requestId: 'warisat-popup',
-            url,
-            type: 'main_frame',
-            sourceUrl,
-            _originalRequestDetails: details
-        });
         for (const category of ['ads', 'trackers']) {
-            if (this.settings.value[category] && this.engines[category].match(request).match) {
+            if (!this.settings.value[category] || !this.engines?.[category]) continue;
+            const match = getEngineResult(
+                this.engines[category],
+                url,
+                sourceUrl,
+                'document',
+                'GET'
+            );
+            if (match.shouldBlock) {
                 this.statistics.record('popups');
                 this.onStatusChange(this.getStatus());
                 return true;
@@ -252,6 +298,7 @@ class AdblockManager {
             error: this.error,
             settings: this.settings.get(),
             whitelist: this.whitelist.list(),
+            engine: 'Brave adblock-rust',
             filters: this.filterLists.getStatus(),
             statistics: this.statistics.getSnapshot()
         };
@@ -259,16 +306,11 @@ class AdblockManager {
 
     dispose() {
         for (const remove of this.removeHandlers.splice(0)) remove();
-        if (this.ghosteryPreloadScriptId !== null) {
-            this.session.unregisterPreloadScript(this.ghosteryPreloadScriptId);
-            this.ghosteryPreloadScriptId = null;
-        }
         if (this.antiPopupPreloadScriptId !== null) {
             this.session.unregisterPreloadScript(this.antiPopupPreloadScriptId);
             this.antiPopupPreloadScriptId = null;
         }
-        this.ipcMain.removeHandler(COSMETIC_FILTERS_CHANNEL);
-        this.ipcMain.removeHandler(MUTATION_OBSERVER_CHANNEL);
+        this.ipcMain.removeListener(COSMETIC_FILTERS_CHANNEL, this.cosmeticMessageListener);
         this.ready = false;
     }
 }
@@ -276,7 +318,7 @@ class AdblockManager {
 module.exports = {
     AdblockManager,
     getTopFrameUrl,
-    isStreamingRequest,
-    getDocumentRequestType,
-    runDocumentBlocker
+    mapElectronRequestType,
+    getEngineResult,
+    COSMETIC_FILTERS_CHANNEL
 };

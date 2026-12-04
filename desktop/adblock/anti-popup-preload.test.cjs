@@ -6,68 +6,56 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-test('le preload anti-popup agit dans le monde principal de chaque frame', () => {
+test('le preload installe la protection anti-popup dans le monde principal', () => {
     const source = fs.readFileSync(path.join(__dirname, 'anti-popup-preload.cjs'), 'utf8');
     const listeners = new Map();
-    const pageWindow = { open: () => ({ opened: true }) };
+    const pageWindow = { open: () => ({ opened: true }), location: { protocol: 'https:', href: 'https://player.example/' } };
     const pageDocument = {
-        addEventListener: (name, callback) => listeners.set(name, callback)
+        readyState: 'loading',
+        addEventListener: (name, callback) => listeners.set(name, callback),
+        createElement: () => ({ setAttribute() {}, appendChild() {}, remove() {} }),
+        querySelectorAll: () => []
     };
+    const injectedFunctions = [];
 
     vm.runInNewContext(source, {
         require: id => {
             assert.equal(id, 'electron');
             return {
                 contextBridge: {
-                    executeInMainWorld: ({ func }) => func()
+                    executeInMainWorld: ({ func, args }) => {
+                        injectedFunctions.push({ func, args });
+                        if (!args) func();
+                    }
+                },
+                ipcRenderer: {
+                    sendSync: () => ({ selectors: [], injectedScript: '' })
                 }
             };
         },
         window: pageWindow,
-        location: { protocol: 'https:' },
         document: pageDocument,
         console
     });
 
+    assert.equal(injectedFunctions.length, 1);
+    injectedFunctions[0].func();
     assert.equal(pageWindow.open('https://advert.example/'), null);
+});
 
-    let prevented = false;
-    let stopped = false;
-    const blankAnchor = {
-        nodeType: 1,
-        tagName: 'A',
-        target: '_blank',
-        getAttribute: name => name === 'target' ? '_blank' : null
-    };
-    listeners.get('click')({
-        composedPath: () => [blankAnchor],
-        button: 0,
-        ctrlKey: false,
-        metaKey: false,
-        shiftKey: false,
-        preventDefault: () => { prevented = true; },
-        stopImmediatePropagation: () => { stopped = true; }
-    });
-    assert.equal(prevented, true);
-    assert.equal(stopped, true);
+test('le preload ne modifie pas les pages non HTTP(S)', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'anti-popup-preload.cjs'), 'utf8');
+    let executed = false;
 
-    prevented = false;
-    stopped = false;
-    const sameContextAnchor = {
-        nodeType: 1,
-        tagName: 'A',
-        target: '_self',
-        getAttribute: name => name === 'target' ? '_self' : null
-    };
-    listeners.get('click')({
-        composedPath: () => [sameContextAnchor],
-        button: 0,
-        ctrlKey: false,
-        metaKey: false,
-        shiftKey: false,
-        preventDefault: () => { prevented = true; },
-        stopImmediatePropagation: () => { stopped = true; }
+    vm.runInNewContext(source, {
+        require: () => ({
+            contextBridge: { executeInMainWorld: () => { executed = true; } },
+            ipcRenderer: { sendSync: () => ({ selectors: [], injectedScript: '' }) }
+        }),
+        window: { location: { protocol: 'file:', href: 'file:///index.html' } },
+        document: { addEventListener() {} },
+        console
     });
-    assert.equal(prevented, false);
-    assert.equal(stopped, false);
+
+    assert.equal(executed, false);
 });
