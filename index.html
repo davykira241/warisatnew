@@ -623,19 +623,6 @@
                 <button type="button" onclick="dismissSubscriptionNotice()" aria-label="Fermer le rappel d’abonnement" class="shrink-0 text-amber-200/70 hover:text-white">✕</button>
             </div>
         </div>
-        <aside id="media-detected-notice" role="status" aria-live="polite" class="hidden fixed bottom-20 left-1/2 z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 rounded-xl border border-amber-400/30 bg-neutral-950/95 p-4 text-amber-50 shadow-2xl backdrop-blur">
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="min-w-0">
-                    <p id="media-detected-title" class="text-sm font-semibold">Flux vidéo bloqué par le navigateur. Lecture alternative disponible.</p>
-                    <p id="media-detected-details" class="mt-1 truncate text-xs text-neutral-400"></p>
-                </div>
-                <div class="flex shrink-0 items-center gap-2">
-                    <button type="button" onclick="copyDetectedStream()" class="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10">Copier l’URL</button>
-                    <button type="button" onclick="playDetectedStream()" class="rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-black hover:bg-amber-400">Lire avec WariSat</button>
-                    <button type="button" onclick="dismissDetectedStream()" aria-label="Fermer la notification" class="rounded-lg px-2 py-2 text-sm text-neutral-400 hover:bg-white/10 hover:text-white">✕</button>
-                </div>
-            </div>
-        </aside>
 
         <!-- Zone de détection du survol supérieur -->
         <div
@@ -2205,7 +2192,6 @@
                 'vypn-drawer',
                 'tv-settings-drawer',
                 'video-player-modal',
-                'media-detected-notice',
                 'subscription-notice'
             ];
 
@@ -2313,7 +2299,6 @@
                     'vypn-drawer',
                     'tv-settings-drawer',
                     'video-player-modal',
-                    'media-detected-notice',
                     'subscription-notice'
                 ]) {
                     const element = document.getElementById(id);
@@ -2755,23 +2740,10 @@
 
         function handleDetectedMedia(stream) {
             if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
+
+            // Mémorisation silencieuse : aucune notification, fenêtre contextuelle
+            // ou ouverture automatique de MPV lors de la détection d'un flux.
             detectedStreamId = stream.id;
-            const isBlockedHttp = stream.blockedReason === 'mixed-content' || stream.url.startsWith('http://');
-            document.getElementById('media-detected-title').textContent = isBlockedHttp
-                ? 'Flux vidéo HTTP détecté. Lecture MPV disponible à la demande.'
-                : 'Flux vidéo détecté. Lecture alternative disponible.';
-            const details = [stream.type, stream.pageOrigin, stream.blockedReason]
-                .filter(Boolean)
-                .join(' · ');
-            document.getElementById('media-detected-details').textContent = `${stream.url}${details ? ` · ${details}` : ''}`;
-            document.getElementById('media-detected-notice')?.classList.remove('hidden');
-
-            // La détection informe l'utilisateur, mais ne démarre jamais MPV automatiquement.
-        }
-
-        function dismissDetectedStream() {
-            document.getElementById('media-detected-notice')?.classList.add('hidden');
-            detectedStreamId = null;
         }
 
         async function playDetectedStream() {
@@ -2793,17 +2765,6 @@
             } catch (error) {
                 console.error('Impossible de transmettre le flux détecté à MPV :', error);
                 document.getElementById('video-player-status').textContent = error.message || 'Impossible de démarrer la lecture alternative.';
-            }
-        }
-
-        async function copyDetectedStream() {
-            if (!detectedStreamId || !window.warisatDesktop) return;
-            try {
-                await window.warisatDesktop.copyDetectedStream(detectedStreamId);
-                showToast('URL du flux copiée');
-            } catch (error) {
-                console.error('Impossible de copier l’URL du flux :', error);
-                showToast(error.message || 'Impossible de copier cette URL.');
             }
         }
 
