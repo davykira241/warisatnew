@@ -1,0 +1,75 @@
+name: Build WariSat Android APK
+
+on:
+  push:
+    branches:
+      - android-smarttv
+  pull_request:
+    branches:
+      - android-smarttv
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build WariSat Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js for Capacitor 9
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android SDK components
+        shell: bash
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager introuvable dans ANDROID_HOME=$ANDROID_HOME"
+            find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -print || true
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Prepare application assets
+        run: npm run build:android
+
+      - name: Generate Android project
+        run: npx cap add android
+
+      - name: Configure Android TV remote keys
+        run: node scripts/patch-android-mainactivity.cjs
+
+      - name: Synchronize Capacitor
+        run: npx cap sync android
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../WariSat-Android-4.7-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: WariSat-Android-4.7-debug
+          path: WariSat-Android-4.7-debug.apk
+          if-no-files-found: error
+          retention-days: 30
