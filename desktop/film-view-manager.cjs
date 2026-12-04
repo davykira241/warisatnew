@@ -30,6 +30,7 @@ class FilmViewManager {
         this.lastBounds = null;
         this.lastError = null;
         this.visible = false;
+        this.fullscreenRequestedByFilm = false;
     }
 
     get webContents() {
@@ -68,6 +69,27 @@ class FilmViewManager {
         }
 
         return win;
+    }
+
+    setFilmFullscreen(active) {
+        const win = this.getWindow();
+        if (!win || win.isDestroyed()) return false;
+
+        if (active) {
+            // Ne pas prendre possession du plein écran si l'application y est
+            // déjà entrée par son propre bouton ou un autre mécanisme.
+            if (!win.isFullScreen()) {
+                this.fullscreenRequestedByFilm = true;
+                win.setFullScreen(true);
+            }
+            return true;
+        }
+
+        if (this.fullscreenRequestedByFilm) {
+            this.fullscreenRequestedByFilm = false;
+            if (win.isFullScreen()) win.setFullScreen(false);
+        }
+        return true;
     }
 
     handleWindowOpen(contents, details = {}) {
@@ -136,6 +158,14 @@ class FilmViewManager {
             ) {
                 event.preventDefault();
             }
+        });
+
+        contents.on('enter-html-full-screen', () => {
+            this.setFilmFullscreen(true);
+        });
+
+        contents.on('leave-html-full-screen', () => {
+            this.setFilmFullscreen(false);
         });
 
         contents.on('did-start-loading', () => {
@@ -320,6 +350,7 @@ class FilmViewManager {
         this.visible = false;
         this.lastBounds = null;
         this.lastError = null;
+        this.setFilmFullscreen(false);
 
         if (!view) return;
 
