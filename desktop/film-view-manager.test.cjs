@@ -14,7 +14,7 @@ function assertParses(relativePath) {
 
     assert.doesNotThrow(
         () => new vm.Script(source, { filename: relativePath }),
-        \`\${relativePath} doit être un fichier JavaScript valide.\`
+        relativePath + ' doit être un fichier JavaScript valide.'
     );
 }
 
@@ -34,8 +34,8 @@ test('le JavaScript intégré dans index.html est syntaxiquement valide', () => 
 
     inlineScripts.forEach((match, index) => {
         assert.doesNotThrow(
-            () => new vm.Script(match[1], { filename: \`index.html:inline-script-\${index + 1}\` }),
-            \`Le script intégré numéro \${index + 1} doit être valide.\`
+            () => new vm.Script(match[1], { filename: 'index.html:inline-script-' + (index + 1) }),
+            'Le script intégré numéro ' + (index + 1) + ' doit être valide.'
         );
     });
 });
@@ -53,7 +53,7 @@ test('les commandes WebContentsView sont exposées par preload et enregistrées 
     ];
 
     for (const [method, channel] of methods) {
-        assert.ok(preload.includes(\`\${method}:\`), \`Preload doit exposer \${method}.\`);
-        assert.ok(main.includes(\`ipcMain.handle('\${channel}'\`), \`Main doit gérer \${channel}.\`);
+        assert.ok(preload.includes(method + ':'), \`Preload doit exposer \${method}.\`);
+        assert.ok(main.includes('ipcMain.handle(\'' + channel + '\''), \`Main doit gérer \${channel}.\`);
     }
 });
