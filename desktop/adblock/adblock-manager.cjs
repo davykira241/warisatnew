@@ -159,12 +159,17 @@ class AdblockManager {
         if (!['http:', 'https:'].includes(parsedUrl.protocol)) return EMPTY_COSMETICS;
 
         const selectors = new Set();
+        const proceduralActions = new Set();
         const injectedScripts = [];
 
         for (const category of ['ads', 'trackers']) {
             if (!this.settings.value[category] || !this.engines?.[category]) continue;
             const engine = this.engines[category];
             const resources = engine.urlCosmeticResources(parsedUrl.href);
+
+            for (const action of resources.procedural_actions || []) {
+                if (typeof action === 'string' && action.length < 10000) proceduralActions.add(action);
+            }
 
             for (const selector of resources.hide_selectors || []) {
                 if (typeof selector === 'string' && selector.length > 0 && selector.length < 1000) {
@@ -194,7 +199,8 @@ class AdblockManager {
 
         return {
             selectors: Array.from(selectors).slice(0, 3000),
-            injectedScript: injectedScripts.join('\n')
+            injectedScript: injectedScripts.join('\n'),
+            proceduralActions: Array.from(proceduralActions).slice(0, 500)
         };
     }
 
