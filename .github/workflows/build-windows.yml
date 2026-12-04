@@ -3,13 +3,12 @@ name: Build and Release Warisat Windows x64
 on:
   push:
     branches:
-      - warisat-beta-3.0
-      - release/beta-4.5
+      - main
     tags:
       - 'v*'
   pull_request:
     branches:
-      - warisat-beta-3.0
+      - main
   workflow_dispatch:
 
 permissions:
@@ -67,12 +66,12 @@ jobs:
           }
 
           # Autoriser l'exécution manuelle sur les branches de développement actives.
-          $allowedManualBranches = @("warisat-beta-3.0", "release/beta-4.5")
+          $allowedManualBranches = @("main")
           if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and $env:GITHUB_REF_NAME -notin $allowedManualBranches) {
-            throw "Lance ce workflow depuis warisat-beta-3.0 ou release/beta-4.5, pas depuis $env:GITHUB_REF_NAME."
+            throw "Lance ce workflow depuis main, pas depuis $env:GITHUB_REF_NAME."
           }
 
-          $artifactName = "$productName-$version-x64.exe"
+          $artifactName = "WariSat-Desktop-$version-x64.exe"
           "package_version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "artifact_name=$artifactName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Version du package : $version"
@@ -122,11 +121,11 @@ jobs:
         with:
           tag_name: v${{ needs.build.outputs.package_version }}
           target_commitish: ${{ github.sha }}
-          name: WariSat Beta 4.5 — ${{ needs.build.outputs.package_version }}
+          name: WariSat Desktop — v${{ needs.build.outputs.package_version }}
           body: |
-            ## WariSat ${{ needs.build.outputs.package_version }}
+            ## WariSat Desktop ${{ needs.build.outputs.package_version }}
 
-            Cette préversion remplace le moteur publicitaire Ghostery par Brave adblock-rust.
+            Version officielle stable de WariSat Desktop 4.7.0.
 
             ### Évolutions
             - Moteur natif Brave adblock-rust compilé en module Node N-API pour Windows.
@@ -141,8 +140,8 @@ jobs:
             - Serveur Films dans une WebContentsView Electron native.
             - Détection silencieuse des flux et lancement manuel de MPV.
 
-            Cette version nécessite des essais interactifs de lecture, de plein écran et de navigation sur Windows. Le moteur Brave ne signifie pas que toutes les fonctions de Brave Shields sont reproduites à l'identique.
+            Le filtrage média respecte les règles Brave : les flux sans correspondance sont autorisés. Les fonctionnalités ne constituent pas une reproduction exacte de l’ensemble de Brave Shields. Une validation sur une installation Windows propre reste recommandée.
           files: dist-app/${{ needs.build.outputs.artifact_name }}
           generate_release_notes: true
-          prerelease: true
+          prerelease: false
           fail_on_unmatched_files: true
