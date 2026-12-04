@@ -2129,11 +2129,13 @@
 
             const update = () => {
                 void syncFilmViewBoundsNow();
+                void syncAndroidNativeBrowserBoundsNow();
                 if (performance.now() < filmViewAnimationDeadline) {
                     filmViewAnimationFrame = requestAnimationFrame(update);
                 } else {
                     filmViewAnimationFrame = null;
                     void syncFilmViewBoundsNow();
+                    void syncAndroidNativeBrowserBoundsNow();
                     void syncFilmViewVisibility();
                 }
             };
@@ -2154,6 +2156,11 @@
             }
 
             window.addEventListener('resize', scheduleFilmViewBoundsSync);
+            window.addEventListener('resize', scheduleAndroidNativeBrowserBoundsSync);
+            if (typeof ResizeObserver !== 'undefined') {
+                const androidBrowserObserver = new ResizeObserver(scheduleAndroidNativeBrowserBoundsSync);
+                androidBrowserObserver.observe(viewport);
+            }
             viewport.addEventListener('transitionrun', trackFilmViewViewportTransition);
             viewport.addEventListener('transitionend', () => {
                 scheduleFilmViewBoundsSync();
@@ -2360,19 +2367,10 @@
             initAndroidNativeBrowserControls();
         }
 
-        function handleAndroidTVRemoteKey(event) {
+        async function handleAndroidTVRemoteKey(event) {
             const key = event.detail?.key;
             const tvInterface = document.getElementById('tv-interface');
             if (!key || !tvInterface || tvInterface.classList.contains('hidden')) return;
-
-            if (key === 'ArrowUp') {
-                showTVMenu(true);
-                const firstControl = document.querySelector(
-                    '#tv-top-bar button:not(:disabled):not([hidden])'
-                );
-                firstControl?.focus({ preventScroll: true });
-                return;
-            }
 
             if (key === 'Escape') {
                 if (!document.getElementById('tv-settings-drawer')?.classList.contains('hidden')) {
@@ -2384,6 +2382,68 @@
                 } else {
                     hideTVMenu();
                 }
+                return;
+            }
+
+            if (key === 'ArrowUp' && menuHidden) {
+                showTVMenu(true);
+                const firstControl = document.querySelector(
+                    '#tv-top-bar button:not(:disabled):not([hidden])'
+                );
+                firstControl?.focus({ preventScroll: true });
+                return;
+            }
+
+            const toolbar = document.getElementById('tv-top-bar');
+            const controls = toolbar
+                ? Array.from(toolbar.querySelectorAll('button:not(:disabled):not([hidden])'))
+                    .filter(button => button.getClientRects().length > 0)
+                : [];
+            const activeIndex = controls.indexOf(document.activeElement);
+
+            if (!menuHidden && controls.length) {
+                if (key === 'ArrowRight' || key === 'ArrowLeft') {
+                    const delta = key === 'ArrowRight' ? 1 : -1;
+                    const nextIndex = activeIndex < 0
+                        ? 0
+                        : (activeIndex + delta + controls.length) % controls.length;
+                    controls[nextIndex]?.focus({ preventScroll: true });
+                    return;
+                }
+
+                if (key === 'ArrowDown') {
+                    hideTVMenu();
+                    if (isAndroidNativeBrowserOpen()) {
+                        await window.WarisatAndroidBrowser.dispatchKey(key);
+                    }
+                    return;
+                }
+
+                if (key === 'Enter') {
+                    if (document.activeElement instanceof HTMLElement &&
+                        document.activeElement.closest('#tv-top-bar')) {
+                        document.activeElement.click();
+                    } else {
+                        controls[0]?.focus({ preventScroll: true });
+                    }
+                    return;
+                }
+
+                if (key === 'MediaPlayPause' || key === 'MediaPlay' ||
+                    key === 'MediaPause' || key === 'MediaStop' ||
+                    key === 'MediaNextTrack' || key === 'MediaPreviousTrack') {
+                    if (isAndroidNativeBrowserOpen()) {
+                        await window.WarisatAndroidBrowser.dispatchKey(key);
+                    }
+                    return;
+                }
+            }
+
+            if (menuHidden && isAndroidNativeBrowserOpen() &&
+                ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'MediaPlayPause',
+                    'MediaPlay', 'MediaPause', 'MediaStop', 'MediaNextTrack',
+                    'MediaPreviousTrack'].includes(key)) {
+                await window.WarisatAndroidBrowser.dispatchKey(key);
             }
         }
 
@@ -2893,7 +2953,12 @@
             cachedUsers = getUsersDB();
             currentSession = null;
             const webFrame = document.getElementById('tv-frame-web');
-            webFrame?.classList.remove('hidden');
+            if (isAndroidNativeBrowserPlatform()) {
+                webFrame?.classList.add('hidden');
+                document.documentElement.classList.remove('android-native-browser-active');
+            } else {
+                webFrame?.classList.remove('hidden');
+            }
             initFilmViewSynchronization();
             void refreshAdblockStatus();
             void refreshVpnStatus();
