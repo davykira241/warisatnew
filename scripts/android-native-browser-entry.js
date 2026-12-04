@@ -142,6 +142,8 @@ async function open(value) {
         toolbarType: 'blank',
         toBack: true,
         transparentBackground: true,
+        enabledSafeTopMargin: false,
+        enabledSafeBottomMargin: false,
         persistWebViewData: true,
         captureConsoleLogs: true,
         hiddenPopupWindow: true,
