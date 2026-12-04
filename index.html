@@ -961,6 +961,15 @@
             REMEMBER_ME: 'warisat_remember_me_v1',
             REMEMBERED_EMAIL: 'warisat_remembered_email_v1'
         };
+
+        // Nettoyage des anciennes options de configuration/personnalisation exposées sur l’écran de connexion.
+        try {
+            localStorage.removeItem('warisat_supabase_cfg_v1');
+            localStorage.removeItem('warisat_auth_background');
+            localStorage.removeItem('warisat_auth_logo');
+        } catch (error) {
+            console.warn('Nettoyage des anciennes options de connexion impossible :', error);
+        }
         const supabaseSessionMemory = new Map();
         let rememberMeEnabled = false;
         const supabaseSessionStorage = {
