@@ -22,7 +22,7 @@ if (activities.length !== 1) {
 
 const activityPath = activities[0];
 const currentSource = fs.readFileSync(activityPath, 'utf8');
-const packageMatch = currentSource.match(/^package\\s+([\\w.]+);/m);
+const packageMatch = currentSource.match(/^package\s+([\w.]+);/m);
 if (!packageMatch) throw new Error('Déclaration package introuvable dans MainActivity.java.');
 
 const packageName = packageMatch[1];
@@ -134,7 +134,7 @@ const activitySource = [
     '    }',
     '}',
     '// WARISAT_DPAD_V2'
-].join('\\n');
+].join('\n');
 
 if (!currentSource.includes('WARISAT_DPAD_V2')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
@@ -151,7 +151,7 @@ const features = [
 for (const feature of features) {
     const featureName = feature.match(/android:name="([^"]+)"/)[1];
     if (!manifest.includes(featureName)) {
-        manifest = manifest.replace(/(<application\\b)/, `${feature}\\n    $1`);
+        manifest = manifest.replace(/(<application\b)/, `${feature}\n    $1`);
     }
 }
 
@@ -161,7 +161,7 @@ if (!manifest.includes(leanbackCategory)) {
     if (!manifest.includes(launcherCategory)) {
         throw new Error('Intent filter LAUNCHER introuvable dans AndroidManifest.xml.');
     }
-    manifest = manifest.replace(launcherCategory, `${launcherCategory}\\n                ${leanbackCategory}`);
+    manifest = manifest.replace(launcherCategory, `${launcherCategory}\n                ${leanbackCategory}`);
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
