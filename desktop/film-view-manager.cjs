@@ -6,7 +6,8 @@ const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 function isNavigationAbortedError(error) {
     const code = error?.errno ?? error?.code;
     const message = String(error?.message || error || '');
-    return code === -3 || code === 'ERR_ABORTED' || /ERR_ABORTED/i.test(message);
+    return code === -3 || code === -20 || code === 'ERR_ABORTED' ||
+        code === 'ERR_BLOCKED_BY_CLIENT' || /ERR_ABORTED|ERR_BLOCKED_BY_CLIENT/i.test(message);
 }
 
 const DEFAULT_FILMS_URL = 'https://french-stream.net';
@@ -163,7 +164,9 @@ class FilmViewManager {
         contents.on(
             'did-fail-load',
             (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-                if (!isMainFrame || errorCode === -3) return;
+                // -3 = navigation annulée ; -20 = requête bloquée par le bloqueur.
+                // Ces annulations ne signifient pas que le serveur Films est indisponible.
+                if (!isMainFrame || errorCode === -3 || errorCode === -20) return;
 
                 this.lastError = String(errorDescription || 'Erreur de chargement') + ' (' + errorCode + ')';
                 this.emitState({
