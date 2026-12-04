@@ -6,11 +6,11 @@ Cette branche produit une application Android séparée de WariSat Desktop. Elle
 
 - Smartphones et tablettes Android avec écran tactile.
 - Android TV / Google TV avec télécommande directionnelle (D-pad).
-- Android 8.0 (API 26) ou version ultérieure, selon la matrice de support Capacitor 9.
+- Android 7.0 (API 24) ou version ultérieure, selon la matrice de support Capacitor 8.
 
 ## Préparer l'environnement
 
-Installer Node.js 24, Android Studio, le SDK Android et Java 21. Puis, à la racine du dépôt :
+Installer Node.js 22 or later, Android Studio, le SDK Android et Java 21. Puis, à la racine du dépôt :
 
 ```sh
 npm install
