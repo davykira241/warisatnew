@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script type="module" src="./android-bridge.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -19,6 +20,17 @@
             padding: 0;
             overflow-x: hidden;
             user-select: none;
+        }
+        html.android-native-browser-active,
+        html.android-native-browser-active body {
+            background: transparent !important;
+        }
+        html.android-native-browser-active #tv-interface,
+        html.android-native-browser-active #browser-viewport {
+            background: transparent !important;
+        }
+        html.android-native-browser-active #tv-frame-web {
+            display: none !important;
         }
         .desktop-titlebar-drag { app-region: drag; }
         .desktop-window-controls, .desktop-window-controls button { app-region: no-drag; }
@@ -1105,6 +1117,44 @@
         let filmViewAnimationDeadline = 0;
         let filmViewSyncFrame = null;
         let filmViewStateUnsubscribe = null;
+        let androidBrowserBoundsFrame = null;
+
+        function isAndroidNativeBrowserPlatform() {
+            return window.WarisatAndroidBrowser?.supported === true;
+        }
+
+        function isAndroidNativeBrowserOpen() {
+            return isAndroidNativeBrowserPlatform() && window.WarisatAndroidBrowser.isOpen();
+        }
+
+        async function syncAndroidNativeBrowserBoundsNow() {
+            if (!isAndroidNativeBrowserOpen()) return false;
+            const viewport = document.getElementById('browser-viewport');
+            if (!viewport) return false;
+            const rect = viewport.getBoundingClientRect();
+            if (rect.width < 1 || rect.height < 1) return false;
+            try {
+                await window.WarisatAndroidBrowser.updateDimensions({
+                    x: Math.max(0, Math.round(rect.left)),
+                    y: Math.max(0, Math.round(rect.top)),
+                    width: Math.max(1, Math.round(rect.width)),
+                    height: Math.max(1, Math.round(rect.height))
+                });
+                return true;
+            } catch (error) {
+                console.warn('Mise à jour de la zone du navigateur Android impossible :', error);
+                return false;
+            }
+        }
+
+        function scheduleAndroidNativeBrowserBoundsSync() {
+            if (!isAndroidNativeBrowserOpen()) return;
+            if (androidBrowserBoundsFrame !== null) cancelAnimationFrame(androidBrowserBoundsFrame);
+            androidBrowserBoundsFrame = requestAnimationFrame(() => {
+                androidBrowserBoundsFrame = null;
+                void syncAndroidNativeBrowserBoundsNow();
+            });
+        }
 
         function initSupabaseBackend() {
             const badge = document.getElementById('backend-mode-badge');
@@ -1864,13 +1914,18 @@
             const frame = document.getElementById('tv-frame-web');
             const filmError = document.getElementById('film-view-error');
 
-            if (serverKey === 'FILMS') {
-                // La sélection Films utilise exclusivement la vue native Electron.
+            if (isAndroidNativeBrowserPlatform()) {
+                // Android ouvre le serveur comme page principale d'une WebView native,
+                // jamais dans une iframe : certains hébergeurs interdisent l'intégration.
+                frame?.classList.add('hidden');
+                filmError?.classList.add('hidden');
+                if (isTVVisible) void navigateTVUrl(SERVERS[serverKey]);
+            } else if (serverKey === 'FILMS') {
+                // Desktop utilise exclusivement la WebContentsView Electron native pour Films.
                 frame?.classList.add('hidden');
                 filmError?.classList.add('hidden');
                 if (isTVVisible) void openFilmsServer(true);
             } else {
-                // Les trois serveurs classiques restent dans l'iframe existante.
                 void window.warisatDesktop?.setFilmViewVisible(false).catch(error => {
                     console.warn('Masquage de la vue Films impossible :', error);
                 });
@@ -1882,6 +1937,7 @@
             if (!silent) showToast(`Server ${serverKey} sélectionné`);
             resetInactivityTimer();
             scheduleFilmViewBoundsSync();
+            scheduleAndroidNativeBrowserBoundsSync();
             void syncFilmViewVisibility();
         }
 
@@ -1903,6 +1959,39 @@
 
         async function navigateTVUrl(url) {
             const frame = document.getElementById('tv-frame-web');
+
+            if (isAndroidNativeBrowserPlatform()) {
+                if (!url || url === 'about:blank') {
+                    try {
+                        if (isAndroidNativeBrowserOpen()) await window.WarisatAndroidBrowser.close();
+                    } catch (error) {
+                        console.warn('Fermeture du navigateur Android impossible :', error);
+                    }
+                    document.documentElement.classList.remove('android-native-browser-active');
+                    frame?.classList.add('hidden');
+                    return true;
+                }
+
+                if (!window.WarisatAndroidBrowser?.open) {
+                    throw new Error('Le module de navigation Android n’est pas disponible.');
+                }
+
+                frame?.classList.add('hidden');
+                document.getElementById('film-view-error')?.classList.add('hidden');
+                document.documentElement.classList.add('android-native-browser-active');
+
+                try {
+                    await window.WarisatAndroidBrowser.open(url);
+                    scheduleAndroidNativeBrowserBoundsSync();
+                    return true;
+                } catch (error) {
+                    document.documentElement.classList.remove('android-native-browser-active');
+                    console.error('Ouverture du serveur dans la WebView Android impossible :', error);
+                    showToast('Impossible de charger ce serveur dans WariSat.');
+                    throw error;
+                }
+            }
+
             if (frame) frame.src = url;
             return true;
         }
@@ -1916,6 +2005,17 @@
             const errorBox = document.getElementById('film-view-error');
             frame?.classList.add('hidden');
             errorBox?.classList.add('hidden');
+
+            if (isAndroidNativeBrowserPlatform()) {
+                try {
+                    await navigateTVUrl(SERVERS.FILMS);
+                    if (!silent) showToast('Serveur Films sélectionné');
+                    return true;
+                } catch (error) {
+                    showFilmViewError(error?.message);
+                    return false;
+                }
+            }
 
             if (!window.warisatDesktop?.openFilmView) {
                 // En mode navigateur web, conserver un repli utilisable.
@@ -2097,6 +2197,18 @@
             if (!['back', 'forward', 'reload'].includes(action)) return;
 
             try {
+                if (isAndroidNativeBrowserOpen()) {
+                    if (action === 'back') {
+                        await window.WarisatAndroidBrowser.goBack();
+                    } else if (action === 'forward') {
+                        await window.WarisatAndroidBrowser.goForward();
+                    } else if (action === 'reload') {
+                        await window.WarisatAndroidBrowser.reload();
+                    }
+                    resetInactivityTimer();
+                    return;
+                }
+
                 if (activeServerKey === 'FILMS' && window.warisatDesktop?.navigateFilmView) {
                     await window.warisatDesktop.navigateFilmView(action);
                     resetInactivityTimer();
@@ -2144,6 +2256,7 @@
             tvContainer?.classList.remove('menu-collapsed');
             document.getElementById('mobile-menu-reveal')?.setAttribute('aria-expanded', 'true');
             trackFilmViewViewportTransition();
+            scheduleAndroidNativeBrowserBoundsSync();
             if (startTimer) resetInactivityTimer();
         }
 
@@ -2159,6 +2272,7 @@
             tvContainer?.classList.add('menu-collapsed');
             document.getElementById('mobile-menu-reveal')?.setAttribute('aria-expanded', 'false');
             trackFilmViewViewportTransition();
+            scheduleAndroidNativeBrowserBoundsSync();
         }
 
         function handleTopZoneHover() {
@@ -2167,6 +2281,59 @@
             } else {
                 resetInactivityTimer();
             }
+        }
+
+        function initAndroidNativeBrowserControls() {
+            const viewport = document.getElementById('browser-viewport');
+            if (!viewport || !isAndroidNativeBrowserPlatform()) return;
+
+            const forwardPointer = (type, event) => {
+                if (!isAndroidNativeBrowserOpen()) return;
+                if (event.target instanceof HTMLElement && event.target.closest('button')) return;
+                const rect = viewport.getBoundingClientRect();
+                const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+                const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+                event.preventDefault();
+                void window.WarisatAndroidBrowser.dispatchInput({ type, x, y });
+            };
+
+            viewport.addEventListener('pointerdown', event => {
+                if (event.pointerType === 'touch') {
+                    try { viewport.setPointerCapture(event.pointerId); } catch (_) {}
+                    forwardPointer('touchstart', event);
+                } else if (event.pointerType === 'mouse') {
+                    forwardPointer('click', event);
+                }
+            }, { passive: false });
+
+            viewport.addEventListener('pointermove', event => {
+                if (event.pointerType === 'touch' && event.buttons !== 0) {
+                    forwardPointer('touchmove', event);
+                }
+            }, { passive: false });
+
+            viewport.addEventListener('pointerup', event => {
+                if (event.pointerType === 'touch') forwardPointer('touchend', event);
+            }, { passive: false });
+
+            viewport.addEventListener('pointercancel', event => {
+                if (event.pointerType === 'touch') forwardPointer('touchcancel', event);
+            }, { passive: false });
+
+            viewport.addEventListener('wheel', event => {
+                if (!isAndroidNativeBrowserOpen()) return;
+                const rect = viewport.getBoundingClientRect();
+                event.preventDefault();
+                void window.WarisatAndroidBrowser.dispatchInput({
+                    type: 'scroll',
+                    x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+                    y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+                    deltaX: event.deltaX,
+                    deltaY: event.deltaY
+                });
+            }, { passive: false });
+
+            window.addEventListener('resize', scheduleAndroidNativeBrowserBoundsSync);
         }
 
         function initMobileNavigationControls() {
@@ -2190,6 +2357,7 @@
             document.getElementById('mobile-menu-reveal')?.addEventListener('click', () => {
                 showTVMenu(true);
             });
+            initAndroidNativeBrowserControls();
         }
 
         function handleAndroidTVRemoteKey(event) {
