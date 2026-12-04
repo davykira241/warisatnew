@@ -134,7 +134,7 @@ class FilmViewManager {
 
                 this.emitState({
                     loading: false,
-                    error: \`\${errorDescription || 'Erreur de chargement'} (\${errorCode})\`,
+                    error: String(errorDescription || 'Erreur de chargement') + ' (' + errorCode + ')',
                     failedURL: validatedURL
                 });
             }
@@ -144,7 +144,7 @@ class FilmViewManager {
             this.visible = false;
             this.emitState({
                 loading: false,
-                error: \`Le processus de la page Films s’est arrêté (\${details.reason}).\`
+                error: 'Le processus de la page Films s’est arrêté (' + details.reason + ').'
             });
         });
 
