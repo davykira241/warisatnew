@@ -39,6 +39,9 @@ test('le preload installe la protection anti-popup dans le monde principal', () 
     });
 
     assert.equal(injectedFunctions.length, 1);
+    assert.match(source, /function applyProceduralActionFilters/);
+    assert.match(source, /case 'has-text'/);
+    assert.match(source, /case 'remove'/);
     injectedFunctions[0].func();
     assert.equal(pageWindow.open('https://advert.example/'), null);
 });
