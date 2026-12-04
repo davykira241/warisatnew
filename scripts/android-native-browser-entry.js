@@ -148,42 +148,67 @@ function enqueueInput(options) {
 async function dispatchKey(key) {
     if (!activeWebViewId) return false;
     const safeKey = JSON.stringify(String(key));
-    const keyCodes = {
-        ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39,
-        Enter: 13, Escape: 27, Backspace: 8,
-        MediaPlayPause: 179, MediaPlay: 179, MediaPause: 179,
-        MediaStop: 178, MediaNextTrack: 176, MediaPreviousTrack: 177
-    };
-    const keyCode = keyCodes[String(key)] || 0;
-    const code = JSON.stringify(String(key).startsWith('Arrow') ? String(key) : ({
-        Enter: 'Enter', Escape: 'Escape', Backspace: 'Backspace'
-    }[String(key)] || String(key)));
-    const script = `(() => {
-        const key = ${safeKey};
-        const code = ${code};
-        const keyCode = ${keyCode};
-        const target = document.activeElement || document.body || document;
-        const dispatch = (type) => {
-            const event = new KeyboardEvent(type, {
-                key, code, bubbles: true, cancelable: true, composed: true,
-                repeat: false
-            });
-            try {
-                Object.defineProperty(event, 'keyCode', { get: () => keyCode });
-                Object.defineProperty(event, 'which', { get: () => keyCode });
-            } catch (_) {}
-            target.dispatchEvent(event);
-        };
-        dispatch('keydown');
-        if (key === 'Enter' || key === ' ') dispatch('keypress');
-        dispatch('keyup');
-        return true;
-    })();`;
-
+    const script = [
+        '(() => {',
+        '  const key = ' + safeKey + ';',
+        '  const target = document.activeElement || document.body || document;',
+        '  const editing = target && (target.matches?.("input, textarea, select, [contenteditable=true]") || target.isContentEditable);',
+        '  const keyCodeMap = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27, MediaPlayPause: 179, MediaPlay: 179, MediaPause: 179, MediaStop: 178, MediaNextTrack: 176, MediaPreviousTrack: 177 };',
+        '  const keyCode = keyCodeMap[key] || 0;',
+        '  const code = key.startsWith("Arrow") ? key : key;',
+        '  const event = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, composed: true, repeat: false });',
+        '  try { Object.defineProperty(event, "keyCode", { get: () => keyCode }); Object.defineProperty(event, "which", { get: () => keyCode }); } catch (_) {}',
+        '  target.dispatchEvent(event);',
+        '  if (event.defaultPrevented) return true;',
+        '  const focusable = Array.from(document.querySelectorAll("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"]), video[controls]"))',
+        '    .filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== "hidden" && !element.closest("[aria-hidden=\"true\"]"));',
+        '  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key) && !editing) {',
+        '    if (!focusable.length) return true;',
+        '    const current = focusable.includes(document.activeElement) ? document.activeElement : null;',
+        '    if (!current) { focusable[0].focus({ preventScroll: true }); return true; }',
+        '    const from = current.getBoundingClientRect();',
+        '    const cx = from.left + from.width / 2;',
+        '    const cy = from.top + from.height / 2;',
+        '    let best = null;',
+        '    let bestScore = Infinity;',
+        '    for (const element of focusable) {',
+        '      if (element === current) continue;',
+        '      const rect = element.getBoundingClientRect();',
+        '      const x = rect.left + rect.width / 2;',
+        '      const y = rect.top + rect.height / 2;',
+        '      const dx = x - cx;',
+        '      const dy = y - cy;',
+        '      const primary = key === "ArrowRight" ? dx : key === "ArrowLeft" ? -dx : key === "ArrowDown" ? dy : -dy;',
+        '      if (primary <= 1) continue;',
+        '      const secondary = key === "ArrowRight" || key === "ArrowLeft" ? Math.abs(dy) : Math.abs(dx);',
+        '      const score = primary + secondary * 1.6 + Math.hypot(dx, dy) * 0.04;',
+        '      if (score < bestScore) { best = element; bestScore = score; }',
+        '    }',
+        '    if (best) best.focus({ preventScroll: true });',
+        '    return true;',
+        '  }',
+        '  if (key === "Enter" && !editing) {',
+        '    const active = document.activeElement;',
+        '    if (active && active !== document.body && typeof active.click === "function") active.click();',
+        '    return true;',
+        '  }',
+        '  if (key.startsWith("Media")) {',
+        '    const video = document.querySelector("video");',
+        '    if (video) {',
+        '      if (key === "MediaPlay" || (key === "MediaPlayPause" && video.paused)) void video.play().catch(() => {});',
+        '      else if (key === "MediaPause" || key === "MediaStop" || key === "MediaPlayPause") video.pause();',
+        '      if (key === "MediaStop") { try { video.currentTime = 0; } catch (_) {} }',
+        '      return true;',
+        '    }',
+        '  }',
+        '  const up = new KeyboardEvent("keyup", { key, code, bubbles: true, cancelable: true, composed: true });',
+        '  target.dispatchEvent(up);',
+        '  return true;',
+        '})();'
+    ].join("\n");
     await InAppBrowser.executeScript({ id: activeWebViewId, code: script });
     return true;
 }
-
 async function goBack() {
     if (!activeWebViewId) return { canGoBack: false };
     return await InAppBrowser.goBack({ id: activeWebViewId });
