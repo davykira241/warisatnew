@@ -19,6 +19,7 @@ class FilmViewManager {
         this.view = null;
         this.loadingPromise = null;
         this.lastBounds = null;
+        this.lastError = null;
         this.visible = false;
     }
 
@@ -37,6 +38,7 @@ class FilmViewManager {
             canGoBack: Boolean(contents?.canGoBack()),
             canGoForward: Boolean(contents?.canGoForward()),
             visible: this.visible,
+            error: this.lastError,
             ...extra
         };
     }
@@ -79,6 +81,7 @@ class FilmViewManager {
         this.view = view;
         this.visible = false;
         this.lastBounds = null;
+        this.lastError = null;
 
         win.contentView.addChildView(view);
         view.setBounds({ x: 0, y: 0, width: 1, height: 1 });
@@ -117,6 +120,7 @@ class FilmViewManager {
         });
 
         contents.on('did-start-loading', () => {
+            this.lastError = null;
             this.emitState({ loading: true, error: null });
         });
 
@@ -124,7 +128,10 @@ class FilmViewManager {
             this.emitState({ loading: false });
         });
 
-        contents.on('did-navigate', () => this.emitState());
+        contents.on('did-navigate', () => {
+            this.lastError = null;
+            this.emitState();
+        });
         contents.on('did-navigate-in-page', () => this.emitState());
 
         contents.on(
@@ -132,9 +139,9 @@ class FilmViewManager {
             (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
                 if (!isMainFrame || errorCode === -3) return;
 
+                this.lastError = String(errorDescription || 'Erreur de chargement') + ' (' + errorCode + ')';
                 this.emitState({
                     loading: false,
-                    error: String(errorDescription || 'Erreur de chargement') + ' (' + errorCode + ')',
                     failedURL: validatedURL
                 });
             }
@@ -142,10 +149,9 @@ class FilmViewManager {
 
         contents.on('render-process-gone', (_event, details) => {
             this.visible = false;
-            this.emitState({
-                loading: false,
-                error: 'Le processus de la page Films s’est arrêté (' + details.reason + ').'
-            });
+            this.view?.setVisible(false);
+            this.lastError = 'Le processus de la page Films s’est arrêté (' + details.reason + ').';
+            this.emitState({ loading: false });
         });
 
         contents.on('destroyed', () => {
@@ -155,6 +161,7 @@ class FilmViewManager {
                 this.loadingPromise = null;
                 this.visible = false;
                 this.lastBounds = null;
+                this.lastError = null;
             }
         });
 
@@ -175,16 +182,18 @@ class FilmViewManager {
 
         // Éviter de relancer la navigation si la page est déjà chargée
         // ou si son premier chargement est toujours en cours.
-        if (this.loadingPromise || contents.getURL()) {
+        if (this.loadingPromise || (contents.getURL() && !this.lastError)) {
             this.emitState();
             return this.getState();
         }
 
+        this.lastError = null;
         this.emitState({ loading: true, error: null });
 
         this.loadingPromise = contents.loadURL(url)
             .catch(error => {
-                this.emitState({ loading: false, error: error.message });
+                this.lastError = error.message;
+                this.emitState({ loading: false });
             })
             .finally(() => {
                 this.loadingPromise = null;
@@ -287,6 +296,7 @@ class FilmViewManager {
         this.loadingPromise = null;
         this.visible = false;
         this.lastBounds = null;
+        this.lastError = null;
 
         if (!view) return;
 
