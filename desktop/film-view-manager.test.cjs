@@ -40,6 +40,88 @@ test('le JavaScript intégré dans index.html est syntaxiquement valide', () => 
     });
 });
 
+test('les fenêtres secondaires ne remplacent jamais le serveur Films, bloqueur activé ou non', () => {
+    const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    const moduleStub = { exports: {} };
+    const fakeRequire = id => {
+        if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === './security/url-validator.cjs') return {
+            normalizeHttpUrl: value => {
+                try {
+                    const url = new URL(value);
+                    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+                } catch {
+                    return null;
+                }
+            }
+        };
+        throw new Error('Module inattendu dans le test : ' + id);
+    };
+
+    vm.runInNewContext(source, {
+        module: moduleStub,
+        exports: moduleStub.exports,
+        require: fakeRequire,
+        console,
+        setImmediate,
+        URL
+    });
+
+    const { FilmViewManager } = moduleStub.exports;
+    let blockerEnabled = false;
+    const blockedPopups = [];
+    const detectedMedia = [];
+    let loadAttempts = 0;
+
+    const manager = new FilmViewManager({
+        getWindow: () => null,
+        partition: 'persist:test',
+        shouldBlockPopup: (url, sourceUrl) => {
+            blockedPopups.push({ url, sourceUrl, blockerEnabled });
+            return blockerEnabled && url.includes('advert');
+        },
+        onDirectMediaPopup: url => {
+            detectedMedia.push(url);
+            return /\\.(?:mp4|m3u8)(?:$|[?#])/i.test(url);
+        }
+    });
+
+    const contents = {
+        getURL: () => 'https://french-stream.net/film/test',
+        loadURL: () => {
+            loadAttempts += 1;
+            return Promise.resolve();
+        }
+    };
+
+    // Bloqueur désactivé : une popup Google doit être refusée sans remplacer Films.
+    let result = manager.handleWindowOpen(contents, {
+        url: 'https://www.google.com/',
+        referrer: { url: 'https://french-stream.net/film/test' }
+    });
+    assert.equal(result.action, 'deny');
+
+    // Bloqueur activé : la popup publicitaire reste refusée, même si sa destination
+    // n'est pas reconnue par les listes de filtres.
+    blockerEnabled = true;
+    result = manager.handleWindowOpen(contents, {
+        url: 'https://blank-page.example/player',
+        referrer: { url: 'https://french-stream.net/film/test' }
+    });
+    assert.equal(result.action, 'deny');
+
+    // Les fenêtres qui pointent vers un média sont toujours envoyées au détecteur,
+    // mais ne remplacent pas non plus la page Films.
+    result = manager.handleWindowOpen(contents, {
+        url: 'https://cdn.example/video.mp4',
+        referrer: { url: 'https://french-stream.net/film/test' }
+    });
+    assert.equal(result.action, 'deny');
+    assert.deepEqual(detectedMedia, ['https://cdn.example/video.mp4']);
+    assert.equal(blockedPopups.length, 3);
+    assert.equal(loadAttempts, 0);
+});
+
 test('les erreurs ERR_ABORTED de navigations secondaires ne sont pas des pannes Films', () => {
     const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
     const moduleStub = { exports: {} };
