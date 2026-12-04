@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Warisat - Navigateur Smart TV Minimaliste</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
@@ -49,29 +49,11 @@
             transition: top 220ms ease;
         }
         #tv-interface.menu-collapsed #browser-viewport {
-            /* Réserver un accès au menu lorsque la barre est masquée. */
-            top: 8px;
+            /* Le serveur occupe toute la hauteur quand le menu est masqué. */
+            top: 0;
         }
 
-        #mobile-menu-reveal {
-            position: fixed;
-            z-index: 56;
-            top: 5px;
-            left: 50%;
-            min-width: 64px;
-            min-height: 44px;
-            transform: translate(-50%, -150%);
-            opacity: 0;
-            pointer-events: none;
-            transition: transform 180ms ease, opacity 180ms ease;
-        }
-        #tv-interface.menu-collapsed #mobile-menu-reveal {
-            transform: translate(-50%, 0);
-            opacity: 1;
-            pointer-events: auto;
-        }
-        #tv-top-bar button:focus-visible,
-        #mobile-menu-reveal:focus-visible {
+        #tv-top-bar button:focus-visible {
             outline: 3px solid #fbbf24;
             outline-offset: 2px;
         }
@@ -564,26 +546,12 @@
             </div>
         </div>
 
-        <!-- Zone de détection du survol supérieur -->
+        <!-- Zone de détection du survol pour souris ; sur Android, le menu revient par geste depuis le bord supérieur. -->
         <div
             id="top-hover-zone"
             onmouseenter="handleTopZoneHover()"
-            ontouchstart="handleTopZoneHover()"
             class="fixed top-0 left-0 right-0 h-2 z-[55]"
         ></div>
-
-        <!-- Accès tactile permanent au menu lorsqu'il est replié. -->
-        <button
-            type="button"
-            id="mobile-menu-reveal"
-            onclick="showTVMenu(true)"
-            aria-label="Afficher le menu de navigation"
-            aria-controls="tv-top-bar"
-            aria-expanded="false"
-            class="rounded-b-xl border border-white/15 border-t-0 bg-neutral-950/95 px-5 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md"
-        >
-            ☰ Menu
-        </button>
 
         <!-- Barre de navigation compacte avec contrôles de fenêtre intégrés -->
         <header
@@ -1143,6 +1111,16 @@
             return window.WarisatAndroidBrowser?.supported === true;
         }
 
+        function setAndroidImmersiveMode(enabled) {
+            if (window.Capacitor?.getPlatform?.() !== 'android') return;
+            try {
+                window.WarisatNativeUI?.setImmersive(Boolean(enabled));
+                document.documentElement.classList.toggle('android-immersive-active', Boolean(enabled));
+            } catch (error) {
+                console.warn('Changement du mode d’affichage Android impossible :', error);
+            }
+        }
+
         function isAndroidNativeBrowserOpen() {
             return isAndroidNativeBrowserPlatform() && window.WarisatAndroidBrowser.isOpen();
         }
@@ -1407,6 +1385,7 @@
             void window.warisatDesktop?.destroyFilmView().catch(error => {
                 console.warn('Nettoyage de la vue Films après expiration impossible :', error);
             });
+            setAndroidImmersiveMode(true);
             document.getElementById('auth-screen')?.classList.add('hidden');
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
@@ -1482,6 +1461,7 @@
 
             if (isAdmin) {
                 document.getElementById('auth-screen')?.classList.add('hidden');
+                setAndroidImmersiveMode(true);
                 const choiceEmail = document.getElementById('admin-choice-email');
                 if (choiceEmail) choiceEmail.textContent = profile.email;
                 document.getElementById('admin-choice-modal')?.classList.remove('hidden');
@@ -1577,6 +1557,7 @@
                 showToast('Accès réservé à l’administrateur');
                 return;
             }
+            setAndroidImmersiveMode(true);
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.add('hidden');
@@ -1604,6 +1585,7 @@
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.remove('hidden');
+            setAndroidImmersiveMode(true);
 
             const adminBtn = document.getElementById('tv-admin-btn');
             if (adminBtn) {
@@ -1626,6 +1608,7 @@
 
         async function logoutSession() {
             currentSession = null;
+            setAndroidImmersiveMode(false);
             clearTimeout(inactivityTimer);
             clearInterval(subscriptionCheckTimer);
             subscriptionCheckTimer = null;
@@ -2306,7 +2289,6 @@
             menuHidden = false;
             bar.classList.remove('menu-hidden');
             tvContainer?.classList.remove('menu-collapsed');
-            document.getElementById('mobile-menu-reveal')?.setAttribute('aria-expanded', 'true');
             trackFilmViewViewportTransition();
             scheduleAndroidNativeBrowserBoundsSync();
             if (startTimer) resetInactivityTimer();
@@ -2322,7 +2304,6 @@
             menuHidden = true;
             bar.classList.add('menu-hidden');
             tvContainer?.classList.add('menu-collapsed');
-            document.getElementById('mobile-menu-reveal')?.setAttribute('aria-expanded', 'false');
             trackFilmViewViewportTransition();
             scheduleAndroidNativeBrowserBoundsSync();
         }
@@ -2403,26 +2384,45 @@
         }
 
         function initMobileNavigationControls() {
-            let touchStartY = null;
+            let topEdgeTouch = null;
 
-            // Un balayage vers le bas depuis le bord supérieur rouvre le menu.
+            // Le menu est totalement masqué. Un glissement vers le bas depuis
+            // le bord supérieur (zone de la barre système) le fait réapparaître.
             document.addEventListener('touchstart', event => {
                 if (!menuHidden || document.getElementById('tv-interface')?.classList.contains('hidden')) return;
                 const touch = event.changedTouches?.[0];
-                if (touch && touch.clientY <= 90) touchStartY = touch.clientY;
-            }, { passive: true });
+                const edgeLimit = Math.max(64, Math.round(window.innerHeight * 0.035));
+                if (touch && touch.clientY <= edgeLimit) {
+                    topEdgeTouch = { x: touch.clientX, y: touch.clientY };
+                }
+            }, { passive: true, capture: true });
 
             document.addEventListener('touchend', event => {
-                if (touchStartY === null) return;
+                if (!topEdgeTouch) return;
                 const touch = event.changedTouches?.[0];
-                const deltaY = touch ? touch.clientY - touchStartY : 0;
-                touchStartY = null;
-                if (menuHidden && deltaY >= 36) showTVMenu(true);
-            }, { passive: true });
+                const deltaY = touch ? touch.clientY - topEdgeTouch.y : 0;
+                const deltaX = touch ? touch.clientX - topEdgeTouch.x : 0;
+                topEdgeTouch = null;
+                if (menuHidden && deltaY >= 48 && Math.abs(deltaX) <= 140) {
+                    showTVMenu(true);
+                }
+            }, { passive: true, capture: true });
 
-            document.getElementById('mobile-menu-reveal')?.addEventListener('click', () => {
-                showTVMenu(true);
+            document.addEventListener('touchcancel', () => {
+                topEdgeTouch = null;
+            }, { passive: true, capture: true });
+
+            // En mode immersif, le premier balayage système peut temporairement
+            // faire apparaître les barres Android ; on utilise aussi ce signal.
+            window.addEventListener('warisatSystemBarsRevealed', () => {
+                if (
+                    menuHidden &&
+                    !document.getElementById('tv-interface')?.classList.contains('hidden')
+                ) {
+                    showTVMenu(true);
+                }
             });
+
             initAndroidNativeBrowserControls();
         }
 
@@ -3034,6 +3034,7 @@
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
+            setAndroidImmersiveMode(false);
             setAuthMode('login');
 
             closeVypnDrawer();
