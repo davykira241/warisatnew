@@ -10,7 +10,7 @@ Cette branche produit une application Android séparée de WariSat Desktop. Elle
 
 ## Préparer l'environnement
 
-Installer Node.js 22 or later, Android Studio, le SDK Android et Java 21. Puis, à la racine du dépôt :
+Installer Node.js 22 ou version ultérieure, Android Studio, le SDK Android et Java 21. Puis, à la racine du dépôt :
 
 ```sh
 npm install
@@ -48,12 +48,14 @@ Le workflow GitHub Actions **Build WariSat Android APK** effectue ces étapes et
 - Les flèches gauche/droite peuvent déplacer le focus entre les commandes; OK/Entrée active le contrôle sélectionné.
 - L'activité passe automatiquement en paysage et en mode immersif sur un appareil Android TV détecté.
 
-Le serveur Films utilise le repli iframe sur Android, alors que la version Desktop conserve sa WebContentsView native. MPV et le VPN WireGuard natif Windows ne sont pas embarqués dans cette version Android; la lecture directe disponible dépend des codecs et capacités du WebView Android.
+Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les ouvertures de fenêtres secondaires sont reprises dans la fenêtre principale; les domaines publicitaires connus sont écartés.
+
+Sur Desktop, Films conserve sa `WebContentsView` Electron native. MPV et le VPN WireGuard natif Windows ne sont pas embarqués dans cette version Android; la lecture directe dépend des codecs, des capacités du WebView Android et des autorisations du serveur.
 
 ## Configuration et limites
 
 L'URL et la clé Supabase `anon/publishable` sont toujours celles du client public. Ne jamais y ajouter une clé `service_role` ou `sb_secret`. Les droits sensibles doivent rester contrôlés par RLS et les Edge Functions.
 
-Les serveurs distants peuvent refuser l'intégration dans une WebView ou imposer des restrictions d'encadrement, de cookies, de DRM ou de lecture. Le blocage publicitaire natif Brave adblock-rust et le VPN WireGuard Desktop ne sont pas portés automatiquement par Capacitor : ce sont des chantiers Android natifs distincts à valider.
+Le chargement direct dans la WebView évite les restrictions propres aux iframes (par exemple l'interdiction d'encadrement), mais les serveurs peuvent encore refuser les WebView, imposer des restrictions de cookies, d'agent utilisateur, de DRM ou de lecture. Le blocage publicitaire natif Brave adblock-rust et le VPN WireGuard Desktop ne sont pas portés automatiquement par Capacitor : ce sont des chantiers Android natifs distincts à valider.
 
 Le dossier `android/` est généré par `npx cap add android` et est volontairement ignoré par Git dans cette première chaîne CI. Les modifications spécifiques de MainActivity sont appliquées par `scripts/patch-android-mainactivity.cjs`.
