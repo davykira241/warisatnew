@@ -2199,16 +2199,13 @@
             if (typeof ResizeObserver !== 'undefined') {
                 filmViewBoundsObserver = new ResizeObserver(() => {
                     scheduleFilmViewBoundsSync();
+                    scheduleAndroidNativeBrowserBoundsSync();
                 });
                 filmViewBoundsObserver.observe(viewport);
             }
 
             window.addEventListener('resize', scheduleFilmViewBoundsSync);
             window.addEventListener('resize', scheduleAndroidNativeBrowserBoundsSync);
-            if (typeof ResizeObserver !== 'undefined') {
-                const androidBrowserObserver = new ResizeObserver(scheduleAndroidNativeBrowserBoundsSync);
-                androidBrowserObserver.observe(viewport);
-            }
             viewport.addEventListener('transitionrun', trackFilmViewViewportTransition);
             viewport.addEventListener('transitionend', () => {
                 scheduleFilmViewBoundsSync();
