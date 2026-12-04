@@ -149,6 +149,7 @@ class FilmViewManager {
         });
 
         contents.on('destroyed', () => {
+            this.onWebContentsDestroyed(contents);
             if (this.view === view) {
                 this.view = null;
                 this.loadingPromise = null;
