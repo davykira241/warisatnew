@@ -2377,6 +2377,14 @@
                     closeTVSettingsDrawer();
                 } else if (!document.getElementById('vypn-drawer')?.classList.contains('hidden')) {
                     closeVypnDrawer();
+                } else if (menuHidden && isAndroidNativeBrowserOpen()) {
+                    try {
+                        const result = await window.WarisatAndroidBrowser.goBack();
+                        if (!result?.canGoBack) showTVMenu(true);
+                    } catch (error) {
+                        console.warn('Retour dans le serveur Android impossible :', error);
+                        showTVMenu(true);
+                    }
                 } else if (menuHidden) {
                     showTVMenu(true);
                 } else {
