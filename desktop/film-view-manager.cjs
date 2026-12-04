@@ -70,6 +70,26 @@ class FilmViewManager {
         return win;
     }
 
+    handleWindowOpen(contents, details = {}) {
+        const targetUrl = normalizeHttpUrl(details.url);
+        if (!targetUrl) return { action: 'deny' };
+
+        const sourceUrl = details.referrer?.url || contents.getURL();
+
+        // Le bloqueur peut reconnaître la publicité et mettre à jour ses statistiques.
+        // Mais une fenêtre secondaire ne doit jamais remplacer la page Films,
+        // même lorsque le bloqueur est désactivé ou ne reconnaît pas sa destination.
+        if (this.shouldBlockPopup(targetUrl, sourceUrl)) {
+            return { action: 'deny' };
+        }
+
+        // Conserver la détection des URL vidéo directes pour permettre une lecture
+        // volontaire avec MPV. Le résultat du détecteur ne donne jamais l'autorisation
+        // d'ouvrir une nouvelle page dans la WebContentsView Films.
+        this.onDirectMediaPopup(targetUrl);
+        return { action: 'deny' };
+    }
+
     createView() {
         const win = this.assertWindow();
 
@@ -98,35 +118,7 @@ class FilmViewManager {
 
         const contents = view.webContents;
 
-        contents.setWindowOpenHandler(({ url, referrer }) => {
-            const targetUrl = normalizeHttpUrl(url);
-            if (!targetUrl) return { action: 'deny' };
-
-            const sourceUrl = referrer?.url || contents.getURL();
-            if (this.shouldBlockPopup(targetUrl, sourceUrl)) {
-                return { action: 'deny' };
-            }
-
-            // Les URL vidéo directes sont proposées à l'utilisateur.
-            // La détection reste silencieuse et ne démarre jamais MPV automatiquement.
-            if (this.onDirectMediaPopup(targetUrl)) {
-                return { action: 'deny' };
-            }
-
-            // Les fenêtres autorisées restent dans la vue Films. Une navigation
-            // secondaire annulée ne doit jamais faire passer la page Films en erreur.
-            setImmediate(() => {
-                if (!contents.isDestroyed()) {
-                    contents.loadURL(targetUrl).catch(error => {
-                        if (!isNavigationAbortedError(error)) {
-                            console.warn('Navigation secondaire Films ignorée :', error.message);
-                        }
-                    });
-                }
-            });
-
-            return { action: 'deny' };
-        });
+        contents.setWindowOpenHandler(details => this.handleWindowOpen(contents, details));
 
         contents.on('will-navigate', (event, navigationUrl) => {
             if (
