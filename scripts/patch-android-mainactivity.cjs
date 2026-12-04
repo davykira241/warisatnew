@@ -125,6 +125,16 @@ for (const feature of features) {
         manifest = manifest.replace(/(<application\b)/, `${feature}\n    $1`);
     }
 }
+
+const launcherCategory = '<category android:name="android.intent.category.LAUNCHER" />';
+const leanbackCategory = '<category android:name="android.intent.category.LEANBACK_LAUNCHER" />';
+if (!manifest.includes(leanbackCategory)) {
+    if (!manifest.includes(launcherCategory)) {
+        throw new Error('Intent filter LAUNCHER introuvable dans AndroidManifest.xml.');
+    }
+    manifest = manifest.replace(launcherCategory, `${launcherCategory}\n                ${leanbackCategory}`);
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 console.log('MainActivity Android TV configurée : D-pad haut et Retour transmis à WariSat.');
