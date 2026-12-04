@@ -42,10 +42,50 @@ function registerListeners() {
     });
 
     void InAppBrowser.addListener('urlChangeEvent', event => {
+        if (event?.url && (event.id === activeWebViewId || !event.id)) {
+            activeUrl = event.url;
+        }
         emit('warisatNativeBrowserUrlChanged', {
             id: event?.id || activeWebViewId,
             url: event?.url || activeUrl
         });
+    });
+
+    void InAppBrowser.addListener('popupWindowOpened', async event => {
+        const popupId = event?.id;
+        const popupUrl = event?.url;
+        if (!popupId) return;
+
+        const blockedHosts = [
+            'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+            'adservice.google.com', 'adnxs.com', 'pubmatic.com', 'openx.net',
+            'rubiconproject.com', 'criteo.com', 'taboola.com', 'outbrain.com'
+        ];
+
+        try {
+            let target = null;
+            if (popupUrl) {
+                const parsed = new URL(popupUrl, activeUrl || window.location.href);
+                if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                    const host = parsed.hostname.toLowerCase();
+                    const isAdHost = blockedHosts.some(domain => host === domain || host.endsWith('.' + domain));
+                    if (!isAdHost) target = parsed.href;
+                }
+            }
+
+            // Keep useful popup destinations inside the active WariSat browser view.
+            if (target && activeWebViewId && event.parentId === activeWebViewId) {
+                await InAppBrowser.setUrl({ id: activeWebViewId, url: target });
+                activeUrl = target;
+                emit('warisatNativeBrowserUrlChanged', { id: activeWebViewId, url: target });
+            }
+
+            // Hidden popups are never shown as a separate floating window.
+            await InAppBrowser.close({ id: popupId });
+        } catch (error) {
+            console.warn('Traitement du nouvel onglet Android impossible :', error);
+            try { await InAppBrowser.close({ id: popupId }); } catch (_) {}
+        }
     });
 
     void InAppBrowser.addListener('closeEvent', event => {
@@ -104,6 +144,9 @@ async function open(value) {
         transparentBackground: true,
         persistWebViewData: true,
         captureConsoleLogs: true,
+        hiddenPopupWindow: true,
+        activeNativeNavigationForWebview: true,
+        allowWebViewFullscreen: true,
         javascriptBridgeOrigins: []
     });
 
