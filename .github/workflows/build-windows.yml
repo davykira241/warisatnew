@@ -66,9 +66,10 @@ jobs:
             }
           }
 
-          # workflow_dispatch doit être lancé depuis la branche de développement officielle.
-          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and $env:GITHUB_REF_NAME -ne "warisat-beta-3.0") {
-            throw "Lance ce workflow manuellement depuis la branche warisat-beta-3.0, pas depuis $env:GITHUB_REF_NAME."
+          # Autoriser l'exécution manuelle sur les branches de développement actives.
+          $allowedManualBranches = @("warisat-beta-3.0", "release/beta-4.5")
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and $env:GITHUB_REF_NAME -notin $allowedManualBranches) {
+            throw "Lance ce workflow depuis warisat-beta-3.0 ou release/beta-4.5, pas depuis $env:GITHUB_REF_NAME."
           }
 
           $artifactName = "$productName-$version-x64.exe"
