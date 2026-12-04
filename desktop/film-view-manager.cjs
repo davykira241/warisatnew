@@ -6,7 +6,7 @@ const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 const DEFAULT_FILMS_URL = 'https://french-stream.net';
 
 class FilmViewManager {
-    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {} }) {
+    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {}, shouldBlockPopup = () => false, onDirectMediaPopup = () => {} }) {
         if (typeof getWindow !== 'function') {
             throw new TypeError('getWindow doit être une fonction.');
         }
@@ -16,6 +16,8 @@ class FilmViewManager {
         this.onStateChange = onStateChange;
         this.onWebContentsCreated = onWebContentsCreated;
         this.onWebContentsDestroyed = onWebContentsDestroyed;
+        this.shouldBlockPopup = shouldBlockPopup;
+        this.onDirectMediaPopup = onDirectMediaPopup;
         this.view = null;
         this.loadingPromise = null;
         this.lastBounds = null;
@@ -89,20 +91,28 @@ class FilmViewManager {
 
         const contents = view.webContents;
 
-        contents.setWindowOpenHandler(({ url }) => {
+        contents.setWindowOpenHandler(({ url, referrer }) => {
             const targetUrl = normalizeHttpUrl(url);
+            if (!targetUrl) return { action: 'deny' };
 
-            // Les fenêtres demandées par le site restent dans la vue Films.
-            // Aucun navigateur externe et aucun MPV ne sont lancés ici.
-            if (targetUrl) {
-                setImmediate(() => {
-                    if (!contents.isDestroyed()) {
-                        contents.loadURL(targetUrl).catch(error => {
-                            this.emitState({ error: error.message });
-                        });
-                    }
-                });
+            if (this.shouldBlockPopup(targetUrl, referrer?.url || '')) {
+                return { action: 'deny' };
             }
+
+            // Les URL vidéo directes sont proposées à l'utilisateur.
+            // La détection ne lance jamais MPV automatiquement.
+            if (this.onDirectMediaPopup(targetUrl)) {
+                return { action: 'deny' };
+            }
+
+            // Les autres fenêtres demandées restent dans la même WebContentsView.
+            setImmediate(() => {
+                if (!contents.isDestroyed()) {
+                    contents.loadURL(targetUrl).catch(error => {
+                        this.emitState({ error: error.message });
+                    });
+                }
+            });
 
             return { action: 'deny' };
         });
