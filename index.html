@@ -2430,6 +2430,7 @@
             const key = event.detail?.key;
             const tvInterface = document.getElementById('tv-interface');
             if (!key || !tvInterface || tvInterface.classList.contains('hidden')) return;
+            if (!menuHidden) resetInactivityTimer();
 
             if (key === 'Escape') {
                 if (!document.getElementById('tv-settings-drawer')?.classList.contains('hidden')) {
