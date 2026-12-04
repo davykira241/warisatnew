@@ -6,7 +6,7 @@ const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 const DEFAULT_FILMS_URL = 'https://french-stream.net';
 
 class FilmViewManager {
-    constructor({ getWindow, partition, onStateChange = () => {} }) {
+    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {} }) {
         if (typeof getWindow !== 'function') {
             throw new TypeError('getWindow doit être une fonction.');
         }
@@ -14,6 +14,8 @@ class FilmViewManager {
         this.getWindow = getWindow;
         this.partition = partition;
         this.onStateChange = onStateChange;
+        this.onWebContentsCreated = onWebContentsCreated;
+        this.onWebContentsDestroyed = onWebContentsDestroyed;
         this.view = null;
         this.loadingPromise = null;
         this.lastBounds = null;
@@ -156,6 +158,7 @@ class FilmViewManager {
         });
 
         this.emitState();
+        this.onWebContentsCreated(contents);
         return view;
     }
 
@@ -298,6 +301,7 @@ class FilmViewManager {
 
         try {
             if (!view.webContents.isDestroyed()) {
+                this.onWebContentsDestroyed(view.webContents);
                 view.webContents.destroy();
             }
         } catch (error) {
