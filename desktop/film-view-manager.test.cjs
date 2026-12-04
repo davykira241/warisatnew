@@ -81,8 +81,9 @@ test('les fenêtres secondaires ne remplacent jamais le serveur Films, bloqueur 
             return blockerEnabled && url.includes('advert');
         },
         onDirectMediaPopup: url => {
+            if (!/\.(?:mp4|m3u8)(?:$|[?#])/i.test(url)) return false;
             detectedMedia.push(url);
-            return /\.(?:mp4|m3u8)(?:$|[?#])/i.test(url);
+            return true;
         }
     });
 
