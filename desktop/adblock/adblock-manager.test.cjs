@@ -127,6 +127,36 @@ test('la vérification des résultats Brave garde le format boolean ou objet', (
     );
 });
 
+
+test('les règles cosmétiques procédurales Brave sont transmises au preload', () => {
+    const action = JSON.stringify({
+        selector: [
+            { type: 'css-selector', arg: '.sponsored-card' },
+            { type: 'has-text', arg: 'Sponsored' }
+        ],
+        action: { type: 'remove' }
+    });
+    const manager = makeManager({
+        ads: {
+            urlCosmeticResources: () => ({
+                hide_selectors: ['.advertisement'],
+                procedural_actions: [action],
+                exceptions: [],
+                generichide: true,
+                injected_script: ''
+            }),
+            hiddenClassIdSelectors: () => []
+        },
+        trackers: { urlCosmeticResources: () => ({
+            hide_selectors: [], procedural_actions: [], exceptions: [], generichide: true, injected_script: ''
+        }) }
+    });
+
+    const result = manager.getCosmeticResources('https://player.example/watch');
+    assert.deepEqual(result.proceduralActions, [action]);
+    assert.deepEqual(result.selectors, ['.advertisement']);
+});
+
 test('les fenêtres publicitaires sont vérifiées par le moteur Brave', () => {
     const manager = makeManager({
         ads: {
