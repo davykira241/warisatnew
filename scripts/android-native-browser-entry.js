@@ -56,31 +56,31 @@ function registerListeners() {
         const popupUrl = event?.url;
         if (!popupId) return;
 
-        const blockedHosts = [
-            'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
-            'adservice.google.com', 'adnxs.com', 'pubmatic.com', 'openx.net',
-            'rubiconproject.com', 'criteo.com', 'taboola.com', 'outbrain.com'
-        ];
-
         try {
-            let target = null;
-            if (popupUrl) {
-                const parsed = new URL(popupUrl, activeUrl || window.location.href);
-                if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-                    const host = parsed.hostname.toLowerCase();
-                    const isAdHost = blockedHosts.some(domain => host === domain || host.endsWith('.' + domain));
-                    if (!isAdHost) target = parsed.href;
+            let sameOriginTarget = null;
+            if (popupUrl && activeUrl) {
+                const currentPage = new URL(activeUrl);
+                const popupPage = new URL(popupUrl, currentPage.href);
+
+                // Never let an unknown external popup replace the server page.
+                // Same-origin popups remain inside the current WariSat WebView.
+                if (
+                    (popupPage.protocol === 'https:' || popupPage.protocol === 'http:') &&
+                    popupPage.origin === currentPage.origin
+                ) {
+                    sameOriginTarget = popupPage.href;
+                } else if (popupPage.protocol === 'https:' || popupPage.protocol === 'http:') {
+                    console.info('[WariSat] Pop-up externe ignoré :', popupPage.origin);
                 }
             }
 
-            // Keep useful popup destinations inside the active WariSat browser view.
-            if (target && activeWebViewId && event.parentId === activeWebViewId) {
-                await InAppBrowser.setUrl({ id: activeWebViewId, url: target });
-                activeUrl = target;
-                emit('warisatNativeBrowserUrlChanged', { id: activeWebViewId, url: target });
+            if (sameOriginTarget && activeWebViewId && event.parentId === activeWebViewId) {
+                await InAppBrowser.setUrl({ id: activeWebViewId, url: sameOriginTarget });
+                activeUrl = sameOriginTarget;
+                emit('warisatNativeBrowserUrlChanged', { id: activeWebViewId, url: sameOriginTarget });
             }
 
-            // Hidden popups are never shown as a separate floating window.
+            // Close every secondary window; never show a separate browser window.
             await InAppBrowser.close({ id: popupId });
         } catch (error) {
             console.warn('Traitement du nouvel onglet Android impossible :', error);
