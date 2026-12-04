@@ -159,7 +159,7 @@ class FilmViewManager {
         return view;
     }
 
-    async open(value = DEFAULT_FILMS_URL) {
+    open(value = DEFAULT_FILMS_URL) {
         const url = normalizeHttpUrl(value);
 
         if (!url) {
@@ -169,31 +169,27 @@ class FilmViewManager {
         const view = this.createView();
         const contents = view.webContents;
 
-        if (this.loadingPromise) {
-            await this.loadingPromise;
-            return this.getState();
-        }
-
-        // Une page déjà chargée est conservée lorsque l'utilisateur
-        // quitte Films puis revient sur ce serveur.
-        if (contents.getURL()) {
+        // Éviter de relancer la navigation si la page est déjà chargée
+        // ou si son premier chargement est toujours en cours.
+        if (this.loadingPromise || contents.getURL()) {
             this.emitState();
             return this.getState();
         }
 
-        this.loadingPromise = contents.loadURL(url);
+        this.emitState({ loading: true, error: null });
 
-        try {
-            await this.loadingPromise;
-        } catch (error) {
-            this.emitState({ loading: false, error: error.message });
-            throw error;
-        } finally {
-            this.loadingPromise = null;
-        }
+        this.loadingPromise = contents.loadURL(url)
+            .catch(error => {
+                this.emitState({ loading: false, error: error.message });
+            })
+            .finally(() => {
+                this.loadingPromise = null;
+                this.emitState({ loading: false });
+            });
 
-        this.emitState({ loading: false, error: null });
-        return this.getState();
+        // Ne pas attendre la fin du chargement réseau : la vue doit être
+        // positionnée et affichée immédiatement pour rendre le chargement visible.
+        return this.getState({ loading: true });
     }
 
     setBounds(bounds) {
