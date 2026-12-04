@@ -3,6 +3,12 @@
 const { WebContentsView } = require('electron');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 
+function isNavigationAbortedError(error) {
+    const code = error?.errno ?? error?.code;
+    const message = String(error?.message || error || '');
+    return code === -3 || code === 'ERR_ABORTED' || /ERR_ABORTED/i.test(message);
+}
+
 const DEFAULT_FILMS_URL = 'https://french-stream.net';
 
 class FilmViewManager {
@@ -95,21 +101,25 @@ class FilmViewManager {
             const targetUrl = normalizeHttpUrl(url);
             if (!targetUrl) return { action: 'deny' };
 
-            if (this.shouldBlockPopup(targetUrl, referrer?.url || '')) {
+            const sourceUrl = referrer?.url || contents.getURL();
+            if (this.shouldBlockPopup(targetUrl, sourceUrl)) {
                 return { action: 'deny' };
             }
 
             // Les URL vidéo directes sont proposées à l'utilisateur.
-            // La détection ne lance jamais MPV automatiquement.
+            // La détection reste silencieuse et ne démarre jamais MPV automatiquement.
             if (this.onDirectMediaPopup(targetUrl)) {
                 return { action: 'deny' };
             }
 
-            // Les autres fenêtres demandées restent dans la même WebContentsView.
+            // Les fenêtres autorisées restent dans la vue Films. Une navigation
+            // secondaire annulée ne doit jamais faire passer la page Films en erreur.
             setImmediate(() => {
                 if (!contents.isDestroyed()) {
                     contents.loadURL(targetUrl).catch(error => {
-                        this.emitState({ error: error.message });
+                        if (!isNavigationAbortedError(error)) {
+                            console.warn('Navigation secondaire Films ignorée :', error.message);
+                        }
                     });
                 }
             });
@@ -118,13 +128,19 @@ class FilmViewManager {
         });
 
         contents.on('will-navigate', (event, navigationUrl) => {
-            if (!normalizeHttpUrl(navigationUrl)) {
+            if (
+                !normalizeHttpUrl(navigationUrl) ||
+                this.shouldBlockPopup(navigationUrl, contents.getURL())
+            ) {
                 event.preventDefault();
             }
         });
 
         contents.on('will-redirect', (event, navigationUrl) => {
-            if (!normalizeHttpUrl(navigationUrl)) {
+            if (
+                !normalizeHttpUrl(navigationUrl) ||
+                this.shouldBlockPopup(navigationUrl, contents.getURL())
+            ) {
                 event.preventDefault();
             }
         });
@@ -202,8 +218,10 @@ class FilmViewManager {
 
         this.loadingPromise = contents.loadURL(url)
             .catch(error => {
-                this.lastError = error.message;
-                this.emitState({ loading: false });
+                if (!isNavigationAbortedError(error)) {
+                    this.lastError = error.message;
+                    this.emitState({ loading: false });
+                }
             })
             .finally(() => {
                 this.loadingPromise = null;
@@ -331,4 +349,4 @@ class FilmViewManager {
     }
 }
 
-module.exports = { FilmViewManager, DEFAULT_FILMS_URL };
+module.exports = { FilmViewManager, DEFAULT_FILMS_URL, isNavigationAbortedError };
