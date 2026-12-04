@@ -40,6 +40,48 @@ test('le JavaScript intégré dans index.html est syntaxiquement valide', () => 
     });
 });
 
+test('les erreurs ERR_ABORTED de navigations secondaires ne sont pas des pannes Films', () => {
+    const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    const moduleStub = { exports: {} };
+    const fakeRequire = id => {
+        if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === './security/url-validator.cjs') return {
+            normalizeHttpUrl: value => {
+                try {
+                    const url = new URL(value);
+                    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+                } catch {
+                    return null;
+                }
+            }
+        };
+        throw new Error('Module inattendu dans le test : ' + id);
+    };
+
+    vm.runInNewContext(source, {
+        module: moduleStub,
+        exports: moduleStub.exports,
+        require: fakeRequire,
+        console,
+        setImmediate
+    });
+
+    const { isNavigationAbortedError } = moduleStub.exports;
+    assert.equal(isNavigationAbortedError({ message: "ERR_ABORTED (-3) loading 'https://w1fky.com/link2'" }), true);
+    assert.equal(isNavigationAbortedError({ errno: -3 }), true);
+    assert.equal(isNavigationAbortedError({ message: 'net::ERR_CONNECTION_TIMED_OUT' }), false);
+});
+
+test('la détection des flux MPV ne produit aucune notification dans l’interface', () => {
+    const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /media-detected-notice/);
+
+    const handler = html.match(/function handleDetectedMedia\(stream\) \{[\s\S]*?\n        \}/);
+    assert.ok(handler, 'Le gestionnaire silencieux de détection doit être présent.');
+    assert.match(handler[0], /detectedStreamId = stream\.id;/);
+    assert.doesNotMatch(handler[0], /showToast|classList|playDetectedStream|playWithMpv/);
+});
+
 test('les commandes WebContentsView sont exposées par preload et enregistrées dans main', () => {
     const main = fs.readFileSync(path.join(projectRoot, 'desktop/main.cjs'), 'utf8');
     const preload = fs.readFileSync(path.join(projectRoot, 'desktop/preload.cjs'), 'utf8');
