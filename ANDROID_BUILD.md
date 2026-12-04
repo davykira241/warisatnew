@@ -35,18 +35,19 @@ Le workflow GitHub Actions **Build WariSat Android APK** effectue ces étapes et
 
 ### Smartphone / tactile
 
-- La barre supérieure défile horizontalement au doigt.
-- Les boutons principaux ont une zone tactile d'au moins 44 px.
-- Après masquage automatique, une poignée « Menu » reste disponible en haut de l'écran.
-- Un appui sur cette poignée ou un balayage vers le bas depuis le bord supérieur fait réapparaître la barre.
-- Le bouton « Masquer » replie manuellement la barre.
+- Après connexion, l'application passe en paysage verrouillé et en mode immersif plein écran : les barres de statut et de navigation sont masquées, et l'affichage peut utiliser les bords autour de la découpe caméra.
+- L'écran de connexion conserve l'orientation normale du téléphone et les barres système visibles.
+- La barre supérieure défile horizontalement au doigt; les boutons principaux gardent une zone tactile d'au moins 44 px.
+- Quand le menu est masqué, aucun bouton flottant « Menu » ne reste à l'écran.
+- Pour le faire réapparaître, tirer vers le bas depuis le bord supérieur de l'écran. Android peut d'abord afficher temporairement ses barres système; WariSat utilise cet événement pour rouvrir le menu.
+- Le bouton « Masquer » replie la barre de navigation.
 
 ### Android TV / télécommande
 
-- La flèche Haut fait réapparaître la barre si elle est masquée.
+- L'application fonctionne en paysage et en mode immersif après authentification.
+- La flèche Haut fait réapparaître le menu s'il est masqué.
 - Le bouton Retour agit comme Échap : il ferme d'abord les tiroirs, puis replie ou rouvre la barre.
 - Les flèches gauche/droite peuvent déplacer le focus entre les commandes; OK/Entrée active le contrôle sélectionné.
-- L'activité passe automatiquement en paysage et en mode immersif sur un appareil Android TV détecté.
 
 Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les ouvertures de fenêtres secondaires sont reprises dans la fenêtre principale; les domaines publicitaires connus sont écartés.
 
