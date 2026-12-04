@@ -933,6 +933,26 @@
                 class="hidden absolute inset-0 w-full h-full border-0 bg-black"
             ></iframe>
 
+            <div
+                id="android-browser-status"
+                class="hidden absolute inset-0 z-30 flex items-center justify-center bg-neutral-950/95 p-6 text-center"
+                role="status"
+                aria-live="polite"
+            >
+                <div class="max-w-md space-y-4">
+                    <div id="android-browser-spinner" class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-amber-400"></div>
+                    <p id="android-browser-status-text" class="text-sm leading-relaxed text-neutral-200">Connexion au serveur…</p>
+                    <button
+                        id="android-browser-retry"
+                        type="button"
+                        onclick="retryAndroidServer()"
+                        class="hidden rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-500"
+                    >
+                        Réessayer
+                    </button>
+                </div>
+            </div>
+
             <!-- Couche d'erreur HTML affichée uniquement lorsque la vue native Films est masquée. -->
             <div
                 id="film-view-error"
@@ -1957,6 +1977,30 @@
             return true;
         }
 
+        function setAndroidBrowserStatus(message, failed = false) {
+            const panel = document.getElementById('android-browser-status');
+            const text = document.getElementById('android-browser-status-text');
+            const spinner = document.getElementById('android-browser-spinner');
+            const retry = document.getElementById('android-browser-retry');
+            if (!panel) return;
+            panel.classList.remove('hidden');
+            if (text) text.textContent = message;
+            spinner?.classList.toggle('hidden', failed);
+            retry?.classList.toggle('hidden', !failed);
+            panel.setAttribute('aria-busy', failed ? 'false' : 'true');
+        }
+
+        function hideAndroidBrowserStatus() {
+            const panel = document.getElementById('android-browser-status');
+            panel?.classList.add('hidden');
+            panel?.setAttribute('aria-busy', 'false');
+        }
+
+        async function retryAndroidServer() {
+            if (!SERVERS[activeServerKey]) return false;
+            return await navigateTVUrl(SERVERS[activeServerKey]);
+        }
+
         async function navigateTVUrl(url) {
             const frame = document.getElementById('tv-frame-web');
 
@@ -1978,6 +2022,8 @@
 
                 frame?.classList.add('hidden');
                 document.getElementById('film-view-error')?.classList.add('hidden');
+                hideAndroidBrowserStatus();
+                setAndroidBrowserStatus('Connexion au serveur…');
                 document.documentElement.classList.add('android-native-browser-active');
 
                 try {
@@ -1986,6 +2032,7 @@
                     return true;
                 } catch (error) {
                     document.documentElement.classList.remove('android-native-browser-active');
+                    setAndroidBrowserStatus('Impossible de démarrer le navigateur intégré. Vérifiez la connexion puis réessayez.', true);
                     console.error('Ouverture du serveur dans la WebView Android impossible :', error);
                     showToast('Impossible de charger ce serveur dans WariSat.');
                     throw error;
@@ -2293,6 +2340,20 @@
         function initAndroidNativeBrowserControls() {
             const viewport = document.getElementById('browser-viewport');
             if (!viewport || !isAndroidNativeBrowserPlatform()) return;
+
+            window.addEventListener('warisatNativeBrowserLoadStart', () => {
+                setAndroidBrowserStatus('Chargement du serveur…');
+            });
+            window.addEventListener('warisatNativeBrowserLoaded', () => {
+                hideAndroidBrowserStatus();
+            });
+            window.addEventListener('warisatNativeBrowserError', () => {
+                setAndroidBrowserStatus('Le serveur a refusé ou interrompu le chargement dans son navigateur intégré. Vous pouvez réessayer.', true);
+            });
+            window.addEventListener('warisatNativeBrowserClosed', () => {
+                hideAndroidBrowserStatus();
+                document.documentElement.classList.remove('android-native-browser-active');
+            });
 
             const forwardPointer = (type, event) => {
                 if (!isAndroidNativeBrowserOpen()) return;
