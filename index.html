@@ -959,7 +959,7 @@
                 Actualiser les listes de filtres
             </button>
             <p class="text-[11px] leading-relaxed text-neutral-500">
-                Les flux vidéo et leurs segments sont exclus du filtrage réseau pour préserver la lecture. Le tunnel VPN WireGuard reste indépendant du bloqueur Adblock.
+                Les requêtes vidéo sont également examinées : seules celles correspondant à une règle publicitaire sont bloquées, afin de préserver les flux légitimes. Le tunnel VPN WireGuard reste indépendant du bloqueur.
             </p>
         </aside>
 
@@ -2599,7 +2599,8 @@
                 else if (!ready) statusElement.textContent = status?.error || 'Moteur non prêt : actualisez les listes après connexion.';
                 else {
                     const protectionState = settings.enabled ? 'Protection active' : 'Protection désactivée';
-                    statusElement.textContent = `${protectionState} · filtres mis à jour ${status.filters?.updatedAt ? new Date(status.filters.updatedAt).toLocaleString('fr-FR') : '—'}`;
+                    const engineName = status.engine || 'Moteur natif';
+                    statusElement.textContent = `${protectionState} · ${engineName} · filtres mis à jour ${status.filters?.updatedAt ? new Date(status.filters.updatedAt).toLocaleString('fr-FR') : '—'}`;
                 }
             }
             const statistics = document.getElementById('adblock-statistics');
