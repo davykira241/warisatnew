@@ -230,7 +230,7 @@ ipcMain.handle('play-detected-stream', async (event, streamId) => {
     if (typeof streamId !== 'string' || streamId.length > 64) {
         throw new Error('La référence du flux vidéo est invalide.');
     }
-    const stream = monitor?.detector.get(streamId);
+    const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
     if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
 
     return withMpvWindow(() => streamManager.playDetected(stream));
@@ -241,7 +241,7 @@ ipcMain.handle('copy-detected-stream', (event, streamId) => {
     if (typeof streamId !== 'string' || streamId.length > 64) {
         throw new Error('La référence du flux vidéo est invalide.');
     }
-    const stream = monitor?.detector.get(streamId);
+    const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
     if (!stream) throw new Error('Ce flux n’est plus disponible.');
     clipboard.writeText(stream.url);
     return { success: true };
