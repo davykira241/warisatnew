@@ -143,6 +143,13 @@ function createWindow() {
                 filmMonitor.detach();
                 filmMonitor = null;
             }
+        },
+        shouldBlockPopup: (url, referrer) => Boolean(
+            adBlockManager?.shouldBlockPopup(url, referrer)
+        ),
+        onDirectMediaPopup: url => {
+            if (!isDirectMediaUrl(url)) return false;
+            return Boolean(filmMonitor?.offerPopup(url));
         }
     });
 
