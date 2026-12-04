@@ -11,9 +11,9 @@ function requestCosmeticResources(classes = [], ids = []) {
             window.location.href,
             classes,
             ids
-        ) || { selectors: [], injectedScript: '' };
+        ) || { selectors: [], injectedScript: '', proceduralActions: [] };
     } catch {
-        return { selectors: [], injectedScript: '' };
+        return { selectors: [], injectedScript: '', proceduralActions: [] };
     }
 }
 
@@ -56,6 +56,8 @@ function injectMainWorldScript(source) {
                     try {
                         const script = document.createElement('script');
                         script.textContent = scriptSource;
+                        const nonceSource = document.querySelector('script[nonce]');
+                        if (nonceSource) script.nonce = nonceSource.nonce;
                         const root = document.head || document.documentElement;
                         if (!root) return;
                         root.appendChild(script);
@@ -68,6 +70,175 @@ function injectMainWorldScript(source) {
             console.warn('[WariSat] Injection d’une ressource Brave impossible :', error.message);
         }
     });
+}
+
+function queryElements(root, selector) {
+    if (!selector || typeof selector !== 'string' || selector.length > 1000) return [];
+    try {
+        return Array.from(root.querySelectorAll(selector)).slice(0, 1000);
+    } catch {
+        return [];
+    }
+}
+
+function matchesAttribute(element, expression) {
+    if (typeof expression !== 'string' || expression.length > 500) return false;
+    const match = expression.match(/^([A-Za-z_:][\w:.-]*)(?:\s*([~|^$*]?=)\s*["']?([^"']*)["']?)?$/);
+    if (!match) return false;
+    const [, name, operator, expected = ''] = match;
+    if (!element.hasAttribute(name)) return false;
+    if (!operator) return true;
+    const actual = element.getAttribute(name) || '';
+    switch (operator) {
+        case '=': return actual === expected;
+        case '^=': return actual.startsWith(expected);
+        case '$=': return actual.endsWith(expected);
+        case '*=': return actual.includes(expected);
+        case '~=': return actual.split(/\s+/).includes(expected);
+        case '|=': return actual === expected || actual.startsWith(expected + '-');
+        default: return false;
+    }
+}
+
+function matchesCss(element, expression, pseudo = '') {
+    if (typeof expression !== 'string' || expression.length > 500) return false;
+    const match = expression.match(/^([\w-]+)\s*:\s*(.+)$/);
+    if (!match) return false;
+    try {
+        const value = getComputedStyle(element, pseudo).getPropertyValue(match[1]).trim();
+        return value === match[2].trim();
+    } catch {
+        return false;
+    }
+}
+
+function applyProceduralActionFilters(actions) {
+    if (!Array.isArray(actions) || actions.length === 0) return;
+    for (const encoded of actions.slice(0, 500)) {
+        let filter;
+        try {
+            filter = typeof encoded === 'string' ? JSON.parse(encoded) : encoded;
+        } catch {
+            continue;
+        }
+        const operators = Array.isArray(filter?.selector) ? filter.selector : [];
+        if (operators.length === 0) continue;
+
+        let candidates = [];
+        for (const operator of operators) {
+            const type = operator?.type;
+            const arg = operator?.arg;
+            switch (type) {
+                case 'css-selector':
+                    candidates = candidates.length === 0
+                        ? queryElements(document, arg)
+                        : candidates.flatMap(element => queryElements(element, arg));
+                    break;
+                case 'has-text': {
+                    const needle = String(arg || '').toLocaleLowerCase();
+                    candidates = candidates.filter(element =>
+                        String(element.textContent || '').toLocaleLowerCase().includes(needle)
+                    );
+                    break;
+                }
+                case 'min-text-length': {
+                    const minimum = Number.parseInt(arg, 10);
+                    if (Number.isFinite(minimum)) {
+                        candidates = candidates.filter(element =>
+                            String(element.textContent || '').trim().length >= minimum
+                        );
+                    }
+                    break;
+                }
+                case 'matches-attr':
+                    candidates = candidates.filter(element => matchesAttribute(element, arg));
+                    break;
+                case 'matches-css':
+                    candidates = candidates.filter(element => matchesCss(element, arg));
+                    break;
+                case 'matches-css-before':
+                    candidates = candidates.filter(element => matchesCss(element, arg, '::before'));
+                    break;
+                case 'matches-css-after':
+                    candidates = candidates.filter(element => matchesCss(element, arg, '::after'));
+                    break;
+                case 'matches-path': {
+                    let expression;
+                    try { expression = new RegExp(String(arg || '')); } catch { expression = null; }
+                    if (expression) candidates = expression.test(window.location.pathname) ? candidates : [];
+                    break;
+                }
+                case 'upward': {
+                    const depth = Number.parseInt(arg, 10);
+                    if (Number.isFinite(depth)) {
+                        candidates = candidates.map(element => {
+                            let current = element;
+                            for (let index = 0; index < Math.min(depth, 20) && current; index += 1) {
+                                current = current.parentElement;
+                            }
+                            return current;
+                        }).filter(Boolean);
+                    } else if (typeof arg === 'string' && arg.length < 500) {
+                        candidates = candidates.map(element => {
+                            try { return element.closest(arg); } catch { return null; }
+                        }).filter(Boolean);
+                    }
+                    break;
+                }
+                case 'xpath': {
+                    try {
+                        const snapshot = document.evaluate(
+                            String(arg || ''),
+                            document,
+                            null,
+                            7,
+                            null
+                        );
+                        const matches = [];
+                        for (let index = 0; index < snapshot.snapshotLength && index < 1000; index += 1) {
+                            const node = snapshot.snapshotItem(index);
+                            if (node?.nodeType === 1) matches.push(node);
+                        }
+                        candidates = matches;
+                    } catch {
+                        candidates = [];
+                    }
+                    break;
+                }
+                default:
+                    // Operators non implémentés sont ignorés sans supprimer
+                    // arbitrairement le contenu de la page.
+                    candidates = [];
+                    break;
+            }
+            if (candidates.length === 0) break;
+        }
+
+        const action = filter?.action;
+        for (const element of candidates) {
+            if (!element || !element.isConnected) continue;
+            if (!action) {
+                element.style.setProperty('display', 'none', 'important');
+                continue;
+            }
+            switch (action.type) {
+                case 'remove':
+                    element.remove();
+                    break;
+                case 'style':
+                    if (typeof action.arg === 'string') element.style.cssText += ';' + action.arg;
+                    break;
+                case 'remove-attr':
+                    if (typeof action.arg === 'string') element.removeAttribute(action.arg);
+                    break;
+                case 'remove-class':
+                    if (typeof action.arg === 'string') element.classList.remove(action.arg);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
 }
 
 function collectClassNamesAndIds() {
@@ -90,23 +261,31 @@ function collectClassNamesAndIds() {
 function installCosmeticFilters() {
     const base = requestCosmeticResources();
     applyCosmeticSelectors(base.selectors);
+    applyProceduralActionFilters(base.proceduralActions);
     injectMainWorldScript(base.injectedScript);
 
     const applyGenericFilters = () => {
         const names = collectClassNamesAndIds();
         const generic = requestCosmeticResources(names.classes, names.ids);
         applyCosmeticSelectors(generic.selectors);
+        applyProceduralActionFilters(generic.proceduralActions);
+    };
+
+    const observeChanges = () => {
+        applyGenericFilters();
+        const observer = new MutationObserver(() => {
+            applyProceduralActionFilters(base.proceduralActions);
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true });
     };
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', applyGenericFilters, { once: true });
+        document.addEventListener('DOMContentLoaded', observeChanges, { once: true });
     } else {
-        applyGenericFilters();
+        observeChanges();
     }
 }
 
-// This function is executed in the page's main world; it intentionally contains
-// no references to preload-only variables.
 function installWarisatPopupProtection() {
     const pageWindow = window;
     if (!['http:', 'https:'].includes(pageWindow.location?.protocol)) return;
