@@ -13,6 +13,7 @@ const { WebRequestCoordinator } = require('./network/web-request-coordinator.cjs
 const { AdblockManager } = require('./adblock/adblock-manager.cjs');
 const { StreamProxy } = require('./streaming/stream-proxy.cjs');
 const { VpnManager } = require('./vpn/vpn-manager.cjs');
+const { FilmViewManager } = require('./film-view-manager.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
 
@@ -46,6 +47,7 @@ let adBlockManager;
 let vpnManager;
 let tabManager;
 let navigationManager;
+let filmViewManager;
 
 function closeMpvWindow() {
     const window = mpvWindow;
@@ -120,6 +122,12 @@ function createWindow() {
     });
     Menu.setApplicationMenu(null);
 
+    filmViewManager = new FilmViewManager({
+        getWindow: () => mainWindow,
+        partition: browserPartition,
+        onStateChange: state => sendToMain('film-view:state-changed', state)
+    });
+
     const appDocumentUrl = pathToFileURL(path.join(app.getAppPath(), 'index.html')).href;
     mainWindow.webContents.on('will-navigate', (event, url) => {
         if (url !== appDocumentUrl) event.preventDefault();
@@ -176,12 +184,20 @@ function createWindow() {
             mainWindow.on(channel, () => sendToMain('window-state-changed', getTrustedWindowState()));
         }
     }
+    mainWindow.on('close', () => {
+        // Arrêter la vue native avant la destruction de sa fenêtre hôte.
+        filmViewManager?.destroy();
+        filmViewManager = null;
+    });
+
     mainWindow.on('closed', () => {
         monitor?.detach();
         monitor = null;
         tabManager?.destroy?.();
         tabManager = null;
         navigationManager = null;
+        filmViewManager?.destroy();
+        filmViewManager = null;
         mainWindow = null;
     });
 }
@@ -303,6 +319,38 @@ ipcMain.handle('window:close', event => {
 ipcMain.handle('window:get-state', event => {
     assertTrustedFrame(event);
     return getTrustedWindowState();
+});
+
+// ==================== VUE NATIVE DU SERVEUR FILMS ====================
+
+ipcMain.handle('film-view:open', async event => {
+    assertTrustedFrame(event);
+    if (!filmViewManager) throw new Error('Le gestionnaire Films est indisponible.');
+    return filmViewManager.open();
+});
+
+ipcMain.handle('film-view:set-bounds', (event, bounds) => {
+    assertTrustedFrame(event);
+    if (!filmViewManager) return { success: false, reason: 'manager-unavailable' };
+    return filmViewManager.setBounds(bounds);
+});
+
+ipcMain.handle('film-view:set-visible', (event, visible) => {
+    assertTrustedFrame(event);
+    if (!filmViewManager) return { success: false, visible: false };
+    return filmViewManager.setVisible(visible);
+});
+
+ipcMain.handle('film-view:navigate', async (event, action) => {
+    assertTrustedFrame(event);
+    if (!filmViewManager) throw new Error('Le gestionnaire Films est indisponible.');
+    return filmViewManager.navigate(action);
+});
+
+ipcMain.handle('film-view:destroy', event => {
+    assertTrustedFrame(event);
+    filmViewManager?.destroy();
+    return { success: true };
 });
 
 ipcMain.handle('open-external-url', async (event, value) => {
