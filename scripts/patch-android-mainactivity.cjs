@@ -122,7 +122,7 @@ const features = [
 for (const feature of features) {
     const featureName = feature.match(/android:name="([^"]+)"/)[1];
     if (!manifest.includes(featureName)) {
-        manifest = manifest.replace(/(<application\b)/, `${feature}\\n    $1`);
+        manifest = manifest.replace(/(<application\b)/, `${feature}\n    $1`);
     }
 }
 fs.writeFileSync(manifestPath, manifest, 'utf8');
