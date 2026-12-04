@@ -2760,7 +2760,7 @@
             detectedStreamId = stream.id;
             const isBlockedHttp = stream.blockedReason === 'mixed-content' || stream.url.startsWith('http://');
             document.getElementById('media-detected-title').textContent = isBlockedHttp
-                ? 'Flux vidéo HTTP détecté — bascule automatique vers MPV…'
+                ? 'Flux vidéo HTTP détecté. Lecture MPV disponible à la demande.'
                 : 'Flux vidéo détecté. Lecture alternative disponible.';
             const details = [stream.type, stream.pageOrigin, stream.blockedReason]
                 .filter(Boolean)
@@ -2768,9 +2768,7 @@
             document.getElementById('media-detected-details').textContent = `${stream.url}${details ? ` · ${details}` : ''}`;
             document.getElementById('media-detected-notice')?.classList.remove('hidden');
 
-            if (isBlockedHttp && window.warisatDesktop) {
-                void playDetectedStream();
-            }
+            // La détection informe l'utilisateur, mais ne démarre jamais MPV automatiquement.
         }
 
         function dismissDetectedStream() {
