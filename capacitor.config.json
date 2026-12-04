@@ -1,0 +1,9 @@
+{
+  "appId": "com.warisat.android",
+  "appName": "WariSat",
+  "webDir": "dist-mobile",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
