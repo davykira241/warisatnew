@@ -50,7 +50,7 @@ function mapElectronRequestType(resourceType) {
         case 'websocket':
             return 'websocket';
         case 'csp_report':
-            return 'csp';
+            return 'csp_report';
         default:
             return 'other';
     }
@@ -126,7 +126,7 @@ class AdblockManager {
 
     syncAntiPopupPreload() {
         const shouldEnable = this.settings.value.enabled &&
-            (this.settings.value.popups || this.settings.value.ads);
+            (this.settings.value.popups || this.settings.value.ads || this.settings.value.trackers);
 
         if (shouldEnable && this.antiPopupPreloadScriptId === null) {
             this.antiPopupPreloadScriptId = this.session.registerPreloadScript({
@@ -238,14 +238,14 @@ class AdblockManager {
     }
 
     isCosmeticsEnabled(url) {
-        if (!this.ready || !this.settings.value.enabled || !this.settings.value.ads) return false;
+        if (!this.ready || !this.settings.value.enabled || (!this.settings.value.ads && !this.settings.value.trackers)) return false;
         return !this.whitelist.has(url);
     }
 
     async setOption(key, enabled) {
         if (!this.ready) throw new Error('Le moteur Brave n’est pas prêt.');
         await this.settings.set(key, enabled);
-        if (key === 'enabled' || key === 'popups' || key === 'ads') {
+        if (key === 'enabled' || key === 'popups' || key === 'ads' || key === 'trackers') {
             this.syncAntiPopupPreload();
         }
         return this.getStatus();

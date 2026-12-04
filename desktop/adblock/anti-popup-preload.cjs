@@ -17,38 +17,57 @@ function requestCosmeticResources(classes = [], ids = []) {
     }
 }
 
+function withDocumentRoot(callback) {
+    const root = document.head || document.documentElement;
+    if (root) {
+        callback(root);
+        return;
+    }
+
+    const observer = new MutationObserver(() => {
+        const readyRoot = document.head || document.documentElement;
+        if (!readyRoot) return;
+        observer.disconnect();
+        callback(readyRoot);
+    });
+    observer.observe(document, { childList: true, subtree: true });
+}
+
 function applyCosmeticSelectors(selectors) {
     if (!Array.isArray(selectors) || selectors.length === 0) return;
-    const style = document.createElement('style');
-    style.setAttribute('data-warisat-brave-cosmetics', 'true');
-    style.textContent = selectors
-        .filter(selector => typeof selector === 'string' && selector.length > 0 && selector.length < 1000)
-        .slice(0, 3000)
-        .map(selector => selector + ' { display: none !important; }')
-        .join('\n');
-    const root = document.head || document.documentElement;
-    if (root) root.appendChild(style);
+    withDocumentRoot(root => {
+        const style = document.createElement('style');
+        style.setAttribute('data-warisat-brave-cosmetics', 'true');
+        style.textContent = selectors
+            .filter(selector => typeof selector === 'string' && selector.length > 0 && selector.length < 1000)
+            .slice(0, 3000)
+            .map(selector => selector + ' { display: none !important; }')
+            .join('\n');
+        root.appendChild(style);
+    });
 }
 
 function injectMainWorldScript(source) {
     if (typeof source !== 'string' || !source.trim()) return;
-    try {
-        contextBridge.executeInMainWorld({
-            func: scriptSource => {
-                try {
-                    const script = document.createElement('script');
-                    script.textContent = scriptSource;
-                    const root = document.head || document.documentElement;
-                    if (!root) return;
-                    root.appendChild(script);
-                    script.remove();
-                } catch {}
-            },
-            args: [source]
-        });
-    } catch (error) {
-        console.warn('[WariSat] Injection d’une ressource Brave impossible :', error.message);
-    }
+    withDocumentRoot(() => {
+        try {
+            contextBridge.executeInMainWorld({
+                func: scriptSource => {
+                    try {
+                        const script = document.createElement('script');
+                        script.textContent = scriptSource;
+                        const root = document.head || document.documentElement;
+                        if (!root) return;
+                        root.appendChild(script);
+                        script.remove();
+                    } catch {}
+                },
+                args: [source]
+            });
+        } catch (error) {
+            console.warn('[WariSat] Injection d’une ressource Brave impossible :', error.message);
+        }
+    });
 }
 
 function collectClassNamesAndIds() {

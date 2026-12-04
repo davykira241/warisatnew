@@ -73,6 +73,7 @@ class FilterListManager {
     }
 
     async load({ refresh = false } = {}) {
+        this.updatedAt = null;
         await fs.mkdir(this.cacheDirectory, { recursive: true });
         const resources = await this.loadResources(refresh);
         const engines = {};
@@ -161,12 +162,15 @@ class FilterListManager {
             for (const result of results) {
                 if (result.error) {
                     failedUrls.push(result.url);
-                    this.onWarning('Liste Brave indisponible (' + name + ') : ' + result.url);
                     continue;
                 }
                 filterSet.addFilters(result.contents);
                 loadedUrls.push(result.url);
             }
+        }
+
+        if (failedUrls.length > 0) {
+            this.onWarning(failedUrls.length + ' liste(s) Brave indisponible(s) pour « ' + name + ' » ; les listes accessibles restent actives.');
         }
 
         const requiredLists = name === 'ads'
