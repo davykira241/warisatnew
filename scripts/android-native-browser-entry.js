@@ -159,6 +159,8 @@ async function dispatchKey(key) {
         '  const event = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, composed: true, repeat: false });',
         '  try { Object.defineProperty(event, "keyCode", { get: () => keyCode }); Object.defineProperty(event, "which", { get: () => keyCode }); } catch (_) {}',
         '  target.dispatchEvent(event);',
+        '  const up = new KeyboardEvent("keyup", { key, code, bubbles: true, cancelable: true, composed: true });',
+        '  target.dispatchEvent(up);',
         '  if (event.defaultPrevented) return true;',
         '  const focusable = Array.from(document.querySelectorAll("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"]), video[controls]"))',
         '    .filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== "hidden" && !element.closest("[aria-hidden=\"true\"]"));',
@@ -201,8 +203,6 @@ async function dispatchKey(key) {
         '      return true;',
         '    }',
         '  }',
-        '  const up = new KeyboardEvent("keyup", { key, code, bubbles: true, cancelable: true, composed: true });',
-        '  target.dispatchEvent(up);',
         '  return true;',
         '})();'
     ].join("\n");
