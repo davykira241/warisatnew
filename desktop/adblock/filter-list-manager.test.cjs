@@ -28,5 +28,5 @@ test('le moteur Brave charge les principales listes officielles Brave et uBlock 
 
     assert.ok(trackers.includes('easyprivacy.txt'), 'EasyPrivacy doit être chargée.');
     assert.ok(trackers.includes('privacy.txt'), 'uBlock Privacy doit être chargée.');
-    assert.match(BRAVE_RESOURCES_URL, /brave\\/adblock-resources/);
+    assert.ok(BRAVE_RESOURCES_URL.includes('brave/adblock-resources'));
 });
