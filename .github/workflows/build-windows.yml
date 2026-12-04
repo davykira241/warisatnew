@@ -26,10 +26,10 @@ jobs:
       package_version: ${{ steps.package-info.outputs.package_version }}
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -96,7 +96,7 @@ jobs:
           Write-Host "Installateur vérifié : $installer"
 
       - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Warisat-setup-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-app/${{ steps.package-info.outputs.artifact_name }}
@@ -112,13 +112,13 @@ jobs:
       contents: write
     steps:
       - name: Download installer artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: Warisat-setup-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist-app
 
       - name: Publish release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v3.0.5
         with:
           tag_name: v${{ needs.build.outputs.package_version }}
           target_commitish: ${{ github.sha }}
