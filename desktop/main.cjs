@@ -38,6 +38,7 @@ if (process.platform === 'win32') {
 let mainWindow;
 let mpvWindow;
 let monitor;
+let filmMonitor;
 let streamManager;
 let isQuitting = false;
 let headerModifier;
@@ -125,7 +126,24 @@ function createWindow() {
     filmViewManager = new FilmViewManager({
         getWindow: () => mainWindow,
         partition: browserPartition,
-        onStateChange: state => sendToMain('film-view:state-changed', state)
+        onStateChange: state => sendToMain('film-view:state-changed', state),
+        onWebContentsCreated: webContents => {
+            filmMonitor?.detach();
+            filmMonitor = new DevtoolsMonitor(webContents, {
+                onMediaDetected: stream => sendToMain('media-stream-detected', stream),
+                onError: () => sendToMain('network-monitor-status', {
+                    status: 'limited',
+                    source: 'films'
+                })
+            });
+            void filmMonitor.attach();
+        },
+        onWebContentsDestroyed: webContents => {
+            if (filmMonitor?.webContents === webContents) {
+                filmMonitor.detach();
+                filmMonitor = null;
+            }
+        }
     });
 
     const appDocumentUrl = pathToFileURL(path.join(app.getAppPath(), 'index.html')).href;
