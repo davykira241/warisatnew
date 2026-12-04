@@ -37,7 +37,9 @@
             transition: top 220ms ease;
         }
         #tv-interface.menu-collapsed #browser-viewport {
-            top: 0;
+            /* Garder la bande de survol libre : WebContentsView ne peut pas
+               être recouverte par les éléments HTML de cette fenêtre. */
+            top: 8px;
         }
 
         @keyframes bgPanSlow {
@@ -725,8 +727,7 @@
                             type="button"
                             id="srv-btn-FILMS"
                             onclick="selectServer('FILMS')"
-                            disabled
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-white/10 hover:bg-white/20 text-neutral-200 disabled:cursor-not-allowed disabled:opacity-40"
+                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-white/10 hover:bg-white/20 text-neutral-200"
                         >
                             Films
                         </button>
@@ -989,6 +990,27 @@
                 allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
                 class="hidden absolute inset-0 w-full h-full border-0 bg-black"
             ></iframe>
+
+            <!-- Couche d'erreur HTML affichée uniquement lorsque la vue native Films est masquée. -->
+            <div
+                id="film-view-error"
+                class="hidden absolute inset-0 z-20 flex items-center justify-center bg-black p-6 text-center"
+                role="alert"
+            >
+                <div class="max-w-md space-y-4">
+                    <h2 class="text-lg font-bold text-white">Impossible de charger Films</h2>
+                    <p id="film-view-error-message" class="text-sm leading-relaxed text-neutral-400">
+                        Le serveur n'a pas pu être chargé dans WariSat. Vérifiez votre connexion puis réessayez.
+                    </p>
+                    <button
+                        type="button"
+                        onclick="retryFilmsServer()"
+                        class="rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-red-500"
+                    >
+                        Réessayer
+                    </button>
+                </div>
+            </div>
         </div>
 
         <section
@@ -1139,6 +1161,12 @@
         let subscriptionCheckInProgress = false;
         let toastTimer = null;
         let detectedStreamId = null;
+        let filmViewBoundsObserver = null;
+        let filmViewOverlayObserver = null;
+        let filmViewAnimationFrame = null;
+        let filmViewAnimationDeadline = 0;
+        let filmViewSyncFrame = null;
+        let filmViewStateUnsubscribe = null;
 
         function loadStoredSupabaseConfig() {
             try {
@@ -2067,14 +2095,30 @@
                 }
             });
 
-            if (!document.getElementById('tv-interface')?.classList.contains('hidden')) {
-                void navigateTVUrl(SERVERS[serverKey]);
+            const tvInterface = document.getElementById('tv-interface');
+            const isTVVisible = tvInterface && !tvInterface.classList.contains('hidden');
+            const frame = document.getElementById('tv-frame-web');
+            const filmError = document.getElementById('film-view-error');
+
+            if (serverKey === 'FILMS') {
+                // La sélection Films utilise exclusivement la vue native Electron.
+                frame?.classList.add('hidden');
+                filmError?.classList.add('hidden');
+                if (isTVVisible) void openFilmsServer(true);
+            } else {
+                // Les trois serveurs classiques restent dans l'iframe existante.
+                void window.warisatDesktop?.setFilmViewVisible(false).catch(error => {
+                    console.warn('Masquage de la vue Films impossible :', error);
+                });
+                frame?.classList.remove('hidden');
+                filmError?.classList.add('hidden');
+                if (isTVVisible) void navigateTVUrl(SERVERS[serverKey]);
             }
 
-            if (!silent) {
-                showToast(`Server ${serverKey} sélectionné`);
-            }
+            if (!silent) showToast(`Server ${serverKey} sélectionné`);
             resetInactivityTimer();
+            scheduleFilmViewBoundsSync();
+            void syncFilmViewVisibility();
         }
 
         async function openExternalUrl(url, successMessage = '') {
@@ -2099,17 +2143,207 @@
             return true;
         }
 
-        function openFilmsServer(silent = false) {
-            void selectServer('FILMS', silent);
-            resetInactivityTimer();
+        async function openFilmsServer(silent = false) {
+            const tvInterface = document.getElementById('tv-interface');
+            if (!tvInterface || tvInterface.classList.contains('hidden')) return false;
+
+            activeServerKey = 'FILMS';
+            const frame = document.getElementById('tv-frame-web');
+            const errorBox = document.getElementById('film-view-error');
+            frame?.classList.add('hidden');
+            errorBox?.classList.add('hidden');
+
+            if (!window.warisatDesktop?.openFilmView) {
+                // En mode navigateur web, conserver un repli utilisable.
+                frame?.classList.remove('hidden');
+                if (frame) frame.src = SERVERS.FILMS;
+                if (!silent) showToast('Serveur Films sélectionné');
+                return true;
+            }
+
+            try {
+                await window.warisatDesktop.openFilmView();
+                await syncFilmViewBoundsNow();
+                await syncFilmViewVisibility();
+                if (!silent) showToast('Serveur Films sélectionné');
+                resetInactivityTimer();
+                return true;
+            } catch (error) {
+                console.error('Ouverture de la vue Films impossible :', error);
+                await window.warisatDesktop.setFilmViewVisible(false).catch(() => {});
+                showFilmViewError(error?.message);
+                return false;
+            }
+        }
+
+        function retryFilmsServer() {
+            const errorBox = document.getElementById('film-view-error');
+            errorBox?.classList.add('hidden');
+            void openFilmsServer(false);
+        }
+
+        function showFilmViewError(message) {
+            const errorBox = document.getElementById('film-view-error');
+            const messageElement = document.getElementById('film-view-error-message');
+            if (messageElement && message) {
+                messageElement.textContent = 'Le serveur Films ne répond pas : ' + String(message).slice(0, 180);
+            }
+            errorBox?.classList.remove('hidden');
+            void window.warisatDesktop?.setFilmViewVisible(false).catch(() => {});
+        }
+
+        // ==================== DIMENSIONS ET VISIBILITÉ DE FILMS ====================
+
+        function filmViewHasBlockingOverlay() {
+            const blockingIds = [
+                'vypn-drawer',
+                'tv-settings-drawer',
+                'video-player-modal',
+                'media-detected-notice',
+                'subscription-notice'
+            ];
+
+            return blockingIds.some(id => {
+                const element = document.getElementById(id);
+                return element && !element.classList.contains('hidden');
+            });
+        }
+
+        async function syncFilmViewVisibility() {
+            if (!window.warisatDesktop?.setFilmViewVisible) return false;
+
+            const tvInterface = document.getElementById('tv-interface');
+            const appVisible = tvInterface && !tvInterface.classList.contains('hidden');
+            const show = appVisible && activeServerKey === 'FILMS' && !filmViewHasBlockingOverlay();
+
+            try {
+                return await window.warisatDesktop.setFilmViewVisible(show);
+            } catch (error) {
+                console.error('Synchronisation de la visibilité Films impossible :', error);
+                return false;
+            }
+        }
+
+        async function syncFilmViewBoundsNow() {
+            if (!window.warisatDesktop?.setFilmViewBounds) return false;
+
+            const viewport = document.getElementById('browser-viewport');
+            if (!viewport) return false;
+
+            const rect = viewport.getBoundingClientRect();
+            if (rect.width < 1 || rect.height < 1) return false;
+
+            try {
+                const result = await window.warisatDesktop.setFilmViewBounds({
+                    x: rect.left,
+                    y: rect.top,
+                    width: rect.width,
+                    height: rect.height
+                });
+                return Boolean(result?.success);
+            } catch (error) {
+                console.error('Synchronisation des dimensions Films impossible :', error);
+                return false;
+            }
+        }
+
+        function scheduleFilmViewBoundsSync() {
+            if (!window.warisatDesktop?.setFilmViewBounds) return;
+            if (filmViewSyncFrame !== null) cancelAnimationFrame(filmViewSyncFrame);
+
+            filmViewSyncFrame = requestAnimationFrame(() => {
+                filmViewSyncFrame = null;
+                void syncFilmViewBoundsNow();
+            });
+        }
+
+        function trackFilmViewViewportTransition() {
+            filmViewAnimationDeadline = performance.now() + 280;
+
+            if (filmViewAnimationFrame !== null) {
+                cancelAnimationFrame(filmViewAnimationFrame);
+            }
+
+            const update = () => {
+                void syncFilmViewBoundsNow();
+                if (performance.now() < filmViewAnimationDeadline) {
+                    filmViewAnimationFrame = requestAnimationFrame(update);
+                } else {
+                    filmViewAnimationFrame = null;
+                    void syncFilmViewBoundsNow();
+                    void syncFilmViewVisibility();
+                }
+            };
+
+            filmViewAnimationFrame = requestAnimationFrame(update);
+        }
+
+        function initFilmViewSynchronization() {
+            const viewport = document.getElementById('browser-viewport');
+            const tvInterface = document.getElementById('tv-interface');
+            if (!viewport || !tvInterface) return;
+
+            if (typeof ResizeObserver !== 'undefined') {
+                filmViewBoundsObserver = new ResizeObserver(() => {
+                    scheduleFilmViewBoundsSync();
+                });
+                filmViewBoundsObserver.observe(viewport);
+            }
+
+            window.addEventListener('resize', scheduleFilmViewBoundsSync);
+            viewport.addEventListener('transitionrun', trackFilmViewViewportTransition);
+            viewport.addEventListener('transitionend', () => {
+                scheduleFilmViewBoundsSync();
+                void syncFilmViewVisibility();
+            });
+
+            if (typeof MutationObserver !== 'undefined') {
+                filmViewOverlayObserver = new MutationObserver(() => {
+                    void syncFilmViewVisibility();
+                });
+
+                for (const id of [
+                    'tv-interface',
+                    'vypn-drawer',
+                    'tv-settings-drawer',
+                    'video-player-modal',
+                    'media-detected-notice',
+                    'subscription-notice'
+                ]) {
+                    const element = document.getElementById(id);
+                    if (element) {
+                        filmViewOverlayObserver.observe(element, {
+                            attributes: true,
+                            attributeFilter: ['class']
+                        });
+                    }
+                }
+            }
+
+            if (window.warisatDesktop?.onFilmViewStateChanged) {
+                filmViewStateUnsubscribe = window.warisatDesktop.onFilmViewStateChanged(state => {
+                    if (state?.error) {
+                        showFilmViewError(state.error);
+                    } else if (state?.created && !state.loading) {
+                        document.getElementById('film-view-error')?.classList.add('hidden');
+                    }
+                });
+            }
         }
 
         async function navigateTVFrame(action) {
             if (!['back', 'forward', 'reload'].includes(action)) return;
-            const frame = document.getElementById('tv-frame-web');
-            if (!frame) return;
 
             try {
+                if (activeServerKey === 'FILMS' && window.warisatDesktop?.navigateFilmView) {
+                    await window.warisatDesktop.navigateFilmView(action);
+                    resetInactivityTimer();
+                    return;
+                }
+
+                const frame = document.getElementById('tv-frame-web');
+                if (!frame) return;
+
                 if (window.warisat?.navigateFrame) {
                     const handled = await window.warisat.navigateFrame(action);
                     if (handled) {
@@ -2135,6 +2369,7 @@
                 console.error(`Navigation ${action} impossible :`, error);
                 showToast('La navigation du serveur a échoué.');
             }
+
             resetInactivityTimer();
         }
 
@@ -2145,9 +2380,8 @@
             menuHidden = false;
             bar.classList.remove('menu-hidden');
             tvContainer?.classList.remove('menu-collapsed');
-            if (startTimer) {
-                resetInactivityTimer();
-            }
+            trackFilmViewViewportTransition();
+            if (startTimer) resetInactivityTimer();
         }
 
         function hideTVMenu() {
@@ -2160,6 +2394,7 @@
             menuHidden = true;
             bar.classList.add('menu-hidden');
             tvContainer?.classList.add('menu-collapsed');
+            trackFilmViewViewportTransition();
         }
 
         function handleTopZoneHover() {
