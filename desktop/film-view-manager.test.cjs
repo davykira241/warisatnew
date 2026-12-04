@@ -53,7 +53,7 @@ test('les commandes WebContentsView sont exposées par preload et enregistrées 
     ];
 
     for (const [method, channel] of methods) {
-        assert.ok(preload.includes(method + ':'), \`Preload doit exposer \${method}.\`);
-        assert.ok(main.includes('ipcMain.handle(\'' + channel + '\''), \`Main doit gérer \${channel}.\`);
+        assert.ok(preload.includes(method + ':'), 'Preload doit exposer ' + method + '.');
+        assert.ok(main.includes('ipcMain.handle(\'' + channel + '\''), 'Main doit gérer ' + channel + '.');
     }
 });
