@@ -1576,6 +1576,9 @@
                 if (messageElement) messageElement.textContent = message;
             }
             void navigateTVUrl('about:blank');
+            void window.warisatDesktop?.destroyFilmView().catch(error => {
+                console.warn('Nettoyage de la vue Films après expiration impossible :', error);
+            });
             document.getElementById('auth-screen')?.classList.add('hidden');
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
@@ -1802,6 +1805,9 @@
             closeTVSettingsDrawer();
 
             void navigateTVUrl('about:blank');
+            void window.warisatDesktop?.destroyFilmView().catch(error => {
+                console.warn('Nettoyage de la vue Films à la déconnexion impossible :', error);
+            });
 
             const passInput = document.getElementById('auth-password');
             if (passInput) passInput.value = '';
@@ -2200,7 +2206,8 @@
                 'tv-settings-drawer',
                 'video-player-modal',
                 'media-detected-notice',
-                'subscription-notice'
+                'subscription-notice',
+                'warisat-toast'
             ];
 
             return blockingIds.some(id => {
@@ -2308,7 +2315,8 @@
                     'tv-settings-drawer',
                     'video-player-modal',
                     'media-detected-notice',
-                    'subscription-notice'
+                    'subscription-notice',
+                    'warisat-toast'
                 ]) {
                     const element = document.getElementById(id);
                     if (element) {
@@ -2934,6 +2942,7 @@
             loadAppearancePreviews();
             const webFrame = document.getElementById('tv-frame-web');
             webFrame?.classList.remove('hidden');
+            initFilmViewSynchronization();
             void refreshAdblockStatus();
             void refreshVpnStatus();
             document.getElementById('admin-panel')?.classList.add('hidden');
@@ -2948,7 +2957,10 @@
             const savedSettings = getTVSettings();
             applyTVSettingsToUI(savedSettings);
             void syncDesktopAdBlock(savedSettings.adBlock);
-            document.addEventListener('fullscreenchange', updateFullscreenButton);
+            document.addEventListener('fullscreenchange', () => {
+                updateFullscreenButton();
+                scheduleFilmViewBoundsSync();
+            });
             updateFullscreenButton();
 
             const defaultServer = EMBEDDED_SERVER_KEYS.includes(savedSettings.defaultServer) ? savedSettings.defaultServer : 'KO';
