@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "4.1.0-beta.2",
+  "version": "4.5.0-beta.1",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "com.warisat.tv.beta3lab",
-    "productName": "Warisat",
+    "productName": "Warisat Beta 4.5",
     "directories": {
       "output": "dist-app"
     },
@@ -70,7 +70,7 @@
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3"
   },
-  "description": "Warisat Desktop : navigateur Smart TV, lecture multimédia et gestion des abonnements Supabase.",
+  "description": "Warisat Beta 4.5 Desktop : navigateur Smart TV, serveur Films intégré via WebContentsView, lecture multimédia et gestion des abonnements Supabase.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/davykira241/warisatnew.git"
