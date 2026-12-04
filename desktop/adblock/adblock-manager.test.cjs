@@ -123,7 +123,7 @@ test('la réécriture d’une URL demandée est renvoyée à Electron', async ()
 test('la vérification des résultats Brave garde le format boolean ou objet', () => {
     assert.deepEqual(
         getEngineResult({ check: () => true }, 'https://a.example/', '', 'document'),
-        { shouldBlock: true, rewrittenUrl: null, redirect: null }
+        { shouldBlock: true, rewrittenUrl: null }
     );
 });
 
