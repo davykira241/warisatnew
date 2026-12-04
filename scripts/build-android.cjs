@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const esbuild = require('esbuild');
 
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'dist-mobile');
@@ -19,7 +20,7 @@ function copyDirectory(sourcePath, destinationPath) {
     fs.cpSync(sourcePath, destinationPath, { recursive: true, force: true });
 }
 
-try {
+async function main() {
     fs.rmSync(output, { recursive: true, force: true });
     fs.mkdirSync(output, { recursive: true });
 
@@ -27,8 +28,22 @@ try {
     fs.copyFileSync(requireFile('supabase-config.js'), path.join(output, 'supabase-config.js'));
     copyDirectory(path.join(root, 'image'), path.join(output, 'image'));
 
-    console.log('Assets Web WariSat Android préparés dans dist-mobile/.');
-} catch (error) {
-    console.error('Préparation Android impossible :', error.message);
-    process.exitCode = 1;
+    await esbuild.build({
+        entryPoints: [requireFile('scripts/android-native-browser-entry.js')],
+        outfile: path.join(output, 'android-bridge.js'),
+        bundle: true,
+        format: 'esm',
+        platform: 'browser',
+        target: ['es2020'],
+        minify: true,
+        sourcemap: false,
+        logLevel: 'info'
+    });
+
+    console.log('Assets WariSat Android et pont WebView natif préparés dans dist-mobile/.');
 }
+
+main().catch(error => {
+    console.error('Préparation Android impossible :', error?.stack || error?.message || error);
+    process.exitCode = 1;
+});
