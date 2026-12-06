@@ -51,4 +51,16 @@ export function classifyAndroidPopup(rawUrl, baseUrl) {
   return { action: "allow-in-app", url: parsed.href, external };
 }
 
+/**
+ * Build native outbound request rules for the Android WebView.
+ * The list is deliberately conservative: unknown domains and media CDNs remain allowed.
+ */
+export function buildAndroidAdblockRules(enabled) {
+  if (!enabled) return [];
+  return BLOCKED_POPUP_HOSTS.map(domain => ({
+    urlRegex: "^https?://([a-z0-9-]+\\\\.)*" + domain.replace(/\\./g, "\\\\.") + "(?::[0-9]+)?(?:/|\\\\?|#|$)",
+    action: "cancel"
+  }));
+}
+
 export { BLOCKED_POPUP_HOSTS };
