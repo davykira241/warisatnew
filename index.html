@@ -2329,6 +2329,12 @@
             const viewport = document.getElementById('browser-viewport');
             if (!viewport || !isAndroidNativeBrowserPlatform()) return;
 
+            window.addEventListener('warisatNativeBrowserOpened', () => {
+                document.getElementById('tv-frame-web')?.classList.add('hidden');
+                document.documentElement.classList.add('android-native-browser-active');
+                hideAndroidBrowserStatus();
+            });
+
             window.addEventListener('warisatNativeBrowserLoadStart', () => {
                 setAndroidBrowserStatus('Chargement du serveur…');
             });
