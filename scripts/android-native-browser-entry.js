@@ -170,9 +170,27 @@ async function updateDimensions(bounds) {
     return true;
 }
 
+async function restoreRootBeforeServerSwitch() {
+    if (!rootWebViewId || activeWebViewId === rootWebViewId) return;
+    const popupIds = [...popupParents.keys()].reverse();
+    // Mark the root active before closing children so their close events cannot
+    // accidentally clear the managed browser session.
+    popupParents.clear();
+    activeWebViewId = rootWebViewId;
+    activeUrl = webViewUrls.get(rootWebViewId) || activeUrl;
+    for (const id of popupIds) {
+        webViewUrls.delete(id);
+        try { await InAppBrowser.close({ id }); } catch (_) {}
+    }
+    await InAppBrowser.show({ id: rootWebViewId });
+    await InAppBrowser.sendToBack({ id: rootWebViewId, transparentBackground: true });
+    await updateDimensions();
+}
+
 async function open(value) {
     const url = normalizeUrl(value);
     registerListeners();
+    await restoreRootBeforeServerSwitch();
 
     if (activeWebViewId) {
         await InAppBrowser.setUrl({ id: activeWebViewId, url });
