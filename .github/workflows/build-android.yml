@@ -46,6 +46,9 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Test Android navigation policy
+        run: npm run test:android
+
       - name: Prepare application assets
         run: npm run build:android
 
