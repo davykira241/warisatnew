@@ -1851,9 +1851,10 @@
 
         async function updateTVSetting(key, value, notify = true) {
             const current = getTVSettings();
-            if (key === 'adBlock' && !window.warisatDesktop) {
+            const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
+            if (key === 'adBlock' && !window.warisatDesktop && !isAndroid) {
                 applyTVSettingsToUI(current);
-                showToast('Le bloqueur de publicités nécessite l’application de bureau.');
+                showToast('La protection native est disponible dans WariSat Desktop.');
                 return;
             }
             current[key] = value;
@@ -1879,14 +1880,26 @@
             }
             if (key === 'adBlock') {
                 try {
-                    adblockStatus = await window.warisatDesktop.setAdblockOption('enabled', Boolean(value));
+                    if (isAndroid) {
+                        if (!window.WarisatAndroidBrowser?.setAdblockEnabled) {
+                            throw new Error('Le moteur de filtrage Android n’est pas disponible.');
+                        }
+                        adblockStatus = await window.WarisatAndroidBrowser.setAdblockEnabled(Boolean(value));
+                    } else {
+                        adblockStatus = await window.warisatDesktop.setAdblockOption('enabled', Boolean(value));
+                    }
                     renderAdblockStatus(adblockStatus, value);
+                    showToast(value
+                        ? 'Protection réseau WariSat activée. La page a été rechargée pour appliquer les règles.'
+                        : 'Protection réseau WariSat désactivée.');
+                    return;
                 } catch (error) {
                     current.adBlock = !Boolean(value);
                     saveTVSettings(current);
                     applyTVSettingsToUI(current);
+                    await refreshAdblockStatus();
                     console.error('Impossible de modifier le bloqueur de publicités :', error);
-                    showToast('Impossible de modifier le bloqueur de publicités.');
+                    showToast(error.message || 'Impossible de modifier le bloqueur de publicités.');
                     return;
                 }
             }
@@ -2694,24 +2707,28 @@
         }
 
         function renderAdblockStatus(status, fallbackEnabled = false) {
+            const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
             const ready = Boolean(status?.ready);
             const settings = status?.settings || {};
             const master = document.getElementById('tv-ad-block');
             if (master) {
-                master.disabled = !window.warisatDesktop || !ready;
+                master.disabled = isAndroid ? !ready : (!window.warisatDesktop || !ready);
                 master.checked = ready ? Boolean(settings.enabled) : Boolean(fallbackEnabled);
                 master.title = ready ? '' : (status?.error || 'Le moteur de protection est indisponible.');
             }
             for (const key of ['ads', 'trackers', 'popups']) {
                 const checkbox = document.getElementById(`adblock-${key}`);
                 if (!checkbox) continue;
-                checkbox.disabled = !window.warisatDesktop || !ready || !settings.enabled;
-                checkbox.checked = Boolean(settings[key]);
+                checkbox.disabled = isAndroid || !window.warisatDesktop || !ready || !settings.enabled;
+                checkbox.checked = isAndroid ? false : Boolean(settings[key]);
             }
             const statusElement = document.getElementById('adblock-protection-status');
             if (statusElement) {
-                if (window.Capacitor?.getPlatform?.() === 'android') statusElement.textContent = 'Protection Android : moteur natif en cours d’intégration. Aucune protection publicitaire active pour le moment.';
-                else if (!window.warisatDesktop) statusElement.textContent = 'Protection native disponible dans WariSat Desktop.';
+                if (isAndroid) {
+                    if (!ready) statusElement.textContent = 'Le moteur de protection Android est indisponible.';
+                    else if (settings.enabled) statusElement.textContent = `Protection réseau active · ${status.engine} · ${status.blockedDomains} domaines publicitaires connus ciblés. Protection partielle, sans filtrage cosmétique pour le moment.`;
+                    else statusElement.textContent = `Protection réseau désactivée · ${status.blockedDomains} domaines publicitaires connus disponibles.`;
+                } else if (!window.warisatDesktop) statusElement.textContent = 'Protection native disponible dans WariSat Desktop.';
                 else if (!ready) statusElement.textContent = status?.error || 'Moteur non prêt : actualisez les listes après connexion.';
                 else {
                     const protectionState = settings.enabled ? 'Protection active' : 'Protection désactivée';
@@ -2721,10 +2738,13 @@
             }
             const statistics = document.getElementById('adblock-statistics');
             if (statistics) {
-                const counts = status?.statistics;
-                statistics.textContent = counts
-                    ? `${counts.total} bloqués · ${counts.ads} publicités · ${counts.trackers} trackers · ${counts.popups} pop-ups`
-                    : 'Statistiques de cette session indisponibles.';
+                if (isAndroid) statistics.textContent = `${status?.blockedDomains || 0} domaines publicitaires connus dans la liste native ; compteur de requêtes bloquées détaillé à venir.`;
+                else {
+                    const counts = status?.statistics;
+                    statistics.textContent = counts
+                        ? `${counts.total} bloqués · ${counts.ads} publicités · ${counts.trackers} trackers · ${counts.popups} pop-ups`
+                        : 'Statistiques de cette session indisponibles.';
+                }
             }
             const whitelist = document.getElementById('adblock-whitelist');
             if (whitelist) {
@@ -2756,6 +2776,11 @@
         }
 
         async function refreshAdblockStatus() {
+            if (window.Capacitor?.getPlatform?.() === 'android') {
+                adblockStatus = window.WarisatAndroidBrowser?.getAdblockStatus?.() || null;
+                renderAdblockStatus(adblockStatus, false);
+                return;
+            }
             if (!window.warisatDesktop) return;
             try {
                 adblockStatus = await window.warisatDesktop.getAdblockStatus();
