@@ -42,7 +42,7 @@ async function setAdblockEnabled(enabled) {
     if (next === previous) return getAdblockStatus();
     adBlockEnabled = next;
     const currentUrl = activeUrl;
-    if (currentUrl && /^https?:\\/\\//i.test(currentUrl)) {
+    if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
         try {
             // InAppBrowser applies request rules at WebView creation. Re-create
             // the managed view so the setting is enforced by the native layer.
