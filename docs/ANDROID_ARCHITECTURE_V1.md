@@ -1,0 +1,153 @@
+# WariSat Android / Android TV — Architecture cible V1
+
+## 1. Objectif produit
+
+WariSat Android n'est pas un simple emballage de la version Desktop. Il doit devenir un environnement de navigation et de streaming autonome, décliné en deux expériences adaptées :
+- **Mobile** : interaction tactile, gestes, commandes rapprochées, orientation paysage après authentification et affichage immersif.
+- **Android TV** : interface à distance de visionnage, focus D-pad explicite, navigation sans écran tactile et commandes multimédia.
+
+La branche `android-smarttv` reste isolée de `main`. Aucun code Android ne doit fragiliser la version Desktop stable.
+
+## 2. Architecture par domaines
+
+### Application / UI
+Responsabilités : authentification, session, abonnement, choix des serveurs, paramètres, identité visuelle WariSat et présentation Mobile/TV.
+Les règles métier partagées restent communes autant que possible ; les contrôles tactiles, focus TV et fonctions natives passent par des adaptateurs de plateforme.
+
+### Browser Engine
+Responsabilités : navigation HTTP(S), cookies, stockage de session, historique, fenêtres secondaires, téléchargements contrôlés, diagnostics réseau et rendu des sites.
+La WebView native existante est conservée comme première couche de compatibilité avec les sites distants. Les pop-ups HTTP(S) inconnus ne sont pas assimilés automatiquement à des publicités : de nombreux lecteurs s'ouvrent sur un autre domaine. Les domaines publicitaires connus sont filtrés, les autres fenêtres restent gérées à l'intérieur de WariSat.
+Les schémas dangereux ou non HTTP(S) ne doivent jamais être ouverts arbitrairement.
+
+### Media Engine
+Responsabilités : lecture, pause, recherche, piste audio, sous-titres, plein écran, reprise et commandes télécommande.
+Stratégie à deux voies :
+1. conserver le lecteur du site lorsque celui-ci dépend de DRM, d'une session Web complexe ou d'un mécanisme propriétaire ;
+2. proposer le lecteur natif Media3/ExoPlayer pour les URL de médias directes et autorisées que WariSat peut lire de façon fiable.
+Ne pas tenter d'extraire ou de contourner un flux DRM. Ne pas annoncer une compatibilité universelle : codecs, profils, DRM et appareil restent déterminants.
+
+Base de dépendances recommandée pour la première intégration native : Media3 stable **1.11.1** (ExoPlayer, HLS, DASH et UI nécessaires uniquement). Ne pas utiliser de version RC en production.
+
+### Adblock Engine
+Responsabilités : filtrage réseau des domaines publicitaires/trackers connus, protection anti-pop-up, listes actualisables, liste blanche par site, statistiques et mode de compatibilité.
+Le moteur Electron/Brave de Desktop n'est pas réutilisable tel quel dans Android. La première intégration Android étudiera les règles natives de requêtes sortantes proposées par InAppBrowser 8.28+ et/ou un adaptateur WebView dédié.
+Règles de sécurité :
+- filtrer par correspondance connue et vérifiable, jamais par blocage global d'un domaine inconnu ;
+- ne pas bloquer les hôtes first-party, CDN vidéo, API ou manifestes médias sans preuve ;
+- possibilité de désactiver la protection par site pour diagnostiquer un lecteur ;
+- afficher clairement l'état réel du moteur. Une fonction non intégrée ne doit jamais apparaître comme active.
+
+### Network / VPN Engine
+Responsabilités : état réseau, DNS, tunnel VPN, import/export de configuration, autorisations Android, reconnexion et fermeture sûre.
+L'intégration cible est le tunnel WireGuard Android (bibliothèque officielle embarquable) à travers le cycle de vie Android `VpnService`. Le script PowerShell Desktop ne doit jamais être appelé depuis Android.
+Le VPN doit obtenir l'autorisation explicite du système, gérer la révocation et fermer proprement le tunnel. Les scénarios VPN tiers simultané et DNS privé doivent être traités comme des contraintes, pas comme des garanties.
+
+## 3. Règles de routage des contenus
+
+| Contenu demandé | Chemin préféré | Repli |
+|---|---|---|
+| Catalogue / site interactif | Browser Engine | Écran d'erreur réseau explicite |
+| Lecteur intégré au site | WebView du site | Diagnostic du site / codec |
+| URL média directe HLS | Media3 HLS | Lecteur du site |
+| URL média directe DASH | Media3 DASH | Lecteur du site |
+| MP4 / progressive | Media3 | Lecteur du site |
+| Flux protégé DRM | Lecteur du fournisseur | Ne pas contourner le DRM |
+| Pop-up publicitaire connu | Bloqué | Journal de diagnostic |
+| Pop-up lecteur sur autre domaine | WebView gérée dans WariSat | Navigation intégrée au parent si la fenêtre ne peut être affichée |
+
+Le moteur devra distinguer les erreurs DNS, TLS/certificat, HTTP, redirections, cookies, contenu mixte, codec, DRM et échec du lecteur. Un message générique « page non disponible » ne suffit pas pour diagnostiquer les erreurs.
+
+## 4. Design system et expérience
+
+### Principes communs
+- Palette sombre WariSat, contrastes élevés et accent rouge/or.
+- Affiches et contenu mis au premier plan ; outils et paramètres restent secondaires.
+- Animations sobres, rapides et respectueuses des performances des appareils modestes.
+- États de chargement, erreur, vide, hors-ligne et reprise cohérents.
+- Accessibilité clavier/télécommande : ordre de focus stable, focus visible, aucune action essentielle réservée au toucher.
+
+### Mobile
+- Zone tactile minimale de 44 dp pour les commandes principales.
+- Contrôles du lecteur accessibles sans masquer le contenu.
+- Menu masquable, récupération par geste de bord et indication discrète lorsqu'il est masqué.
+- Écrans d'authentification et de récupération conservant une ergonomie téléphone.
+
+### Android TV
+- Navigation D-pad et bouton Retour cohérente dans chaque écran.
+- Focus à contraste élevé et déplacements prévisibles.
+- Typographie et affiches lisibles à distance.
+- Pas de petits boutons tactiles transposés tels quels sur TV.
+
+## 5. Architecture de code cible
+
+```text
+app/
+  core/
+    session/
+    subscriptions/
+    settings/
+    servers/
+  platform/
+    android/
+      browser/
+      media/
+      adblock/
+      vpn/
+      diagnostics/
+    desktop/
+      adapters/
+  ui/
+    mobile/
+    tv/
+    shared/
+scripts/
+  android/
+    popup-policy.mjs
+    popup-policy.test.mjs
+```
+
+Ce découpage est une cible progressive. Ne pas déplacer massivement les fichiers existants en une seule opération : chaque migration doit garder une version compilable et testable.
+
+## 6. Phases et critères d'acceptation
+
+### Phase A — Navigation et stabilité (en cours)
+- Politique de pop-ups testée.
+- Lecteurs multi-domaines gardés à l'intérieur de WariSat.
+- Pop-ups publicitaires connus filtrés.
+- Navigation Retour restaure le contexte parent.
+- Compilation APK et tests unitaires verts.
+
+### Phase B — Diagnostic et lecture
+- Journal structuré des erreurs par catégorie.
+- Matrice de test des serveurs et appareils.
+- Media3 intégré comme lecteur optionnel.
+- Tests HLS, DASH et MP4 autorisés sur matériel réel.
+- Le site reste le lecteur de repli en cas d'incompatibilité.
+
+### Phase C — Protection Android
+- Règles de filtrage natives, listes versionnées et whitelist.
+- Tests non-régression catalogue/lecteur/connexion.
+- Indication de protection active uniquement lorsque le moteur est prêt.
+
+### Phase D — VPN Android
+- Service WireGuard utilisant `VpnService`.
+- Consentement Android, notifications et cycle de vie.
+- DNS, reconnexion, révocation, arrêt et absence de fuite validés.
+- Tests sans VPN, avec VPN WariSat et avec VPN tiers lorsque possible.
+
+### Phase E — Expérience Mobile / TV et livraison
+- Parcours tactile complet sur téléphone.
+- Parcours D-pad complet sur Android TV.
+- Tests de performances, rotation, reprise, audio et mémoire.
+- APK debug d'essai puis APK release signée séparément.
+
+## 7. Qualité / livraison
+
+Chaque changement doit :
+1. être isolé dans `android-smarttv` ;
+2. inclure des tests de logique lorsque possible ;
+3. passer la compilation CI ;
+4. produire un artefact clairement identifié comme debug ou release ;
+5. être testé sur un téléphone et un appareil Android TV avant validation fonctionnelle.
+
+La compilation réussie est une preuve de construction, pas une preuve de lecture vidéo ou de compatibilité réseau sur appareil réel.
