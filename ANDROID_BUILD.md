@@ -18,6 +18,7 @@ npm run build:android
 npx cap add android
 node scripts/patch-android-mainactivity.cjs
 npx cap sync android
+npm run test:android
 ```
 
 Ouvrir ensuite le projet `android/` dans Android Studio ou générer un APK de test :
@@ -49,7 +50,7 @@ Le workflow GitHub Actions **Build WariSat Android APK** effectue ces étapes et
 - Le bouton Retour agit comme Échap : il ferme d'abord les tiroirs, puis replie ou rouvre la barre.
 - Les flèches gauche/droite peuvent déplacer le focus entre les commandes; OK/Entrée active le contrôle sélectionné.
 
-Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les pop-ups du même domaine peuvent être repris dans la WebView courante; les pop-ups externes sont fermés afin qu'une publicité ou une redirection inconnue ne remplace pas la page du serveur.
+Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les fenêtres secondaires HTTP(S) sont conservées comme WebViews gérées par WariSat, y compris lorsqu'un lecteur s'ouvre sur un domaine vidéo différent. Une liste de domaines publicitaires connus est filtrée ; les schémas non HTTP(S) sont refusés. Les fenêtres de lecteur restent dans l'application et leur fermeture restaure la page parent. La politique est testée dans `scripts/android/popup-policy.test.mjs`.
 
 Sur Desktop, Films conserve sa `WebContentsView` Electron native. MPV et le VPN WireGuard natif Windows ne sont pas embarqués dans cette version Android; la lecture directe dépend des codecs, des capacités du WebView Android et des autorisations du serveur.
 
@@ -60,3 +61,8 @@ L'URL et la clé Supabase `anon/publishable` sont toujours celles du client publ
 Le chargement direct dans la WebView évite les restrictions propres aux iframes (par exemple l'interdiction d'encadrement), mais les serveurs peuvent encore refuser les WebView, imposer des restrictions de cookies, d'agent utilisateur, de DRM ou de lecture. Le blocage publicitaire natif Brave adblock-rust et le VPN WireGuard Desktop ne sont pas portés automatiquement par Capacitor : ce sont des chantiers Android natifs distincts à valider.
 
 Le dossier `android/` est généré par `npx cap add android` et est volontairement ignoré par Git dans cette première chaîne CI. Les modifications spécifiques de MainActivity sont appliquées par `scripts/patch-android-mainactivity.cjs`.
+
+
+## Architecture cible V1
+
+Voir [`docs/ANDROID_ARCHITECTURE_V1.md`](docs/ANDROID_ARCHITECTURE_V1.md) pour les domaines Browser, Media, Adblock et VPN, la stratégie de repli des lecteurs, les décisions de sécurité et les critères d'acceptation par phase.
