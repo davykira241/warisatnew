@@ -261,6 +261,8 @@ async function open(value) {
         persistWebViewData: true,
         captureConsoleLogs: true,
         hiddenPopupWindow: true,
+        openBlankTargetInWebView: true,
+        preventDeeplink: true,
         activeNativeNavigationForWebview: true,
         allowWebViewFullscreen: true,
         outboundProxyRules: buildAndroidAdblockRules(adBlockEnabled),
