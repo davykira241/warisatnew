@@ -30,7 +30,7 @@ Base de dépendances recommandée pour la première intégration native : Media3
 
 ### Adblock Engine
 Responsabilités : filtrage réseau des domaines publicitaires/trackers connus, protection anti-pop-up, listes actualisables, liste blanche par site, statistiques et mode de compatibilité.
-Le moteur Electron/Brave de Desktop n'est pas réutilisable tel quel dans Android. La première intégration Android étudiera les règles natives de requêtes sortantes proposées par InAppBrowser 8.28+ et/ou un adaptateur WebView dédié.
+Le moteur Electron/Brave de Desktop n'est pas réutilisable tel quel dans Android. Le premier lot Android utilise les règles natives de requêtes sortantes `outboundProxyRules` d'InAppBrowser 8.28+ avec une liste conservatrice de 19 domaines publicitaires connus. L'activation/désactivation recrée la WebView afin que les règles soient appliquées au démarrage de la session. Cette protection est volontairement partielle : elle ne remplace pas encore les listes EasyList/Brave, les filtres cosmétiques ni la protection contre les trackers non répertoriés.
 Règles de sécurité :
 - filtrer par correspondance connue et vérifiable, jamais par blocage global d'un domaine inconnu ;
 - ne pas bloquer les hôtes first-party, CDN vidéo, API ou manifestes médias sans preuve ;
@@ -110,12 +110,12 @@ Ce découpage est une cible progressive. Ne pas déplacer massivement les fichie
 
 ## 6. Phases et critères d'acceptation
 
-### Phase A — Navigation et stabilité (en cours)
+### Phase A — Navigation et stabilité (implémentation initiale réalisée ; validation appareil à venir)
 - Politique de pop-ups testée.
 - Lecteurs multi-domaines gardés à l'intérieur de WariSat.
 - Pop-ups publicitaires connus filtrés.
 - Navigation Retour restaure le contexte parent.
-- Compilation APK et tests unitaires verts.
+- Compilation APK et tests unitaires verts dans CI (validation des tests de politique ; les essais vidéo sur matériel réel restent obligatoires).
 
 ### Phase B — Diagnostic et lecture
 - Journal structuré des erreurs par catégorie.
@@ -125,9 +125,10 @@ Ce découpage est une cible progressive. Ne pas déplacer massivement les fichie
 - Le site reste le lecteur de repli en cas d'incompatibilité.
 
 ### Phase C — Protection Android
-- Règles de filtrage natives, listes versionnées et whitelist.
-- Tests non-régression catalogue/lecteur/connexion.
-- Indication de protection active uniquement lorsque le moteur est prêt.
+- **Lot initial implémenté** : 19 domaines publicitaires connus transmis à la WebView par règles natives sortantes ; politique popup cohérente ; activation/désactivation depuis les paramètres Android.
+- Les sous-options Publicités/Trackers/Pop-ups restent désactivées sur Android jusqu'à l'intégration de leurs moteurs dédiés.
+- À réaliser : listes versionnées et actualisables, whitelist native, filtres cosmétiques, compteurs réels et tests non-régression catalogue/lecteur/connexion.
+- L'interface annonce une protection partielle et ne promet pas un blocage complet.
 
 ### Phase D — VPN Android
 - Service WireGuard utilisant `VpnService`.
