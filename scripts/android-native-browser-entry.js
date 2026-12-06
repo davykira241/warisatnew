@@ -1,7 +1,11 @@
 import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
+import { classifyAndroidPopup } from './android/popup-policy.mjs';
 
 let activeWebViewId = null;
 let activeUrl = null;
+let rootWebViewId = null;
+const popupParents = new Map();
+const webViewUrls = new Map();
 let listenersRegistered = false;
 let inputQueue = Promise.resolve();
 
@@ -44,6 +48,7 @@ function registerListeners() {
     void InAppBrowser.addListener('urlChangeEvent', event => {
         if (event?.url && (event.id === activeWebViewId || !event.id)) {
             activeUrl = event.url;
+            if (activeWebViewId) webViewUrls.set(activeWebViewId, event.url);
         }
         emit('warisatNativeBrowserUrlChanged', {
             id: event?.id || activeWebViewId,
@@ -53,45 +58,88 @@ function registerListeners() {
 
     void InAppBrowser.addListener('popupWindowOpened', async event => {
         const popupId = event?.id;
-        const popupUrl = event?.url;
+        const parentId = event?.parentId || activeWebViewId;
+        const popupUrl = event?.url || '';
         if (!popupId) return;
 
-        try {
-            let sameOriginTarget = null;
-            if (popupUrl && activeUrl) {
-                const currentPage = new URL(activeUrl);
-                const popupPage = new URL(popupUrl, currentPage.href);
+        const decision = classifyAndroidPopup(popupUrl, activeUrl);
+        if (decision.action === 'block') {
+            console.info('[WariSat] Pop-up bloqué :', decision.reason, decision.hostname || popupUrl);
+            try { await InAppBrowser.close({ id: popupId }); } catch (_) {}
+            emit('warisatNativeBrowserPopupBlocked', { url: popupUrl, reason: decision.reason });
+            return;
+        }
 
-                // Never let an unknown external popup replace the server page.
-                // Same-origin popups remain inside the current WariSat WebView.
-                if (
-                    (popupPage.protocol === 'https:' || popupPage.protocol === 'http:') &&
-                    popupPage.origin === currentPage.origin
-                ) {
-                    sameOriginTarget = popupPage.href;
-                } else if (popupPage.protocol === 'https:' || popupPage.protocol === 'http:') {
-                    console.info('[WariSat] Pop-up externe ignoré :', popupPage.origin);
+        if (!parentId || popupId === parentId) {
+            try { await InAppBrowser.close({ id: popupId }); } catch (_) {}
+            return;
+        }
+
+        // Keep legitimate player popups as managed WebViews. A player may use
+        // a different origin or start from about:blank before setting its URL.
+        popupParents.set(popupId, parentId);
+        if (decision.url) webViewUrls.set(popupId, decision.url);
+
+        try {
+            await InAppBrowser.hide({ id: parentId });
+            activeWebViewId = popupId;
+            activeUrl = decision.url || webViewUrls.get(parentId) || activeUrl;
+            await InAppBrowser.show({ id: popupId });
+            await InAppBrowser.sendToBack({ id: popupId, transparentBackground: true });
+            await updateDimensions();
+            emit('warisatNativeBrowserPopupOpened', {
+                id: popupId, parentId, url: decision.url || popupUrl || null,
+                external: Boolean(decision.external), transient: decision.action === 'allow-transient'
+            });
+        } catch (error) {
+            console.warn('[WariSat] Impossible d’afficher la fenêtre du lecteur :', error);
+            popupParents.delete(popupId);
+            // Fallback: load a valid HTTP(S) player URL in the current managed view.
+            if (decision.url && decision.url !== 'about:blank') {
+                try {
+                    await InAppBrowser.setUrl({ id: parentId, url: decision.url });
+                    webViewUrls.set(parentId, decision.url);
+                    activeWebViewId = parentId;
+                    activeUrl = decision.url;
+                    await InAppBrowser.show({ id: parentId });
+                    await InAppBrowser.sendToBack({ id: parentId, transparentBackground: true });
+                    await updateDimensions();
+                } catch (fallbackError) {
+                    console.warn('[WariSat] Repli de navigation du lecteur impossible :', fallbackError);
                 }
             }
-
-            if (sameOriginTarget && activeWebViewId && event.parentId === activeWebViewId) {
-                await InAppBrowser.setUrl({ id: activeWebViewId, url: sameOriginTarget });
-                activeUrl = sameOriginTarget;
-                emit('warisatNativeBrowserUrlChanged', { id: activeWebViewId, url: sameOriginTarget });
-            }
-
-            // Close every secondary window; never show a separate browser window.
-            await InAppBrowser.close({ id: popupId });
-        } catch (error) {
-            console.warn('Traitement du nouvel onglet Android impossible :', error);
             try { await InAppBrowser.close({ id: popupId }); } catch (_) {}
         }
     });
 
     void InAppBrowser.addListener('closeEvent', event => {
-        emit('warisatNativeBrowserClosed', { id: event?.id || activeWebViewId });
+        const closedId = event?.id || activeWebViewId;
+        const parentId = popupParents.get(closedId);
+        if (parentId) {
+            popupParents.delete(closedId);
+            webViewUrls.delete(closedId);
+            if (activeWebViewId === closedId) {
+                activeWebViewId = parentId;
+                activeUrl = webViewUrls.get(parentId) || activeUrl;
+                void (async () => {
+                    await InAppBrowser.show({ id: parentId });
+                    await InAppBrowser.sendToBack({ id: parentId, transparentBackground: true });
+                    await updateDimensions();
+                    emit('warisatNativeBrowserUrlChanged', { id: parentId, url: activeUrl });
+                })().catch(error => console.warn('[WariSat] Restauration du serveur impossible :', error));
+            }
+            emit('warisatNativeBrowserPopupClosed', { id: closedId, parentId });
+            return;
+        }
+
+        // A close event for a blocked, non-active popup must never clear the main view.
+        if (closedId && closedId !== rootWebViewId && closedId !== activeWebViewId) return;
+        emit('warisatNativeBrowserClosed', { id: closedId || rootWebViewId });
         activeWebViewId = null;
         activeUrl = null;
+        rootWebViewId = null;
+        popupParents.clear();
+        webViewUrls.clear();
     });
 
     void InAppBrowser.addListener('consoleMessage', event => {
@@ -129,6 +177,7 @@ async function open(value) {
     if (activeWebViewId) {
         await InAppBrowser.setUrl({ id: activeWebViewId, url });
         activeUrl = url;
+        webViewUrls.set(activeWebViewId, url);
         await updateDimensions();
         await InAppBrowser.sendToBack({ id: activeWebViewId, transparentBackground: true });
         return { success: true, id: activeWebViewId, url };
@@ -157,7 +206,9 @@ async function open(value) {
     }
 
     activeWebViewId = result.id;
+    rootWebViewId = result.id;
     activeUrl = url;
+    webViewUrls.set(result.id, url);
     await InAppBrowser.sendToBack({ id: activeWebViewId, transparentBackground: true });
     await updateDimensions(bounds);
     emit('warisatNativeBrowserOpened', { id: activeWebViewId, url });
@@ -165,15 +216,21 @@ async function open(value) {
 }
 
 async function close() {
-    if (!activeWebViewId) return false;
-    const id = activeWebViewId;
+    if (!activeWebViewId && !rootWebViewId) return false;
+    const ids = [...popupParents.keys()].reverse();
+    for (const id of ids) {
+        try { await InAppBrowser.close({ id }); } catch (_) {}
+    }
+    const rootId = rootWebViewId || activeWebViewId;
+    if (rootId) {
+        try { await InAppBrowser.close({ id: rootId }); } catch (_) {}
+    }
     activeWebViewId = null;
     activeUrl = null;
-    try {
-        await InAppBrowser.close({ id });
-    } finally {
-        emit('warisatNativeBrowserClosed', { id });
-    }
+    rootWebViewId = null;
+    popupParents.clear();
+    webViewUrls.clear();
+    emit('warisatNativeBrowserClosed', { id: rootId });
     return true;
 }
 
@@ -256,7 +313,12 @@ async function dispatchKey(key) {
 }
 async function goBack() {
     if (!activeWebViewId) return { canGoBack: false };
-    return await InAppBrowser.goBack({ id: activeWebViewId });
+    const result = await InAppBrowser.goBack({ id: activeWebViewId });
+    if (!result?.canGoBack && popupParents.has(activeWebViewId)) {
+        await InAppBrowser.close({ id: activeWebViewId });
+        return { canGoBack: true, closedPopup: true };
+    }
+    return result;
 }
 
 async function goForward() {
