@@ -1,9 +1,10 @@
 import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
-import { classifyAndroidPopup } from './android/popup-policy.mjs';
+import { classifyAndroidPopup, buildAndroidAdblockRules, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 
 let activeWebViewId = null;
 let activeUrl = null;
 let rootWebViewId = null;
+let adBlockEnabled = false;
 const popupParents = new Map();
 const webViewUrls = new Map();
 let listenersRegistered = false;
@@ -12,6 +13,51 @@ let inputQueue = Promise.resolve();
 function isAndroid() {
     return window.Capacitor?.getPlatform?.() === 'android';
 }
+
+function readAdblockSetting() {
+    try {
+        if (typeof window.getTVSettings === 'function') {
+            return Boolean(window.getTVSettings()?.adBlock);
+        }
+    } catch (error) {
+        console.warn('[WariSat] Lecture du réglage anti-publicité impossible :', error);
+    }
+    return adBlockEnabled;
+}
+
+function getAdblockStatus() {
+    adBlockEnabled = readAdblockSetting();
+    return {
+        ready: isAndroid(),
+        engine: 'WariSat Android Domain Shield',
+        settings: { enabled: adBlockEnabled },
+        blockedDomains: BLOCKED_POPUP_HOSTS.length,
+        scope: 'known-advertising-hosts'
+    };
+}
+
+async function setAdblockEnabled(enabled) {
+    const next = Boolean(enabled);
+    const previous = adBlockEnabled;
+    if (next === previous) return getAdblockStatus();
+    adBlockEnabled = next;
+    const currentUrl = activeUrl;
+    if (currentUrl && /^https?:\\/\\//i.test(currentUrl)) {
+        try {
+            // InAppBrowser applies request rules at WebView creation. Re-create
+            // the managed view so the setting is enforced by the native layer.
+            await close();
+            await open(currentUrl);
+        } catch (error) {
+            adBlockEnabled = previous;
+            throw error;
+        }
+    }
+    const status = getAdblockStatus();
+    emit('warisatAndroidAdblockStatusChanged', status);
+    return status;
+}
+
 
 function normalizeUrl(value) {
     const parsed = new URL(String(value || ''), window.location.href);
@@ -189,6 +235,7 @@ async function restoreRootBeforeServerSwitch() {
 
 async function open(value) {
     const url = normalizeUrl(value);
+    adBlockEnabled = readAdblockSetting();
     registerListeners();
     await restoreRootBeforeServerSwitch();
 
@@ -216,6 +263,7 @@ async function open(value) {
         hiddenPopupWindow: true,
         activeNativeNavigationForWebview: true,
         allowWebViewFullscreen: true,
+        outboundProxyRules: buildAndroidAdblockRules(adBlockEnabled),
         javascriptBridgeOrigins: []
     });
 
@@ -356,6 +404,8 @@ async function reload() {
 
 window.WarisatAndroidBrowser = {
     supported: isAndroid(),
+    getAdblockStatus,
+    setAdblockEnabled,
     isOpen: () => Boolean(activeWebViewId),
     open,
     close,
