@@ -2710,7 +2710,8 @@
             }
             const statusElement = document.getElementById('adblock-protection-status');
             if (statusElement) {
-                if (!window.warisatDesktop) statusElement.textContent = 'Protection native disponible uniquement dans WariSat Desktop.';
+                if (window.Capacitor?.getPlatform?.() === 'android') statusElement.textContent = 'Protection Android : moteur natif en cours d’intégration. Aucune protection publicitaire active pour le moment.';
+                else if (!window.warisatDesktop) statusElement.textContent = 'Protection native disponible dans WariSat Desktop.';
                 else if (!ready) statusElement.textContent = status?.error || 'Moteur non prêt : actualisez les listes après connexion.';
                 else {
                     const protectionState = settings.enabled ? 'Protection active' : 'Protection désactivée';
