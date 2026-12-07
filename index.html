@@ -977,6 +977,18 @@
                         Lire la vidéo
                     </button>
                 </form>
+                <label id="android-http-media-option" class="hidden items-start gap-3 rounded-xl border border-amber-400/20 bg-amber-500/5 p-3 text-xs text-neutral-300">
+                    <input
+                        id="allow-insecure-media"
+                        type="checkbox"
+                        onchange="updateTVSetting('allowInsecureMedia', this.checked, false)"
+                        class="mt-0.5 h-4 w-4 accent-amber-500"
+                    />
+                    <span class="space-y-1">
+                        <span class="block font-semibold text-amber-200">Autoriser les flux HTTP non chiffrés</span>
+                        <span class="block leading-relaxed text-neutral-400">À activer uniquement si le lecteur du fournisseur utilise HTTP. Le flux peut être intercepté ou modifié sur le réseau. HTTPS reste recommandé.</span>
+                    </span>
+                </label>
                 <div id="desktop-mpv-controls" class="hidden items-center gap-2">
                     <span id="desktop-mpv-status" class="mr-auto text-xs text-neutral-400">MPV prêt</span>
                     <button type="button" onclick="controlMpv('toggle-pause')" class="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10">Pause / Reprendre</button>
@@ -1812,10 +1824,11 @@
                     autoHide: typeof parsed.autoHide === 'boolean' ? parsed.autoHide : true,
                     brightness: Number.isFinite(parsed.brightness) ? Math.min(150, Math.max(50, parsed.brightness)) : 100,
                     adBlock: Boolean(parsed.adBlock),
-                    videoVolume: Number.isFinite(parsed.videoVolume) ? Math.min(100, Math.max(0, parsed.videoVolume)) : 100
+                    videoVolume: Number.isFinite(parsed.videoVolume) ? Math.min(100, Math.max(0, parsed.videoVolume)) : 100,
+                    allowInsecureMedia: Boolean(parsed.allowInsecureMedia)
                 };
             } catch (e) {
-                return { defaultServer: 'KO', autoHide: true, brightness: 100, adBlock: false, videoVolume: 100 };
+                return { defaultServer: 'KO', autoHide: true, brightness: 100, adBlock: false, videoVolume: 100, allowInsecureMedia: false };
             }
         }
 
@@ -1871,6 +1884,12 @@
             }
             saveTVSettings(current);
             applyTVSettingsToUI(current);
+            if (key === 'allowInsecureMedia') {
+                const note = value
+                    ? 'Les flux HTTP sont autorisés dans le lecteur natif. Les données ne sont pas chiffrées.'
+                    : 'Les flux HTTP sont désactivés dans le lecteur natif.';
+                showToast(note);
+            }
             if (key === 'autoHide') {
                 if (value && !menuHidden) {
                     resetInactivityTimer();
@@ -2707,6 +2726,9 @@
             const slider = document.getElementById('video-player-volume');
             const label = document.getElementById('video-player-volume-value');
             if (video) video.volume = volume / 100;
+            if (window.Capacitor?.getPlatform?.() === 'android') {
+                window.WarisatNativeMedia?.setVolume?.(volume / 100);
+            }
             if (slider) slider.value = String(volume);
             if (label) label.textContent = `${volume}%`;
             if (persist) updateTVSetting('videoVolume', volume, false);
@@ -2847,20 +2869,31 @@
             const mode = document.getElementById('video-player-mode');
             if (!modal || !mode) return;
 
+            const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
             mode.textContent = window.warisatDesktop
                 ? 'Les flux s’ouvrent dans le lecteur MPV fourni avec WariSat Desktop.'
-                : 'Lecteur intégré au navigateur · collez une URL directe de vidéo ou de flux HLS.';
+                : isAndroid
+                    ? 'Lecteur natif WariSat · Media3 prend en charge les flux directs HLS, DASH et les formats progressifs compatibles. Le lecteur du site reste disponible.'
+                    : 'Lecteur intégré au navigateur · collez une URL directe de vidéo ou de flux HLS.';
             const mpvControls = document.getElementById('desktop-mpv-controls');
             if (mpvControls) {
                 mpvControls.classList.toggle('hidden', !window.warisatDesktop);
                 if (window.warisatDesktop) mpvControls.classList.add('flex');
             }
+            const httpOption = document.getElementById('android-http-media-option');
+            const httpCheckbox = document.getElementById('allow-insecure-media');
+            if (httpOption) httpOption.classList.toggle('hidden', !isAndroid);
+            if (httpOption) httpOption.classList.toggle('flex', isAndroid);
+            if (httpCheckbox) httpCheckbox.checked = Boolean(getTVSettings().allowInsecureMedia);
             modal.classList.remove('hidden');
             document.getElementById('video-player-url')?.focus();
             resetInactivityTimer();
         }
 
         function closeVideoPlayer() {
+            if (window.Capacitor?.getPlatform?.() === 'android') {
+                window.WarisatNativeMedia?.close?.();
+            }
             document.getElementById('video-player-modal')?.classList.add('hidden');
             const video = document.getElementById('video-player');
             if (video) {
@@ -2964,6 +2997,18 @@
                 return;
             }
 
+            if (window.Capacitor?.getPlatform?.() === 'android') {
+                if (!window.WarisatNativeMedia?.play) {
+                    status.textContent = 'Le lecteur natif Media3 n’est pas disponible dans cette version.';
+                    return;
+                }
+                const allowHttp = Boolean(getTVSettings().allowInsecureMedia);
+                status.textContent = 'Préparation du lecteur natif WariSat…';
+                window.WarisatNativeMedia.play(url, document.title || 'WariSat', allowHttp);
+                document.getElementById('video-player-modal')?.classList.add('hidden');
+                return;
+            }
+
             if (hlsPlayer) {
                 hlsPlayer.destroy();
                 hlsPlayer = null;
@@ -2994,6 +3039,34 @@
             }
 
             status.textContent = 'Chargement du flux…';
+        }
+
+        function handleAndroidNativeMediaEvent(event) {
+            const detail = event?.detail || {};
+            const status = document.getElementById('video-player-status');
+            const modal = document.getElementById('video-player-modal');
+            if (!status) return;
+
+            if (detail.type === 'error') {
+                status.textContent = detail.message || 'Le lecteur natif n’a pas pu lire ce flux.';
+                modal?.classList.remove('hidden');
+                showToast('Échec de lecture dans le lecteur WariSat.');
+                return;
+            }
+            if (detail.type === 'closed') {
+                status.textContent = 'Lecture arrêtée.';
+                return;
+            }
+            const labels = {
+                preparing: 'Préparation du flux…',
+                buffering: 'Mise en mémoire tampon…',
+                ready: 'Flux prêt.',
+                playing: 'Lecture en cours.',
+                paused: 'Lecture en pause.',
+                ended: 'Lecture terminée.',
+                idle: 'Lecteur prêt.'
+            };
+            if (detail.state && labels[detail.state]) status.textContent = labels[detail.state];
         }
 
         async function startBrowserVideo(video, status) {
@@ -3043,7 +3116,10 @@
             initMobileNavigationControls();
             window.addEventListener('warisatRemoteKey', handleAndroidTVRemoteKey);
             const playerButton = document.getElementById('tv-video-player-open');
-            if (playerButton && !window.warisatDesktop) playerButton.textContent = 'Lecteur vidéo';
+            const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
+            if (playerButton && isAndroid) playerButton.textContent = 'Lecteur WariSat';
+            else if (playerButton && !window.warisatDesktop) playerButton.textContent = 'Lecteur vidéo';
+            if (isAndroid) window.addEventListener('warisatNativeMediaEvent', handleAndroidNativeMediaEvent);
             initializeRememberMe();
             initSupabaseBackend();
             cachedUsers = getUsersDB();
