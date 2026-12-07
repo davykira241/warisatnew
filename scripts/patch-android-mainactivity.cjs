@@ -379,4 +379,90 @@ fs.mkdirSync(mediaPlayerOutputDirectory, { recursive: true });
 const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8').replace('__PACKAGE_NAME__', packageName);
 fs.writeFileSync(path.join(mediaPlayerOutputDirectory, 'WarisatMediaPlayer.java'), mediaPlayerSource, 'utf8');
 
+
+const inAppBrowserAndroid = path.join(root, 'node_modules', '@capgo', 'capacitor-inappbrowser', 'android');
+const inAppBrowserJavaRoot = path.join(inAppBrowserAndroid, 'src', 'main', 'java', 'ee', 'forgr', 'capacitor_inappbrowser');
+const inAppBrowserDialogPath = path.join(inAppBrowserJavaRoot, 'WebViewDialog.java');
+const inAppBrowserGradlePath = path.join(inAppBrowserAndroid, 'build.gradle');
+const dnsResolverTemplatePath = path.join(root, 'scripts', 'android', 'WarisatDnsResolver.java');
+
+if (!fs.existsSync(inAppBrowserDialogPath) || !fs.existsSync(inAppBrowserGradlePath)) {
+    throw new Error('Sources Android de @capgo/capacitor-inappbrowser introuvables : impossible d’installer le résolveur DNS natif.');
+}
+
+let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
+if (!inAppBrowserGradle.includes('com.squareup.okhttp3:okhttp:')) {
+    const dependenciesIndex = inAppBrowserGradle.indexOf('dependencies {');
+    if (dependenciesIndex < 0) throw new Error('Bloc dependencies introuvable dans le module InAppBrowser.');
+    const insertionPoint = inAppBrowserGradle.indexOf('{', dependenciesIndex) + 1;
+    inAppBrowserGradle = inAppBrowserGradle.slice(0, insertionPoint) +
+        "\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
+        inAppBrowserGradle.slice(insertionPoint);
+    fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
+}
+
+if (!fs.existsSync(dnsResolverTemplatePath)) {
+    throw new Error('scripts/android/WarisatDnsResolver.java introuvable.');
+}
+fs.copyFileSync(dnsResolverTemplatePath, path.join(inAppBrowserJavaRoot, 'WarisatDnsResolver.java'));
+
+let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
+    const methodStart = inAppBrowserDialog.indexOf('    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {');
+    if (methodStart < 0) throw new Error('Méthode performNativeRequest introuvable dans InAppBrowser.');
+    const methodEnd = inAppBrowserDialog.indexOf('\\n    private ', methodStart + 20);
+    if (methodEnd < 0) throw new Error('Fin de performNativeRequest introuvable dans InAppBrowser.');
+
+    const dnsAwareMethod = `    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {
+        URL url = new URL(requestContext.url);
+        if (!ProxyRequestSupport.supportsNativeHttpRequest(url)) {
+            throw new IOException("Unsupported proxy URL: " + requestContext.url);
+        }
+
+        String method = requestContext.method != null ? requestContext.method : "GET";
+        okhttp3.Request.Builder requestBuilder = new okhttp3.Request.Builder().url(requestContext.url);
+        Map<String, String> wireHeaders = ProxyRequestSupport.stripCacheValidatorHeaders(requestContext.headers);
+        for (Map.Entry<String, String> entry : wireHeaders.entrySet()) {
+            String name = entry.getKey();
+            String value = entry.getValue();
+            if (name == null || value == null || name.equalsIgnoreCase("Host") ||
+                name.equalsIgnoreCase("Content-Length") || name.equalsIgnoreCase("Connection") ||
+                name.equalsIgnoreCase("Transfer-Encoding") || name.equalsIgnoreCase("Proxy-Connection")) {
+                continue;
+            }
+            requestBuilder.header(name, value);
+        }
+
+        byte[] bodyBytes = requestContext.base64Body != null && !requestContext.base64Body.isEmpty()
+            ? ProxyRequestSupport.decodeBase64Body(requestContext.base64Body)
+            : new byte[0];
+        boolean methodNeedsBody = !(method.equalsIgnoreCase("GET") || method.equalsIgnoreCase("HEAD"));
+        okhttp3.RequestBody requestBody = methodNeedsBody
+            ? okhttp3.RequestBody.create(bodyBytes, (okhttp3.MediaType) null)
+            : null;
+        requestBuilder.method(method, requestBody);
+
+        try (okhttp3.Response response = WarisatDnsResolver.httpClient().newCall(requestBuilder.build()).execute()) {
+            int status = response.code();
+            byte[] responseBody = response.body() != null ? response.body().bytes() : new byte[0];
+            ProxyRequestSupport.ParsedResponseHeaders parsedHeaders =
+                ProxyRequestSupport.splitResponseHeaders(response.headers().toMultimap());
+            applyResponseCookies(requestContext.url, parsedHeaders.cookieHeaders());
+            Map<String, String> responseHeaders = parsedHeaders.responseHeaders();
+
+            String contentType = responseHeaders.get("Content-Type");
+            if (contentType == null) contentType = responseHeaders.get("content-type");
+
+            ProxyRequestSupport.ProxiedResponseMetadata normalizedResponse =
+                ProxyRequestSupport.normalizeProxiedResponseMetadata(contentType, responseHeaders, requestContext.url);
+
+            return new NativeResponseData(status, normalizedResponse.contentType(), normalizedResponse.headers(), responseBody);
+        }
+    }
+    // WARISAT_DNS_V1
+`;
+    inAppBrowserDialog = inAppBrowserDialog.slice(0, methodStart) + dnsAwareMethod + inAppBrowserDialog.slice(methodEnd);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
 console.log('MainActivity configurée : écran immersif paysage à la connexion, exception pour l’écran de connexion, et télécommandes Android TV.');
