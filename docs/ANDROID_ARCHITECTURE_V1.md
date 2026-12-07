@@ -26,7 +26,11 @@ Stratégie à deux voies :
 2. proposer le lecteur natif Media3/ExoPlayer pour les URL de médias directes et autorisées que WariSat peut lire de façon fiable.
 Ne pas tenter d'extraire ou de contourner un flux DRM. Ne pas annoncer une compatibilité universelle : codecs, profils, DRM et appareil restent déterminants.
 
-Base de dépendances recommandée pour la première intégration native : Media3 stable **1.11.1** (ExoPlayer, HLS, DASH et UI nécessaires uniquement). Ne pas utiliser de version RC en production.
+**Premier lot Media3 implémenté dans la branche :** ExoPlayer avec modules HLS, DASH et UI en version stable **1.11.1**. Le lecteur natif est un overlay Android `PlayerView` qui reçoit les URL directes saisies par l'utilisateur. Les commandes natives, l'état de lecture et les erreurs remontent à l'interface WariSat ; la télécommande D-pad et le bouton Retour sont routés vers le lecteur quand il est visible. Le lecteur du site reste le chemin de compatibilité pour les pages qui exigent leur session, leur DRM ou leur lecteur propriétaire.
+
+Le lecteur accepte HTTPS par défaut. L'utilisateur peut activer explicitement « Autoriser les flux HTTP non chiffrés » pour les serveurs qui ne proposent que HTTP. Cette option a un risque réseau : le flux peut être intercepté ou modifié. Le manifeste autorise donc le cleartext au niveau applicatif, mais WariSat n'envoie une URL HTTP au Media3 qu'après ce consentement. Ce paramètre doit rester désactivé par défaut.
+
+**À valider sur appareils physiques :** HLS, DASH, MP4, pistes audio, sous-titres, télécommande TV, fermeture et retour au serveur. Cette intégration est un premier lecteur direct, pas une extraction automatique des flux depuis les pages Web. Ne pas utiliser de version RC en production.
 
 ### Adblock Engine
 Responsabilités : filtrage réseau des domaines publicitaires/trackers connus, protection anti-pop-up, listes actualisables, liste blanche par site, statistiques et mode de compatibilité.
@@ -118,11 +122,11 @@ Ce découpage est une cible progressive. Ne pas déplacer massivement les fichie
 - Compilation APK et tests unitaires verts dans CI (validation des tests de politique ; les essais vidéo sur matériel réel restent obligatoires).
 
 ### Phase B — Diagnostic et lecture
-- Journal structuré des erreurs par catégorie.
-- Matrice de test des serveurs et appareils.
-- Media3 intégré comme lecteur optionnel.
-- Tests HLS, DASH et MP4 autorisés sur matériel réel.
-- Le site reste le lecteur de repli en cas d'incompatibilité.
+- **Lecteur natif Media3 initial intégré** : ExoPlayer, HLS, DASH, UI native, commandes, télécommande et retour au navigateur.
+- **Saisie d'URL directe intégrée** au lecteur WariSat. L'intégration automatique avec la détection des flux des pages sera un lot séparé.
+- **Consentement HTTP explicite** dans le lecteur ; HTTPS reste le choix par défaut.
+- À réaliser : journal structuré DNS/TLS/HTTP/codec/DRM, matrice de test des serveurs, pistes audio/sous-titres, reprise et tests sur matériel réel.
+- Le lecteur du site reste le repli en cas d'incompatibilité ou de DRM.
 
 ### Phase C — Protection Android
 - **Lot initial implémenté** : 19 domaines publicitaires connus transmis à la WebView par règles natives sortantes ; politique popup cohérente ; activation/désactivation depuis les paramètres Android.
