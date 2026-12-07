@@ -43,11 +43,13 @@ test("native Media3 JavaScript and Android interfaces use the same 4-argument pl
   assert.ok(player.includes("public void play(String rawUrl, String title, boolean allowHttp, String referer)"));
 });
 
-test("native Media3 resolves cookies per requested segment and enforces HTTP consent", () => {
+test("native Media3 scopes cookies to each redirect request and enforces HTTP consent", () => {
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  assert.ok(player.includes("new ResolvingDataSource.Factory"));
-  assert.ok(player.includes("CookieManager.getInstance().getCookie(dataSpec.uri.toString())"));
-  assert.ok(player.includes("dataSpec.withRequestHeaders(requestHeaders)"));
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(player.includes("new OkHttpClient.Builder()"));
+  assert.ok(player.includes("CookieManager.getInstance().getCookie(original.url().toString())"));
+  assert.ok(player.includes('response.headers("Set-Cookie")'));
   assert.ok(player.includes("!allowHttpForActivePlayback"));
-  assert.ok(player.includes("setAllowCrossProtocolRedirects(allowHttpForActivePlayback)"));
+  assert.ok(player.includes("followSslRedirects(allowHttpForActivePlayback)"));
+  assert.ok(patcher.includes("media3-datasource-okhttp"));
 });
