@@ -1,4 +1,5 @@
 import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
+import './android-native-media-entry.js';
 import { classifyAndroidPopup, buildAndroidAdblockRules, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 
 let activeWebViewId = null;
