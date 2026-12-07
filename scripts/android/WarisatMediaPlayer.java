@@ -169,6 +169,8 @@ public final class WarisatMediaPlayer {
                     message = "Échec de lecture (" + error.getErrorCodeName() + ") : " + message;
                 }
                 emit("error", "error", message);
+                if (overlay != null) overlay.setVisibility(View.GONE);
+                visible = false;
             }
         });
     }
@@ -213,7 +215,7 @@ public final class WarisatMediaPlayer {
 
         FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP | Gravity.END);
         closeParams.setMargins(0, dp(12), dp(12), 0);
-        overlay.addView(closeButton, closeParams);
+        playerView.getOverlayFrameLayout().addView(closeButton, closeParams);
 
         ((ViewGroup) rootView).addView(overlay, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
