@@ -10,7 +10,7 @@
     "android:sync": "npm run build:android && npx cap sync android",
     "android:open": "npx cap open android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
-    "test:android": "node --test scripts/android/*.test.mjs"
+    "test:android": "node --check scripts/patch-android-mainactivity.cjs && node --test scripts/android/*.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.0.0",
