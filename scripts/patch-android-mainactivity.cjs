@@ -353,19 +353,14 @@ if (!fs.existsSync(appGradlePath)) {
 }
 let appGradle = fs.readFileSync(appGradlePath, 'utf8');
 const media3Version = '1.11.1';
-const media3Dependencies = [
-    \`implementation "androidx.media3:media3-exoplayer:\${media3Version}"\`,
-    \`implementation "androidx.media3:media3-exoplayer-hls:\${media3Version}"\`,
-    \`implementation "androidx.media3:media3-exoplayer-dash:\${media3Version}"\`,
-    \`implementation "androidx.media3:media3-ui:\${media3Version}"\`
-];
-for (const dependency of media3Dependencies) {
-    const artifact = dependency.match(/androidx\\.media3:[^:]+/)[0];
-    if (!appGradle.includes(artifact)) {
-        const dependencyBlock = appGradle.match(/dependencies\\\\s*\\\\{/);
+const media3Artifacts = ['media3-exoplayer', 'media3-exoplayer-hls', 'media3-exoplayer-dash', 'media3-ui'];
+for (const artifact of media3Artifacts) {
+    const dependency = 'implementation "androidx.media3:' + artifact + ':' + media3Version + '"';
+    if (!appGradle.includes('androidx.media3:' + artifact + ':')) {
+        const dependencyBlock = appGradle.match(/dependencies\\s*\\{/);
         if (!dependencyBlock) throw new Error('Bloc dependencies introuvable dans android/app/build.gradle.');
         const insertionPoint = dependencyBlock.index + dependencyBlock[0].length;
-        appGradle = appGradle.slice(0, insertionPoint) + \`\\\\n    \${dependency}\` + appGradle.slice(insertionPoint);
+        appGradle = appGradle.slice(0, insertionPoint) + '\\n    ' + dependency + appGradle.slice(insertionPoint);
     }
 }
 fs.writeFileSync(appGradlePath, appGradle, 'utf8');
@@ -376,8 +371,6 @@ if (!fs.existsSync(mediaPlayerTemplatePath)) {
 }
 const mediaPlayerOutputDirectory = path.join(javaRoot, ...packageName.split('.'));
 fs.mkdirSync(mediaPlayerOutputDirectory, { recursive: true });
-const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8')
-    .replace('__PACKAGE_NAME__', packageName);
+const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8').replace('__PACKAGE_NAME__', packageName);
 fs.writeFileSync(path.join(mediaPlayerOutputDirectory, 'WarisatMediaPlayer.java'), mediaPlayerSource, 'utf8');
-
 console.log('MainActivity configurée : écran immersif paysage à la connexion, exception pour l’écran de connexion, et télécommandes Android TV.');
