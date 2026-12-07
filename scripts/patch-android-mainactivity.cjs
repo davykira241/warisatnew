@@ -47,6 +47,7 @@ import com.getcapacitor.JSObject;
 public class MainActivity extends BridgeActivity {
     private boolean immersiveRequested = false;
     private boolean barsRevealEventSent = false;
+    private WarisatMediaPlayer warisatMediaPlayer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,6 +61,11 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().addJavascriptInterface(
                 new WarisatNativeUI(),
                 "WarisatNativeUI"
+            );
+            warisatMediaPlayer = new WarisatMediaPlayer(this, getBridge());
+            getBridge().getWebView().addJavascriptInterface(
+                new WarisatNativeMedia(),
+                "WarisatNativeMedia"
             );
         }
 
@@ -76,6 +82,42 @@ public class MainActivity extends BridgeActivity {
         public void setImmersive(boolean enabled) {
             runOnUiThread(() -> setImmersiveMode(enabled));
         }
+    }
+
+    private final class WarisatNativeMedia {
+        @JavascriptInterface
+        public void play(String url, String title, boolean allowHttp) {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.play(url, title, allowHttp);
+        }
+
+        @JavascriptInterface
+        public void pause() {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.pause();
+        }
+
+        @JavascriptInterface
+        public void resume() {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.resume();
+        }
+
+        @JavascriptInterface
+        public void seekTo(double positionMs) {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.seekTo((long) positionMs);
+        }
+
+        @JavascriptInterface
+        public void setVolume(float volume) {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.setVolume(volume);
+        }
+
+        @JavascriptInterface
+        public void close() {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.close();
+        }
+    }
+
+    public void setWarisatImmersiveMode(boolean enabled) {
+        setImmersiveMode(enabled);
     }
 
     private void setImmersiveMode(boolean enabled) {
@@ -229,6 +271,16 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (warisatMediaPlayer != null && warisatMediaPlayer.isVisible()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN
+                && (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                    || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE)) {
+                warisatMediaPlayer.close();
+                return true;
+            }
+            if (warisatMediaPlayer.dispatchKeyEvent(event)) return true;
+        }
+
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             String key = getWarisatRemoteKey(event.getKeyCode());
             if (key != null && dispatchWarisatRemoteKey(key)) return true;
@@ -239,15 +291,26 @@ public class MainActivity extends BridgeActivity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        if (warisatMediaPlayer != null && warisatMediaPlayer.isVisible()) {
+            warisatMediaPlayer.close();
+            return;
+        }
         if (!dispatchWarisatRemoteKey("Escape")) {
             super.onBackPressed();
         }
     }
+
+    @Override
+    protected void onDestroy() {
+        if (warisatMediaPlayer != null) warisatMediaPlayer.release();
+        super.onDestroy();
+    }
 }
 // WARISAT_IMMERSIVE_V1
+// WARISAT_MEDIA3_V1
 `;
 
-if (!currentSource.includes('WARISAT_IMMERSIVE_V1')) {
+if (!currentSource.includes('WARISAT_MEDIA3_V1')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
 }
 
@@ -256,6 +319,11 @@ if (!fs.existsSync(manifestPath)) {
 }
 
 let manifest = fs.readFileSync(manifestPath, 'utf8');
+if (/android:usesCleartextTraffic="false"/.test(manifest)) {
+    manifest = manifest.replace(/android:usesCleartextTraffic="false"/, 'android:usesCleartextTraffic="true"');
+} else if (!/android:usesCleartextTraffic=/.test(manifest)) {
+    manifest = manifest.replace(/<application\\b/, '<application android:usesCleartextTraffic="true"');
+}
 const features = [
     '<uses-feature android:name="android.software.leanback" android:required="false" />',
     '<uses-feature android:name="android.hardware.touchscreen" android:required="false" />'
@@ -278,4 +346,38 @@ if (!manifest.includes(leanbackCategory)) {
 }
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
+
+const appGradlePath = path.join(root, 'android', 'app', 'build.gradle');
+if (!fs.existsSync(appGradlePath)) {
+    throw new Error('android/app/build.gradle introuvable : le projet Android doit être généré avec Capacitor avant le patch.');
+}
+let appGradle = fs.readFileSync(appGradlePath, 'utf8');
+const media3Version = '1.11.1';
+const media3Dependencies = [
+    \`implementation "androidx.media3:media3-exoplayer:\${media3Version}"\`,
+    \`implementation "androidx.media3:media3-exoplayer-hls:\${media3Version}"\`,
+    \`implementation "androidx.media3:media3-exoplayer-dash:\${media3Version}"\`,
+    \`implementation "androidx.media3:media3-ui:\${media3Version}"\`
+];
+for (const dependency of media3Dependencies) {
+    const artifact = dependency.match(/androidx\\.media3:[^:]+/)[0];
+    if (!appGradle.includes(artifact)) {
+        const dependencyBlock = appGradle.match(/dependencies\\\\s*\\\\{/);
+        if (!dependencyBlock) throw new Error('Bloc dependencies introuvable dans android/app/build.gradle.');
+        const insertionPoint = dependencyBlock.index + dependencyBlock[0].length;
+        appGradle = appGradle.slice(0, insertionPoint) + \`\\\\n    \${dependency}\` + appGradle.slice(insertionPoint);
+    }
+}
+fs.writeFileSync(appGradlePath, appGradle, 'utf8');
+
+const mediaPlayerTemplatePath = path.join(root, 'scripts', 'android', 'WarisatMediaPlayer.java');
+if (!fs.existsSync(mediaPlayerTemplatePath)) {
+    throw new Error('Template scripts/android/WarisatMediaPlayer.java introuvable.');
+}
+const mediaPlayerOutputDirectory = path.join(javaRoot, ...packageName.split('.'));
+fs.mkdirSync(mediaPlayerOutputDirectory, { recursive: true });
+const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8')
+    .replace('__PACKAGE_NAME__', packageName);
+fs.writeFileSync(path.join(mediaPlayerOutputDirectory, 'WarisatMediaPlayer.java'), mediaPlayerSource, 'utf8');
+
 console.log('MainActivity configurée : écran immersif paysage à la connexion, exception pour l’écran de connexion, et télécommandes Android TV.');
