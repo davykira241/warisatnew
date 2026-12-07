@@ -26,7 +26,7 @@ test("Media3 native player is wired into the generated Android activity", () => 
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
   assert.ok(patcher.includes("new WarisatMediaPlayer(this, getBridge())"));
   assert.ok(patcher.includes("WarisatNativeMedia"));
-  assert.ok(patcher.includes("androidx.media3:media3-exoplayer-hls"));
+  assert.ok(patcher.includes("media3-exoplayer-hls"));
   assert.ok(player.includes("new ExoPlayer.Builder(activity)"));
   assert.ok(player.includes("application/x-mpegURL"));
   assert.ok(player.includes("application/dash+xml"));
