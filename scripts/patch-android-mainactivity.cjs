@@ -396,7 +396,7 @@ if (!inAppBrowserGradle.includes('com.squareup.okhttp3:okhttp:')) {
     if (dependenciesIndex < 0) throw new Error('Bloc dependencies introuvable dans le module InAppBrowser.');
     const insertionPoint = inAppBrowserGradle.indexOf('{', dependenciesIndex) + 1;
     inAppBrowserGradle = inAppBrowserGradle.slice(0, insertionPoint) +
-        "\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
+        "\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
         inAppBrowserGradle.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
 }
@@ -410,7 +410,7 @@ let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
 if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
     const methodStart = inAppBrowserDialog.indexOf('    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {');
     if (methodStart < 0) throw new Error('Méthode performNativeRequest introuvable dans InAppBrowser.');
-    const methodEnd = inAppBrowserDialog.indexOf('\\n    private ', methodStart + 20);
+    const methodEnd = inAppBrowserDialog.indexOf('\n    private ', methodStart + 20);
     if (methodEnd < 0) throw new Error('Fin de performNativeRequest introuvable dans InAppBrowser.');
 
     const dnsAwareMethod = `    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {
