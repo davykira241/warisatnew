@@ -106,6 +106,7 @@ public final class WarisatMediaPlayer {
             playerAllowsHttp = allowHttp;
             ensurePlayer();
             playerView.setPlayer(player);
+            overlay.setKeepScreenOn(true);
             overlay.setVisibility(View.VISIBLE);
             overlay.bringToFront();
             visible = true;
@@ -232,7 +233,10 @@ public final class WarisatMediaPlayer {
                     message = "Échec de lecture (" + error.getErrorCodeName() + ") : " + message;
                 }
                 emit("error", "error", message);
-                if (overlay != null) overlay.setVisibility(View.GONE);
+                if (overlay != null) {
+                    overlay.setKeepScreenOn(false);
+                    overlay.setVisibility(View.GONE);
+                }
                 visible = false;
             }
         });
@@ -248,6 +252,7 @@ public final class WarisatMediaPlayer {
 
         overlay = new FrameLayout(activity);
         overlay.setBackgroundColor(Color.BLACK);
+        overlay.setKeepScreenOn(false);
         overlay.setVisibility(View.GONE);
         overlay.setFocusable(true);
         overlay.setFocusableInTouchMode(true);
@@ -260,6 +265,7 @@ public final class WarisatMediaPlayer {
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         playerView.setKeepContentOnPlayerReset(true);
+        playerView.setKeepScreenOn(true);
 
         FrameLayout.LayoutParams playerParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -323,6 +329,23 @@ public final class WarisatMediaPlayer {
 
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (!visible || event == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN && player != null) {
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                    if (player.isPlaying()) player.pause(); else player.play();
+                    return true;
+                case KeyEvent.KEYCODE_MEDIA_PLAY:
+                    player.play();
+                    return true;
+                case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                case KeyEvent.KEYCODE_MEDIA_STOP:
+                    player.pause();
+                    if (event.getKeyCode() == KeyEvent.KEYCODE_MEDIA_STOP) player.seekTo(0);
+                    return true;
+                default:
+                    break;
+            }
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN
             && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
             && closeButton != null
@@ -342,6 +365,7 @@ public final class WarisatMediaPlayer {
             player.stop();
         }
         if (overlay != null) {
+            overlay.setKeepScreenOn(false);
             overlay.setVisibility(View.GONE);
         }
         visible = false;
