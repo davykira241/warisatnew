@@ -1,0 +1,313 @@
+package __PACKAGE_NAME__;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.PlayerView;
+
+import com.getcapacitor.Bridge;
+import com.getcapacitor.JSObject;
+
+import java.util.Locale;
+
+/**
+ * Native Media3 player used for direct, user-selected media URLs.
+ *
+ * This is deliberately a companion to the managed WebView, not a replacement
+ * for site players. DRM-protected or site-session-dependent playback stays in
+ * the source page.
+ */
+public final class WarisatMediaPlayer {
+    private final Activity activity;
+    private final Bridge bridge;
+
+    private FrameLayout overlay;
+    private PlayerView playerView;
+    private ImageButton closeButton;
+    private ExoPlayer player;
+    private String activeUrl = "";
+    private String activeTitle = "WariSat";
+    private boolean visible = false;
+
+    public WarisatMediaPlayer(Activity activity, Bridge bridge) {
+        this.activity = activity;
+        this.bridge = bridge;
+    }
+
+    public void play(String rawUrl, String title, boolean allowHttp) {
+        activity.runOnUiThread(() -> startPlayback(rawUrl, title, allowHttp));
+    }
+
+    private void startPlayback(String rawUrl, String title, boolean allowHttp) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            emit("error", "error", "L’adresse du flux est vide.");
+            return;
+        }
+
+        final Uri uri;
+        try {
+            uri = Uri.parse(rawUrl.trim());
+        } catch (Exception error) {
+            emit("error", "error", "L’adresse du flux est invalide.");
+            return;
+        }
+
+        final String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!"https".equals(scheme) && !"http".equals(scheme)) {
+            emit("error", "error", "Le lecteur WariSat accepte uniquement les URL HTTP ou HTTPS.");
+            return;
+        }
+        if ("http".equals(scheme) && !allowHttp) {
+            emit("error", "error", "Ce flux utilise HTTP non chiffré. Active l’autorisation HTTP dans le lecteur pour continuer.");
+            return;
+        }
+
+        activeUrl = uri.toString();
+        activeTitle = title == null || title.trim().isEmpty() ? "WariSat" : title.trim();
+
+        try {
+            ensurePlayerView();
+            ensurePlayer();
+            playerView.setPlayer(player);
+            overlay.setVisibility(View.VISIBLE);
+            overlay.bringToFront();
+            visible = true;
+
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).setWarisatImmersiveMode(true);
+            }
+
+            MediaMetadata metadata = new MediaMetadata.Builder()
+                .setTitle(activeTitle)
+                .build();
+
+            MediaItem.Builder mediaItem = new MediaItem.Builder()
+                .setUri(uri)
+                .setMediaMetadata(metadata);
+
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            if (path.endsWith(".m3u8")) {
+                mediaItem.setMimeType("application/x-mpegURL");
+            } else if (path.endsWith(".mpd")) {
+                mediaItem.setMimeType("application/dash+xml");
+            } else if (path.endsWith(".mp4")) {
+                mediaItem.setMimeType("video/mp4");
+            }
+
+            emit("state", "preparing", "Préparation du flux…");
+            player.setMediaItem(mediaItem.build());
+            player.prepare();
+            player.play();
+            playerView.requestFocus();
+        } catch (Exception error) {
+            emit("error", "error", error.getMessage() == null
+                ? "Impossible d’initialiser le lecteur multimédia."
+                : error.getMessage());
+        }
+    }
+
+    private void ensurePlayer() {
+        if (player != null) return;
+
+        player = new ExoPlayer.Builder(activity).build();
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build();
+        player.setAudioAttributes(audioAttributes, true);
+        player.setHandleAudioBecomingNoisy(true);
+
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                String state;
+                switch (playbackState) {
+                    case Player.STATE_BUFFERING:
+                        state = "buffering";
+                        break;
+                    case Player.STATE_READY:
+                        state = "ready";
+                        break;
+                    case Player.STATE_ENDED:
+                        state = "ended";
+                        break;
+                    case Player.STATE_IDLE:
+                    default:
+                        state = "idle";
+                        break;
+                }
+                emit("state", state, null);
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                emit("state", isPlaying ? "playing" : "paused", null);
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                String message = error.getMessage();
+                if (message == null || message.trim().isEmpty()) {
+                    message = "Le flux n’a pas pu être lu (code " + error.getErrorCodeName() + ").";
+                } else {
+                    message = "Échec de lecture (" + error.getErrorCodeName() + ") : " + message;
+                }
+                emit("error", "error", message);
+            }
+        });
+    }
+
+    private void ensurePlayerView() {
+        if (overlay != null) return;
+
+        View rootView = activity.findViewById(android.R.id.content);
+        if (!(rootView instanceof ViewGroup)) {
+            throw new IllegalStateException("Conteneur natif de l’application introuvable.");
+        }
+
+        overlay = new FrameLayout(activity);
+        overlay.setBackgroundColor(Color.BLACK);
+        overlay.setVisibility(View.GONE);
+        overlay.setFocusable(true);
+        overlay.setFocusableInTouchMode(true);
+
+        playerView = new PlayerView(activity);
+        playerView.setUseController(true);
+        playerView.setControllerAutoShow(true);
+        playerView.setControllerHideOnTouch(true);
+        playerView.setControllerShowTimeoutMs(6000);
+        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        playerView.setKeepContentOnPlayerReset(true);
+
+        FrameLayout.LayoutParams playerParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        );
+        overlay.addView(playerView, playerParams);
+
+        closeButton = new ImageButton(activity);
+        closeButton.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+        closeButton.setColorFilter(Color.WHITE);
+        closeButton.setBackground(new ColorDrawable(Color.argb(185, 25, 25, 30)));
+        closeButton.setContentDescription("Fermer le lecteur WariSat");
+        closeButton.setFocusable(true);
+        closeButton.setFocusableInTouchMode(true);
+        closeButton.setOnClickListener(view -> close());
+
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP | Gravity.END);
+        closeParams.setMargins(0, dp(12), dp(12), 0);
+        overlay.addView(closeButton, closeParams);
+
+        ((ViewGroup) rootView).addView(overlay, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        overlay.bringToFront();
+    }
+
+    public void pause() {
+        activity.runOnUiThread(() -> {
+            if (player != null) player.pause();
+        });
+    }
+
+    public void resume() {
+        activity.runOnUiThread(() -> {
+            if (player != null && visible) player.play();
+        });
+    }
+
+    public void seekTo(long positionMs) {
+        activity.runOnUiThread(() -> {
+            if (player != null && visible) player.seekTo(Math.max(0L, positionMs));
+        });
+    }
+
+    public void setVolume(float volume) {
+        activity.runOnUiThread(() -> {
+            if (player != null) player.setVolume(Math.max(0f, Math.min(1f, volume)));
+        });
+    }
+
+    public boolean isVisible() {
+        return visible;
+    }
+
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!visible || event == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN
+            && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
+            && closeButton != null
+            && !closeButton.hasFocus()) {
+            closeButton.requestFocus();
+            return true;
+        }
+        return overlay != null && overlay.dispatchKeyEvent(event);
+    }
+
+    public void close() {
+        activity.runOnUiThread(this::closeOnUiThread);
+    }
+
+    private void closeOnUiThread() {
+        if (player != null) {
+            player.stop();
+        }
+        if (overlay != null) {
+            overlay.setVisibility(View.GONE);
+        }
+        visible = false;
+        emit("closed", "closed", null);
+    }
+
+    public void release() {
+        activity.runOnUiThread(() -> {
+            visible = false;
+            if (player != null) {
+                player.release();
+                player = null;
+            }
+            if (overlay != null) {
+                ViewGroup parent = (ViewGroup) overlay.getParent();
+                if (parent != null) parent.removeView(overlay);
+            }
+            overlay = null;
+            playerView = null;
+            closeButton = null;
+        });
+    }
+
+    private int dp(float value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
+    private void emit(String type, String state, String message) {
+        if (bridge == null) return;
+        JSObject detail = new JSObject();
+        detail.put("type", type);
+        detail.put("state", state);
+        detail.put("url", activeUrl);
+        detail.put("title", activeTitle);
+        if (message != null) detail.put("message", message);
+        activity.runOnUiThread(() ->
+            bridge.triggerJSEvent("warisatNativeMediaEvent", "window", detail.toString())
+        );
+    }
+}
