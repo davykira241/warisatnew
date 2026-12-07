@@ -2727,7 +2727,7 @@
             const label = document.getElementById('video-player-volume-value');
             if (video) video.volume = volume / 100;
             if (window.Capacitor?.getPlatform?.() === 'android') {
-                window.WarisatNativeMedia?.setVolume?.(volume / 100);
+                window.WarisatAndroidMedia?.setVolume?.(volume / 100);
             }
             if (slider) slider.value = String(volume);
             if (label) label.textContent = `${volume}%`;
@@ -2892,7 +2892,7 @@
 
         function closeVideoPlayer() {
             if (window.Capacitor?.getPlatform?.() === 'android') {
-                window.WarisatNativeMedia?.close?.();
+                window.WarisatAndroidMedia?.close?.();
             }
             document.getElementById('video-player-modal')?.classList.add('hidden');
             const video = document.getElementById('video-player');
@@ -2998,14 +2998,26 @@
             }
 
             if (window.Capacitor?.getPlatform?.() === 'android') {
-                if (!window.WarisatNativeMedia?.play) {
+                if (!window.WarisatAndroidMedia?.supported?.()) {
                     status.textContent = 'Le lecteur natif Media3 n’est pas disponible dans cette version.';
                     return;
                 }
-                const allowHttp = Boolean(getTVSettings().allowInsecureMedia);
+                const settings = getTVSettings();
+                const allowHttp = Boolean(settings.allowInsecureMedia);
+                const referer = window.WarisatAndroidBrowser?.getActiveUrl?.() || document.referrer || '';
                 status.textContent = 'Préparation du lecteur natif WariSat…';
-                window.WarisatNativeMedia.play(url, document.title || 'WariSat', allowHttp);
-                document.getElementById('video-player-modal')?.classList.add('hidden');
+                try {
+                    const result = window.WarisatAndroidMedia.play(url, {
+                        title: document.title || 'WariSat',
+                        allowHttp,
+                        referer
+                    });
+                    window.WarisatAndroidMedia.setVolume(settings.videoVolume / 100);
+                    status.textContent = `Lecteur natif initialisé · format ${result.format.toUpperCase()}.`;
+                    document.getElementById('video-player-modal')?.classList.add('hidden');
+                } catch (error) {
+                    status.textContent = error.message || 'Impossible de démarrer le lecteur natif.';
+                }
                 return;
             }
 
