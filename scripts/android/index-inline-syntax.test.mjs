@@ -31,3 +31,23 @@ test("Media3 native player is wired into the generated Android activity", () => 
   assert.ok(player.includes("application/x-mpegURL"));
   assert.ok(player.includes("application/dash+xml"));
 });
+test("native Media3 JavaScript and Android interfaces use the same 4-argument play contract", () => {
+  const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-media-entry.js"), "utf8");
+  const browserEntry = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+
+  assert.ok(browserEntry.includes("android-native-media-entry.js"));
+  assert.ok(bridge.includes("bridge.play(media.url, title, allowHttp, referer)"));
+  assert.ok(patcher.includes("public void play(String url, String title, boolean allowHttp, String referer)"));
+  assert.ok(player.includes("public void play(String rawUrl, String title, boolean allowHttp, String referer)"));
+});
+
+test("native Media3 resolves cookies per requested segment and enforces HTTP consent", () => {
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  assert.ok(player.includes("new ResolvingDataSource.Factory"));
+  assert.ok(player.includes("CookieManager.getInstance().getCookie(dataSpec.uri.toString())"));
+  assert.ok(player.includes("dataSpec.withRequestHeaders(requestHeaders)"));
+  assert.ok(player.includes("!allowHttpForActivePlayback"));
+  assert.ok(player.includes("setAllowCrossProtocolRedirects(allowHttpForActivePlayback)"));
+});
