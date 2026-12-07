@@ -9,7 +9,10 @@ let adBlockEnabled = false;
 const popupParents = new Map();
 const webViewUrls = new Map();
 let listenersRegistered = false;
-let inputQueue = Promise.resolve();
+// Les WebView tactiles doivent recevoir des gestes ordonnés, sans accumuler
+// des centaines de touchmove lorsque le pont natif est momentanément lent.
+let inputQueue = [];
+let inputDispatchInProgress = false;
 
 function isAndroid() {
     return window.Capacitor?.getPlatform?.() === 'android';
@@ -303,17 +306,41 @@ async function close() {
     return true;
 }
 
+function pumpInputQueue() {
+    if (inputDispatchInProgress || !activeWebViewId || inputQueue.length === 0) return;
+    const payload = inputQueue.shift();
+    inputDispatchInProgress = true;
+
+    Promise.resolve(InAppBrowser.dispatchInputEvent(payload))
+        .catch(error => {
+            console.warn('Transmission du geste au navigateur natif impossible :', error);
+        })
+        .finally(() => {
+            inputDispatchInProgress = false;
+            pumpInputQueue();
+        });
+}
+
 function enqueueInput(options) {
     if (!activeWebViewId) return Promise.resolve(false);
     const payload = { id: activeWebViewId, ...options };
-    inputQueue = inputQueue
-        .then(() => InAppBrowser.dispatchInputEvent(payload))
-        .then(() => true)
-        .catch(error => {
-            console.warn('Transmission du geste au navigateur natif impossible :', error);
-            return false;
-        });
-    return inputQueue;
+
+    // Un déplacement tactile intermédiaire peut être remplacé par le plus
+    // récent : cela conserve le dernier point du doigt et évite la latence.
+    if (payload.type === 'touchmove') {
+        const last = inputQueue[inputQueue.length - 1];
+        if (last?.type === 'touchmove' && last.id === payload.id) {
+            inputQueue[inputQueue.length - 1] = payload;
+        } else {
+            inputQueue.push(payload);
+        }
+    } else {
+        // touchstart, touchend et touchcancel ne sont jamais supprimés.
+        inputQueue.push(payload);
+    }
+
+    pumpInputQueue();
+    return Promise.resolve(true);
 }
 
 async function dispatchKey(key) {
