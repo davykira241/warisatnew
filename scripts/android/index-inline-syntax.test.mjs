@@ -28,6 +28,6 @@ test("Media3 native player is wired into the generated Android activity", () => 
   assert.match(patcher, /"WarisatNativeMedia"/);
   assert.match(patcher, /androidx\\.media3:media3-exoplayer-hls/);
   assert.match(player, /new ExoPlayer\\.Builder\\(activity\\)/);
-  assert.match(player, /application\\/x-mpegURL/);
-  assert.match(player, /application\\/dash\\+xml/);
+  assert.ok(player.includes("application/x-mpegURL"));
+  assert.ok(player.includes("application/dash+xml"));
 });
