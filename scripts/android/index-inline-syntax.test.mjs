@@ -21,6 +21,21 @@ test("all inline application scripts compile without syntax errors", () => {
   });
 });
 
+test("Android WebView touch forwarding coalesces touchmove without dropping gesture boundaries", () => {
+  const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  assert.ok(bridge.includes("function pumpInputQueue()"));
+  assert.ok(bridge.includes("payload.type === 'touchmove'"));
+  assert.ok(bridge.includes("last?.type === 'touchmove'"));
+  assert.ok(bridge.includes("touchstart, touchend et touchcancel ne sont jamais supprimés"));
+  assert.ok(bridge.includes("InAppBrowser.dispatchInputEvent(payload)"));
+});
+
+test("Android touch layout keeps native browser gestures separate from horizontal toolbar scrolling", () => {
+  assert.match(html, /html\.android-native-browser-active #browser-viewport\s*\{[^}]*touch-action:\s*none/s);
+  assert.match(html, /\.tv-nav-scroll\s*\{[^}]*touch-action:\s*pan-x/s);
+  assert.match(html, /-webkit-overflow-scrolling:\s*touch/);
+});
+
 test("Media3 native player is wired into the generated Android activity", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
