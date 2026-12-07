@@ -41,7 +41,7 @@ test("Android native DNS resolver supports Google DNS, LAN DNS and system fallba
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
   assert.ok(dns.includes("8, 8, 8, 8"));
-  assert.ok(dns.includes("192, 168, 1, 254"));
+  assert.ok(dns.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
   assert.ok(dns.includes("Dns.SYSTEM.lookup(host)"));
   assert.ok(dns.includes("new DatagramSocket()"));
   assert.ok(patcher.includes("WARISAT_DNS_V1"));
