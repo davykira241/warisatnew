@@ -148,7 +148,7 @@ public final class WarisatMediaPlayer {
     private void ensurePlayer() {
         if (player != null) return;
 
-        String userAgent;
+        final String userAgent;
         try {
             userAgent = WebSettings.getDefaultUserAgent(activity);
         } catch (Exception ignored) {
