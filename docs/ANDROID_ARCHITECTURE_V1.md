@@ -46,6 +46,12 @@ Responsabilités : état réseau, DNS, tunnel VPN, import/export de configuratio
 L'intégration cible est le tunnel WireGuard Android (bibliothèque officielle embarquable) à travers le cycle de vie Android `VpnService`. Le script PowerShell Desktop ne doit jamais être appelé depuis Android.
 Le VPN doit obtenir l'autorisation explicite du système, gérer la révocation et fermer proprement le tunnel. Les scénarios VPN tiers simultané et DNS privé doivent être traités comme des contraintes, pas comme des garanties.
 
+### DNS natif Android
+
+Le navigateur natif utilise un transport HTTP natif pour appliquer les règles de filtrage sortant. Ce transport ne doit pas dépendre uniquement du résolveur DNS système : le module WariSat embarque un résolveur DNS UDP qui tente **Google Public DNS (8.8.8.8)**, puis le DNS local **192.168.1.254**, puis le résolveur Android configuré sur l'appareil. Le même résolveur est utilisé par le client HTTP du navigateur natif et par Media3/OkHttp, afin que les pages, redirections, manifestes et segments vidéo suivent une politique cohérente.
+
+Cette résolution est limitée aux requêtes réseau de WariSat ; elle ne modifie pas le DNS global du téléphone et ne crée pas de VPN local. Le DNS du routeur 192.168.1.254 n'est joignable que lorsque l'appareil se trouve sur un réseau qui expose cette adresse. Si le réseau bloque les requêtes DNS UDP externes, le résolveur tente le routeur puis le DNS Android. La résolution personnalisée ne contourne ni un blocage IP, ni un filtrage opérateur, ni une indisponibilité du serveur distant.
+
 ## 3. Règles de routage des contenus
 
 | Contenu demandé | Chemin préféré | Repli |
