@@ -358,7 +358,7 @@ if (!fs.existsSync(appGradlePath)) {
 }
 let appGradle = fs.readFileSync(appGradlePath, 'utf8');
 const media3Version = '1.11.1';
-const media3Artifacts = ['media3-exoplayer', 'media3-exoplayer-hls', 'media3-exoplayer-dash', 'media3-ui'];
+const media3Artifacts = ['media3-exoplayer', 'media3-exoplayer-hls', 'media3-exoplayer-dash', 'media3-datasource-okhttp', 'media3-ui'];
 for (const artifact of media3Artifacts) {
     const dependency = 'implementation "androidx.media3:' + artifact + ':' + media3Version + '"';
     if (!appGradle.includes('androidx.media3:' + artifact + ':')) {
