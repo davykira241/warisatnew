@@ -86,8 +86,8 @@ public class MainActivity extends BridgeActivity {
 
     private final class WarisatNativeMedia {
         @JavascriptInterface
-        public void play(String url, String title, boolean allowHttp) {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.play(url, title, allowHttp);
+        public void play(String url, String title, boolean allowHttp, String referer) {
+            if (warisatMediaPlayer != null) warisatMediaPlayer.play(url, title, allowHttp, referer);
         }
 
         @JavascriptInterface
