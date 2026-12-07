@@ -319,10 +319,12 @@ if (!fs.existsSync(manifestPath)) {
 }
 
 let manifest = fs.readFileSync(manifestPath, 'utf8');
-if (/android:usesCleartextTraffic="false"/.test(manifest)) {
-    manifest = manifest.replace(/android:usesCleartextTraffic="false"/, 'android:usesCleartextTraffic="true"');
-} else if (!/android:usesCleartextTraffic=/.test(manifest)) {
-    manifest = manifest.replace(/<application\\b/, '<application android:usesCleartextTraffic="true"');
+if (manifest.includes('android:usesCleartextTraffic="false"')) {
+    manifest = manifest.replace('android:usesCleartextTraffic="false"', 'android:usesCleartextTraffic="true"');
+} else if (!manifest.includes('android:usesCleartextTraffic=')) {
+    const applicationTag = manifest.indexOf('<application');
+    if (applicationTag < 0) throw new Error('Balise application introuvable dans AndroidManifest.xml.');
+    manifest = manifest.slice(0, applicationTag) + '<application android:usesCleartextTraffic="true"' + manifest.slice(applicationTag + '<application'.length);
 }
 const features = [
     '<uses-feature android:name="android.software.leanback" android:required="false" />',
@@ -357,10 +359,10 @@ const media3Artifacts = ['media3-exoplayer', 'media3-exoplayer-hls', 'media3-exo
 for (const artifact of media3Artifacts) {
     const dependency = 'implementation "androidx.media3:' + artifact + ':' + media3Version + '"';
     if (!appGradle.includes('androidx.media3:' + artifact + ':')) {
-        const dependencyBlock = appGradle.match(/dependencies\\s*\\{/);
-        if (!dependencyBlock) throw new Error('Bloc dependencies introuvable dans android/app/build.gradle.');
-        const insertionPoint = dependencyBlock.index + dependencyBlock[0].length;
-        appGradle = appGradle.slice(0, insertionPoint) + '\\n    ' + dependency + appGradle.slice(insertionPoint);
+        const dependenciesIndex = appGradle.indexOf('dependencies {');
+        if (dependenciesIndex < 0) throw new Error('Bloc dependencies introuvable dans android/app/build.gradle.');
+        const insertionPoint = appGradle.indexOf('{', dependenciesIndex) + 1;
+        appGradle = appGradle.slice(0, insertionPoint) + '\n    ' + dependency + appGradle.slice(insertionPoint);
     }
 }
 fs.writeFileSync(appGradlePath, appGradle, 'utf8');
@@ -373,4 +375,5 @@ const mediaPlayerOutputDirectory = path.join(javaRoot, ...packageName.split('.')
 fs.mkdirSync(mediaPlayerOutputDirectory, { recursive: true });
 const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8').replace('__PACKAGE_NAME__', packageName);
 fs.writeFileSync(path.join(mediaPlayerOutputDirectory, 'WarisatMediaPlayer.java'), mediaPlayerSource, 'utf8');
+
 console.log('MainActivity configurée : écran immersif paysage à la connexion, exception pour l’écran de connexion, et télécommandes Android TV.');
