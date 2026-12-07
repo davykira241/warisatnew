@@ -55,6 +55,7 @@ public final class WarisatMediaPlayer {
     private String activeTitle = "WariSat";
     private volatile String activeReferer = "";
     private volatile boolean allowHttpForActivePlayback = false;
+    private boolean playerAllowsHttp = false;
     private boolean visible = false;
 
     public WarisatMediaPlayer(Activity activity, Bridge bridge) {
@@ -97,6 +98,12 @@ public final class WarisatMediaPlayer {
 
         try {
             ensurePlayerView();
+            if (player != null && playerAllowsHttp != allowHttp) {
+                playerView.setPlayer(null);
+                player.release();
+                player = null;
+            }
+            playerAllowsHttp = allowHttp;
             ensurePlayer();
             playerView.setPlayer(player);
             overlay.setVisibility(View.VISIBLE);
@@ -149,7 +156,7 @@ public final class WarisatMediaPlayer {
             .setUserAgent(userAgent)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(30000)
-            .setAllowCrossProtocolRedirects(false);
+            .setAllowCrossProtocolRedirects(allowHttpForActivePlayback);
         DefaultDataSource.Factory upstreamFactory = new DefaultDataSource.Factory(activity, httpFactory);
         ResolvingDataSource.Factory resolvingFactory = new ResolvingDataSource.Factory(
             upstreamFactory,
