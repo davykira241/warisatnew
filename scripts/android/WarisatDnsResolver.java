@@ -101,7 +101,7 @@ public final class WarisatDnsResolver implements Dns {
             byte[] buffer = new byte[MAX_PACKET_SIZE];
             DatagramPacket response = new DatagramPacket(buffer, buffer.length);
             socket.receive(response);
-            parseAnswers(buffer, response.getLength(), recordType, output);
+            parseAnswers(buffer, response.getLength(), readU16(query, 0), recordType, output);
         } catch (IOException ignored) {
             // Try the next record type/server, then Android's configured DNS.
         }
@@ -151,9 +151,9 @@ public final class WarisatDnsResolver implements Dns {
         throw new IOException("Truncated DNS name");
     }
 
-    private static void parseAnswers(byte[] data, int length, int requestedType, Set<InetAddress> output) {
+    private static void parseAnswers(byte[] data, int length, int expectedId, int requestedType, Set<InetAddress> output) {
         try {
-            if (length < 12 || (data[2] & 0x80) == 0 || (data[3] & 0x0f) != 0) return;
+            if (length < 12 || readU16(data, 0) != expectedId || (data[2] & 0x80) == 0 || (data[3] & 0x0f) != 0) return;
             int questions = readU16(data, 4);
             int answers = readU16(data, 6);
             int offset = 12;
@@ -170,9 +170,9 @@ public final class WarisatDnsResolver implements Dns {
                 int dataLength = readU16(data, offset + 8);
                 offset += 10;
                 if (offset + dataLength > length) return;
-                if (recordClass == 1 && type == 1 && dataLength == 4) {
+                if (recordClass == 1 && type == requestedType && type == 1 && dataLength == 4) {
                     output.add(InetAddress.getByAddress(java.util.Arrays.copyOfRange(data, offset, offset + 4)));
-                } else if (recordClass == 1 && type == 28 && dataLength == 16) {
+                } else if (recordClass == 1 && type == requestedType && type == 28 && dataLength == 16) {
                     output.add(InetAddress.getByAddress(java.util.Arrays.copyOfRange(data, offset, offset + 16)));
                 }
                 offset += dataLength;
