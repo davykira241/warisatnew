@@ -1,30 +1,31 @@
 import { resolveAndroidMediaUrl } from "./android/media-url-policy.mjs";
 
-function getNativeMediaBridge() {
+function getNativeBridge() {
   return window.WarisatNativeMedia || null;
 }
 
 window.WarisatAndroidMedia = {
-  supported: () => Boolean(getNativeMediaBridge()?.play),
+  supported: () => Boolean(getNativeBridge()?.play),
   play(rawUrl, options = {}) {
     const media = resolveAndroidMediaUrl(rawUrl);
-    const bridge = getNativeMediaBridge();
-    if (!bridge?.play) throw new Error("Le lecteur Android natif n’est pas disponible.");
-    const referer = typeof options.referer === 'string' ? options.referer : '';
-    const accepted = bridge.play(media.url, referer);
-    if (!accepted) throw new Error('Le lecteur Android n’a pas accepté cette adresse média.');
+    const bridge = getNativeBridge();
+    if (!bridge?.play) throw new Error("Le lecteur natif Media3 n’est pas disponible.");
+    const title = typeof options.title === "string" && options.title.trim()
+      ? options.title.trim()
+      : "WariSat";
+    const allowHttp = Boolean(options.allowHttp);
+    const referer = typeof options.referer === "string" ? options.referer : "";
+    bridge.play(media.url, title, allowHttp, referer);
     return { accepted: true, format: media.format, url: media.url };
   },
-  pause() { return Boolean(getNativeMediaBridge()?.pause?.()); },
-  resume() { return Boolean(getNativeMediaBridge()?.resume?.()); },
-  togglePause() { return Boolean(getNativeMediaBridge()?.togglePause?.()); },
-  seekBy(milliseconds) { return Boolean(getNativeMediaBridge()?.seekBy?.(Number(milliseconds) || 0)); },
+  pause() { getNativeBridge()?.pause?.(); },
+  resume() { getNativeBridge()?.resume?.(); },
+  seekTo(positionMs) { getNativeBridge()?.seekTo?.(Number(positionMs) || 0); },
   setVolume(volume) {
     const normalized = Math.max(0, Math.min(1, Number(volume) || 0));
-    return Boolean(getNativeMediaBridge()?.setVolume?.(normalized));
+    getNativeBridge()?.setVolume?.(normalized);
   },
-  close() { return Boolean(getNativeMediaBridge()?.close?.()); },
-  isVisible() { return Boolean(getNativeMediaBridge()?.isVisible?.()); }
+  close() { getNativeBridge()?.close?.(); }
 };
 
-window.dispatchEvent(new CustomEvent('warisatAndroidMediaReady'));
+window.dispatchEvent(new CustomEvent("warisatAndroidMediaReady"));
