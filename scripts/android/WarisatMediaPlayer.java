@@ -149,11 +149,13 @@ public final class WarisatMediaPlayer {
         if (player != null) return;
 
         final String userAgent;
+        String detectedUserAgent;
         try {
-            userAgent = WebSettings.getDefaultUserAgent(activity);
+            detectedUserAgent = WebSettings.getDefaultUserAgent(activity);
         } catch (Exception ignored) {
-            userAgent = "WariSat Android Media3";
+            detectedUserAgent = "WariSat Android Media3";
         }
+        final String requestUserAgent = detectedUserAgent;
 
         OkHttpClient networkClient = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -168,7 +170,7 @@ public final class WarisatMediaPlayer {
                 }
 
                 Request.Builder request = original.newBuilder()
-                    .header("User-Agent", userAgent);
+                    .header("User-Agent", requestUserAgent);
                 try {
                     // Read cookies for the actual request URL (including each CDN
                     // redirect target) so a server cookie is never copied to another host.
