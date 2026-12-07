@@ -19,10 +19,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
-import androidx.media3.datasource.DataSpec;
-import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.datasource.ResolvingDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -32,9 +29,13 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 
 import java.io.IOException;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 
 /**
  * Native Media3 player used for direct, user-selected media URLs.
@@ -153,40 +154,57 @@ public final class WarisatMediaPlayer {
         } catch (Exception ignored) {
             userAgent = "WariSat Android Media3";
         }
-        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
-            .setUserAgent(userAgent)
-            .setConnectTimeoutMs(15000)
-            .setReadTimeoutMs(30000)
-            .setAllowCrossProtocolRedirects(allowHttpForActivePlayback);
-        DefaultDataSource.Factory upstreamFactory = new DefaultDataSource.Factory(activity, httpFactory);
-        ResolvingDataSource.Factory resolvingFactory = new ResolvingDataSource.Factory(
-            upstreamFactory,
-            dataSpec -> {
-                String requestScheme = dataSpec.uri.getScheme();
-                if ("http".equalsIgnoreCase(requestScheme) && !allowHttpForActivePlayback) {
+
+        OkHttpClient networkClient = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(allowHttpForActivePlayback)
+            .addNetworkInterceptor(chain -> {
+                Request original = chain.request();
+                String scheme = original.url().scheme();
+                if ("http".equalsIgnoreCase(scheme) && !allowHttpForActivePlayback) {
                     throw new IOException("Un segment du flux tente d’utiliser HTTP non chiffré. Active l’autorisation HTTP pour continuer.");
                 }
 
-                Map<String, String> requestHeaders = new HashMap<>(dataSpec.httpRequestHeaders);
+                Request.Builder request = original.newBuilder()
+                    .header("User-Agent", userAgent);
                 try {
-                    String cookies = CookieManager.getInstance().getCookie(dataSpec.uri.toString());
-                    if (cookies != null && !cookies.isEmpty()) requestHeaders.put("Cookie", cookies);
+                    // Read cookies for the actual request URL (including each CDN
+                    // redirect target) so a server cookie is never copied to another host.
+                    String cookies = CookieManager.getInstance().getCookie(original.url().toString());
+                    if (cookies != null && !cookies.isEmpty()) request.header("Cookie", cookies);
+                    else request.removeHeader("Cookie");
                 } catch (Exception ignored) {
-                    // Playback remains available for public media URLs without WebView cookies.
+                    request.removeHeader("Cookie");
                 }
 
                 String referer = activeReferer;
                 if (isHttpUrl(referer)) {
-                    requestHeaders.put("Referer", referer);
+                    request.header("Referer", referer);
                     Uri sourceUri = Uri.parse(referer);
                     if (sourceUri.getScheme() != null && sourceUri.getAuthority() != null) {
-                        requestHeaders.put("Origin", sourceUri.getScheme() + "://" + sourceUri.getAuthority());
+                        request.header("Origin", sourceUri.getScheme() + "://" + sourceUri.getAuthority());
                     }
                 }
-                return dataSpec.withRequestHeaders(requestHeaders);
-            }
-        );
-        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(resolvingFactory);
+
+                Response response = chain.proceed(request.build());
+                try {
+                    List<String> setCookies = response.headers("Set-Cookie");
+                    String responseUrl = response.request().url().toString();
+                    for (String setCookie : setCookies) {
+                        CookieManager.getInstance().setCookie(responseUrl, setCookie);
+                    }
+                    if (!setCookies.isEmpty()) CookieManager.getInstance().flush();
+                } catch (Exception ignored) {
+                    // The player can still play public streams when WebView cookie storage is unavailable.
+                }
+                return response;
+            })
+            .build();
+
+        OkHttpDataSource.Factory dataSourceFactory = new OkHttpDataSource.Factory(networkClient);
+        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory);
         player = new ExoPlayer.Builder(activity)
             .setMediaSourceFactory(mediaSourceFactory)
             .build();
@@ -196,7 +214,6 @@ public final class WarisatMediaPlayer {
             .build();
         player.setAudioAttributes(audioAttributes, true);
         player.setHandleAudioBecomingNoisy(true);
-
         player.addListener(new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
