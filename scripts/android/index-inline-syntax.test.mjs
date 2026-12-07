@@ -24,10 +24,10 @@ test("all inline application scripts compile without syntax errors", () => {
 test("Media3 native player is wired into the generated Android activity", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  assert.match(patcher, /new WarisatMediaPlayer\\(this, getBridge\\(\\)\\)/);
-  assert.match(patcher, /"WarisatNativeMedia"/);
-  assert.match(patcher, /androidx\\.media3:media3-exoplayer-hls/);
-  assert.match(player, /new ExoPlayer\\.Builder\\(activity\\)/);
+  assert.ok(patcher.includes("new WarisatMediaPlayer(this, getBridge())"));
+  assert.ok(patcher.includes("WarisatNativeMedia"));
+  assert.ok(patcher.includes("androidx.media3:media3-exoplayer-hls"));
+  assert.ok(player.includes("new ExoPlayer.Builder(activity)"));
   assert.ok(player.includes("application/x-mpegURL"));
   assert.ok(player.includes("application/dash+xml"));
 });
