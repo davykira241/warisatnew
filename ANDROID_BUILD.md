@@ -52,7 +52,7 @@ Le workflow GitHub Actions **Build WariSat Android APK** effectue ces étapes et
 
 Sur Android, KO, VA, HU et Films sont ouverts comme pages principales dans une WebView native gérée par `@capgo/capacitor-inappbrowser`, et non dans une iframe. La WebView native est placée derrière l'interface Capacitor : WariSat garde donc son menu au premier plan, redimensionne la zone du serveur lorsque le menu se masque/réapparaît et lui transmet les gestes tactiles. Les fenêtres secondaires HTTP(S) sont conservées comme WebViews gérées par WariSat, y compris lorsqu'un lecteur s'ouvre sur un domaine vidéo différent. Une liste de domaines publicitaires connus est filtrée ; les schémas non HTTP(S) sont refusés. Les fenêtres de lecteur restent dans l'application et leur fermeture restaure la page parent. La politique est testée dans `scripts/android/popup-policy.test.mjs`. Le réglage « Protection WariSat » active également un filtrage réseau Android initial sur 19 domaines publicitaires connus via les règles natives `outboundProxyRules`. Ce premier niveau est volontairement partiel : les sous-catégories, filtres cosmétiques, listes actualisables et statistiques détaillées ne sont pas encore disponibles sur Android.
 
-Sur Desktop, Films conserve sa `WebContentsView` Electron native. MPV et le VPN WireGuard natif Windows ne sont pas embarqués dans cette version Android; la lecture directe dépend des codecs, des capacités du WebView Android et des autorisations du serveur.
+Sur Desktop, Films conserve sa `WebContentsView` Electron native et MPV. Sur Android, un lecteur natif Media3/ExoPlayer (HLS, DASH et formats progressifs compatibles) est maintenant intégré pour les URL directes, avec commandes tactiles/D-pad et retour à la page serveur. Le lecteur du site reste prioritaire pour les sessions Web complexes et les contenus DRM. Le lecteur natif accepte HTTPS par défaut ; l'option explicite « Autoriser les flux HTTP non chiffrés » permet les flux HTTP au prix d'un risque d'interception/modification. Cette option est désactivée par défaut. Le VPN WireGuard Windows n'est toujours pas embarqué dans Android.
 
 ## Configuration et limites
 
@@ -66,3 +66,8 @@ Le dossier `android/` est généré par `npx cap add android` et est volontairem
 ## Architecture cible V1
 
 Voir [`docs/ANDROID_ARCHITECTURE_V1.md`](docs/ANDROID_ARCHITECTURE_V1.md) pour les domaines Browser, Media, Adblock et VPN, la stratégie de repli des lecteurs, les décisions de sécurité et les critères d'acceptation par phase.
+
+
+## Lecteur natif Media3
+
+La chaîne Android ajoute Media3 **1.11.1** (ExoPlayer, HLS, DASH et UI). Le bouton « Lecteur WariSat » permet de saisir une URL directe ; le lecteur s'affiche en plein écran natif, reçoit les commandes D-pad et se ferme avec Retour pour retrouver le serveur. Les URL HTTP sont refusées tant que l'utilisateur n'a pas activé l'option non chiffrée dans le lecteur. La construction CI valide l'intégration Java/Gradle, mais la lecture réelle doit encore être vérifiée sur un téléphone et un téléviseur physiques.
