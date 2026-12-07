@@ -2464,26 +2464,48 @@
                 ) return;
                 const edgeLimit = Math.max(64, Math.round(window.innerHeight * 0.035));
                 if (event.clientY <= edgeLimit) {
-                    topEdgePointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+                    // Un simple tap dans la partie supérieure doit rester utilisable.
+                    // Le geste n'est capturé qu'après confirmation d'un vrai swipe vertical.
+                    topEdgePointer = {
+                        id: event.pointerId,
+                        x: event.clientX,
+                        y: event.clientY,
+                        claimed: false
+                    };
+                }
+            }, { passive: true, capture: true });
+
+            document.addEventListener('pointermove', event => {
+                if (!topEdgePointer || event.pointerId !== topEdgePointer.id || topEdgePointer.claimed) return;
+                const deltaY = event.clientY - topEdgePointer.y;
+                const deltaX = event.clientX - topEdgePointer.x;
+                if (deltaY >= 14 && deltaY > Math.abs(deltaX) * 1.15) {
+                    topEdgePointer.claimed = true;
+                    const viewport = document.getElementById('browser-viewport');
+                    const rect = viewport?.getBoundingClientRect();
+                    if (rect && window.WarisatAndroidBrowser?.isOpen?.()) {
+                        void window.WarisatAndroidBrowser.dispatchInput({
+                            type: 'touchcancel',
+                            x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+                            y: Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+                        });
+                    }
                     event.preventDefault();
                     event.stopPropagation();
                 }
-            }, { passive: false, capture: true });
-
-            document.addEventListener('pointermove', event => {
-                if (!topEdgePointer || event.pointerId !== topEdgePointer.id) return;
-                event.preventDefault();
-                event.stopPropagation();
             }, { passive: false, capture: true });
 
             document.addEventListener('pointerup', event => {
                 if (!topEdgePointer || event.pointerId !== topEdgePointer.id) return;
                 const deltaY = event.clientY - topEdgePointer.y;
                 const deltaX = event.clientX - topEdgePointer.x;
+                const claimed = topEdgePointer.claimed;
                 topEdgePointer = null;
-                event.preventDefault();
-                event.stopPropagation();
-                if (deltaY >= 48 && Math.abs(deltaX) <= 140) showTVMenu(true);
+                if (claimed) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (deltaY >= 48 && Math.abs(deltaX) <= 140) showTVMenu(true);
+                }
             }, { passive: false, capture: true });
 
             document.addEventListener('pointercancel', event => {
