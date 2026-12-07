@@ -48,6 +48,38 @@
         #browser-viewport {
             transition: top 220ms ease;
         }
+
+        /* Le conteneur sert de surface de capture pour le WebView Android :
+           les gestes sont relayés au WebView natif, pas scrollés par la page hôte. */
+        html.android-native-browser-active #browser-viewport {
+            touch-action: none;
+            overscroll-behavior: contain;
+        }
+
+        .tv-nav-scroll {
+            touch-action: pan-x;
+            overscroll-behavior-x: contain;
+            -webkit-overflow-scrolling: touch;
+            scroll-behavior: smooth;
+        }
+
+        @media (pointer: coarse) {
+            #auth-screen,
+            #subscription-screen,
+            #admin-panel,
+            #tv-settings-drawer,
+            #vypn-drawer {
+                -webkit-overflow-scrolling: touch;
+                overscroll-behavior-y: contain;
+                touch-action: pan-y;
+            }
+
+            #tv-top-bar button,
+            #tv-settings-drawer button,
+            #vypn-drawer button {
+                touch-action: manipulation;
+            }
+        }
         #tv-interface.menu-collapsed #browser-viewport {
             /* Le serveur occupe toute la hauteur quand le menu est masqué. */
             top: 0;
