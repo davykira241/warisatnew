@@ -2451,6 +2451,44 @@
 
         function initMobileNavigationControls() {
             let topEdgeTouch = null;
+            let topEdgePointer = null;
+
+            // Le WebView natif est piloté par Pointer Events. On intercepte donc
+            // aussi le geste de bord supérieur en capture, avant son transfert
+            // vers la page distante, afin de pouvoir toujours rouvrir la barre.
+            document.addEventListener('pointerdown', event => {
+                if (
+                    event.pointerType !== 'touch' ||
+                    !menuHidden ||
+                    document.getElementById('tv-interface')?.classList.contains('hidden')
+                ) return;
+                const edgeLimit = Math.max(64, Math.round(window.innerHeight * 0.035));
+                if (event.clientY <= edgeLimit) {
+                    topEdgePointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            }, { passive: false, capture: true });
+
+            document.addEventListener('pointermove', event => {
+                if (!topEdgePointer || event.pointerId !== topEdgePointer.id) return;
+                event.preventDefault();
+                event.stopPropagation();
+            }, { passive: false, capture: true });
+
+            document.addEventListener('pointerup', event => {
+                if (!topEdgePointer || event.pointerId !== topEdgePointer.id) return;
+                const deltaY = event.clientY - topEdgePointer.y;
+                const deltaX = event.clientX - topEdgePointer.x;
+                topEdgePointer = null;
+                event.preventDefault();
+                event.stopPropagation();
+                if (deltaY >= 48 && Math.abs(deltaX) <= 140) showTVMenu(true);
+            }, { passive: false, capture: true });
+
+            document.addEventListener('pointercancel', event => {
+                if (topEdgePointer?.id === event.pointerId) topEdgePointer = null;
+            }, { passive: true, capture: true });
 
             // Le menu est totalement masqué. Un glissement vers le bas depuis
             // le bord supérieur (zone de la barre système) le fait réapparaître.
@@ -2541,7 +2579,9 @@
                     const nextIndex = activeIndex < 0
                         ? 0
                         : (activeIndex + delta + controls.length) % controls.length;
-                    controls[nextIndex]?.focus({ preventScroll: true });
+                    const nextControl = controls[nextIndex];
+                    nextControl?.focus({ preventScroll: true });
+                    nextControl?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
                     return;
                 }
 
