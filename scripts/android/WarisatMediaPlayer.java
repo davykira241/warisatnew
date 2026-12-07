@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -17,14 +19,22 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
 
+import java.io.IOException;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Native Media3 player used for direct, user-selected media URLs.
@@ -43,6 +53,8 @@ public final class WarisatMediaPlayer {
     private ExoPlayer player;
     private String activeUrl = "";
     private String activeTitle = "WariSat";
+    private volatile String activeReferer = "";
+    private volatile boolean allowHttpForActivePlayback = false;
     private boolean visible = false;
 
     public WarisatMediaPlayer(Activity activity, Bridge bridge) {
@@ -50,11 +62,11 @@ public final class WarisatMediaPlayer {
         this.bridge = bridge;
     }
 
-    public void play(String rawUrl, String title, boolean allowHttp) {
-        activity.runOnUiThread(() -> startPlayback(rawUrl, title, allowHttp));
+    public void play(String rawUrl, String title, boolean allowHttp, String referer) {
+        activity.runOnUiThread(() -> startPlayback(rawUrl, title, allowHttp, referer));
     }
 
-    private void startPlayback(String rawUrl, String title, boolean allowHttp) {
+    private void startPlayback(String rawUrl, String title, boolean allowHttp, String referer) {
         if (rawUrl == null || rawUrl.trim().isEmpty()) {
             emit("error", "error", "L’adresse du flux est vide.");
             return;
@@ -80,6 +92,8 @@ public final class WarisatMediaPlayer {
 
         activeUrl = uri.toString();
         activeTitle = title == null || title.trim().isEmpty() ? "WariSat" : title.trim();
+        activeReferer = isHttpUrl(referer) ? referer.trim() : "";
+        allowHttpForActivePlayback = allowHttp;
 
         try {
             ensurePlayerView();
@@ -125,7 +139,49 @@ public final class WarisatMediaPlayer {
     private void ensurePlayer() {
         if (player != null) return;
 
-        player = new ExoPlayer.Builder(activity).build();
+        String userAgent;
+        try {
+            userAgent = WebSettings.getDefaultUserAgent(activity);
+        } catch (Exception ignored) {
+            userAgent = "WariSat Android Media3";
+        }
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(30000)
+            .setAllowCrossProtocolRedirects(false);
+        DefaultDataSource.Factory upstreamFactory = new DefaultDataSource.Factory(activity, httpFactory);
+        ResolvingDataSource.Factory resolvingFactory = new ResolvingDataSource.Factory(
+            upstreamFactory,
+            dataSpec -> {
+                String requestScheme = dataSpec.uri.getScheme();
+                if ("http".equalsIgnoreCase(requestScheme) && !allowHttpForActivePlayback) {
+                    throw new IOException("Un segment du flux tente d’utiliser HTTP non chiffré. Active l’autorisation HTTP pour continuer.");
+                }
+
+                Map<String, String> requestHeaders = new HashMap<>(dataSpec.httpRequestHeaders);
+                try {
+                    String cookies = CookieManager.getInstance().getCookie(dataSpec.uri.toString());
+                    if (cookies != null && !cookies.isEmpty()) requestHeaders.put("Cookie", cookies);
+                } catch (Exception ignored) {
+                    // Playback remains available for public media URLs without WebView cookies.
+                }
+
+                String referer = activeReferer;
+                if (isHttpUrl(referer)) {
+                    requestHeaders.put("Referer", referer);
+                    Uri sourceUri = Uri.parse(referer);
+                    if (sourceUri.getScheme() != null && sourceUri.getAuthority() != null) {
+                        requestHeaders.put("Origin", sourceUri.getScheme() + "://" + sourceUri.getAuthority());
+                    }
+                }
+                return dataSpec.withRequestHeaders(requestHeaders);
+            }
+        );
+        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(resolvingFactory);
+        player = new ExoPlayer.Builder(activity)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build();
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -222,6 +278,12 @@ public final class WarisatMediaPlayer {
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
         overlay.bringToFront();
+    }
+
+    private boolean isHttpUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        Uri uri = Uri.parse(value.trim());
+        return "https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme());
     }
 
     public void pause() {
