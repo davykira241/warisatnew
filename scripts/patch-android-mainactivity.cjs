@@ -279,6 +279,9 @@ public class MainActivity extends BridgeActivity {
                 return true;
             }
             if (warisatMediaPlayer.dispatchKeyEvent(event)) return true;
+            // Do not leak TV D-pad/media commands into the WariSat toolbar while
+            // the native player owns the screen.
+            if (getWarisatRemoteKey(event.getKeyCode()) != null) return true;
         }
 
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
