@@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
@@ -53,6 +54,12 @@ public final class WarisatMediaPlayer {
     private PlayerView playerView;
     private ImageButton closeButton;
     private ExoPlayer player;
+    private DefaultTrackSelector trackSelector;
+    private String preferredAspectRatio = "screen";
+    private int maximumVideoWidth = 1920;
+    private int maximumVideoHeight = 1080;
+    private int lastAppliedPlayerWidth = -1;
+    private int lastAppliedPlayerHeight = -1;
     private String activeUrl = "";
     private String activeTitle = "WariSat";
     private volatile String activeReferer = "";
@@ -67,6 +74,88 @@ public final class WarisatMediaPlayer {
 
     public void play(String rawUrl, String title, boolean allowHttp, String referer) {
         activity.runOnUiThread(() -> startPlayback(rawUrl, title, allowHttp, referer));
+    }
+
+    public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight) {
+        activity.runOnUiThread(() -> {
+            preferredAspectRatio = normalizeAspectRatio(aspectRatio);
+            if (maxWidth >= 320 && maxWidth <= 7680) maximumVideoWidth = maxWidth;
+            if (maxHeight >= 240 && maxHeight <= 4320) maximumVideoHeight = maxHeight;
+            if (trackSelector != null) {
+                trackSelector.setParameters(trackSelector.buildUponParameters()
+                    .setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)
+                    .build());
+            }
+            applyPlayerLayout();
+        });
+    }
+
+    private String normalizeAspectRatio(String value) {
+        if (value == null) return "screen";
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        switch (normalized) {
+            case "auto":
+            case "screen":
+            case "16:9":
+            case "16:10":
+            case "21:9":
+            case "4:3":
+            case "19:9":
+            case "19:10":
+                return normalized;
+            default:
+                return "screen";
+        }
+    }
+
+    private float getPreferredAspectRatio(int availableWidth, int availableHeight) {
+        switch (preferredAspectRatio) {
+            case "16:9": return 16f / 9f;
+            case "16:10": return 16f / 10f;
+            case "21:9": return 21f / 9f;
+            case "4:3": return 4f / 3f;
+            case "19:9": return 19f / 9f;
+            case "19:10": return 19f / 10f;
+            case "screen":
+            default:
+                return availableHeight > 0 ? (float) availableWidth / (float) availableHeight : 16f / 9f;
+        }
+    }
+
+    private void applyPlayerLayout() {
+        if (overlay == null || playerView == null) return;
+        int availableWidth = overlay.getWidth();
+        int availableHeight = overlay.getHeight();
+        if (availableWidth <= 0 || availableHeight <= 0) return;
+
+        FrameLayout.LayoutParams params;
+        if ("auto".equals(preferredAspectRatio)) {
+            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+            params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            );
+        } else {
+            float targetRatio = getPreferredAspectRatio(availableWidth, availableHeight);
+            int targetWidth;
+            int targetHeight;
+            if (((float) availableWidth / availableHeight) > targetRatio) {
+                targetHeight = availableHeight;
+                targetWidth = Math.max(1, Math.round(targetHeight * targetRatio));
+            } else {
+                targetWidth = availableWidth;
+                targetHeight = Math.max(1, Math.round(targetWidth / targetRatio));
+            }
+            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+            params = new FrameLayout.LayoutParams(targetWidth, targetHeight, Gravity.CENTER);
+        }
+
+        if (params.width != lastAppliedPlayerWidth || params.height != lastAppliedPlayerHeight) {
+            lastAppliedPlayerWidth = params.width;
+            lastAppliedPlayerHeight = params.height;
+            playerView.setLayoutParams(params);
+        }
     }
 
     private void startPlayback(String rawUrl, String title, boolean allowHttp, String referer) {
@@ -108,6 +197,9 @@ public final class WarisatMediaPlayer {
             playerAllowsHttp = allowHttp;
             ensurePlayer();
             playerView.setPlayer(player);
+            lastAppliedPlayerWidth = -1;
+            lastAppliedPlayerHeight = -1;
+            applyPlayerLayout();
             overlay.setKeepScreenOn(true);
             overlay.setVisibility(View.VISIBLE);
             overlay.bringToFront();
@@ -209,7 +301,12 @@ public final class WarisatMediaPlayer {
 
         OkHttpDataSource.Factory dataSourceFactory = new OkHttpDataSource.Factory(networkClient);
         DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory);
+        trackSelector = new DefaultTrackSelector(activity);
+        trackSelector.setParameters(trackSelector.buildUponParameters()
+            .setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)
+            .build());
         player = new ExoPlayer.Builder(activity)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(mediaSourceFactory)
             .build();
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -284,7 +381,7 @@ public final class WarisatMediaPlayer {
         playerView.setControllerHideOnTouch(true);
         playerView.setControllerShowTimeoutMs(6000);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
         playerView.setKeepContentOnPlayerReset(true);
         playerView.setKeepScreenOn(true);
 
@@ -293,6 +390,14 @@ public final class WarisatMediaPlayer {
             ViewGroup.LayoutParams.MATCH_PARENT
         );
         overlay.addView(playerView, playerParams);
+        overlay.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+                lastAppliedPlayerWidth = -1;
+                lastAppliedPlayerHeight = -1;
+                applyPlayerLayout();
+            }
+        });
+        overlay.post(this::applyPlayerLayout);
 
         closeButton = new ImageButton(activity);
         closeButton.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
@@ -390,6 +495,9 @@ public final class WarisatMediaPlayer {
             overlay.setVisibility(View.GONE);
         }
         visible = false;
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).setWarisatImmersiveMode(false);
+        }
         emit("closed", "closed", null);
     }
 
@@ -400,6 +508,7 @@ public final class WarisatMediaPlayer {
                 player.release();
                 player = null;
             }
+            trackSelector = null;
             if (overlay != null) {
                 ViewGroup parent = (ViewGroup) overlay.getParent();
                 if (parent != null) parent.removeView(overlay);
