@@ -488,7 +488,7 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
 }
 
 
-let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
 if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
     const viewportAnchor = '_webView.getSettings().setUseWideViewPort(true);';
     if (!inAppBrowserDialog.includes(viewportAnchor)) {
