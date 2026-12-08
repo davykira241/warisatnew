@@ -8,7 +8,13 @@ const BLOCKED_POPUP_HOSTS = Object.freeze([
   "casalemedia.com", "demdex.net", "flashtalking.com", "moatads.com",
   "smartadserver.com", "teads.tv", "yieldmo.com", "zedo.com",
   "mgid.com", "revcontent.com", "media.net", "scorecardresearch.com",
-  "quantserve.com"
+  "quantserve.com",
+  "adform.net", "adroll.com", "adskeeper.com", "advertising.com",
+  "bidvertiser.com", "clickadu.com", "clickaine.com", "exdynsrv.com",
+  "hilltopads.net", "monetag.com", "onclkds.com", "onclickalgo.com",
+  "propellerclick.com", "pushground.com", "trafficstars.com",
+  "triplelift.com", "undertone.com", "vidoomy.com", "sharethrough.com",
+  "springserve.com", "spotx.tv", "acp-ad.com", "ad-maven.com"
 ]);
 
 function isHostOrSubdomain(hostname, domain) {
