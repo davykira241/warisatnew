@@ -396,7 +396,7 @@ if (!inAppBrowserGradle.includes('com.squareup.okhttp3:okhttp:')) {
     // buildscript classpath dependencies are valid. Inject into the module
     // dependencies block that appears after the Android library plugin.
     const modulePluginIndex = inAppBrowserGradle.indexOf("apply plugin: 'com.android.library'");
-    const dependenciesMatches = [...inAppBrowserGradle.matchAll(/\\bdependencies\\s*\\{/g)];
+    const dependenciesMatches = [...inAppBrowserGradle.matchAll(/\bdependencies\s*\{/g)];
     const moduleDependencies = dependenciesMatches.find((match) =>
         modulePluginIndex >= 0 && match.index > modulePluginIndex
     );
@@ -405,7 +405,7 @@ if (!inAppBrowserGradle.includes('com.squareup.okhttp3:okhttp:')) {
     }
     const insertionPoint = moduleDependencies.index + moduleDependencies[0].length;
     inAppBrowserGradle = inAppBrowserGradle.slice(0, insertionPoint) +
-        "\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
+        "\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
         inAppBrowserGradle.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
 }
