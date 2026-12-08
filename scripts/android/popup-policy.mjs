@@ -63,7 +63,7 @@ export function classifyAndroidPopup(rawUrl, baseUrl) {
 export function buildAndroidAdblockRules(enabled) {
   const rules = enabled
     ? BLOCKED_POPUP_HOSTS.map(domain => ({
-        urlRegex: "^https?://([a-z0-9-]+\\.)*" + domain.split(".").join("\\\\.") + "(?::[0-9]+)?(?:/|\\?|#|$)",
+        urlRegex: "^https?://([a-z0-9-]+\\.)*" + domain.split(".").join("\\.") + "(?::[0-9]+)?(?:/|\\?|#|$)",
         action: "cancel"
       }))
     : [];
