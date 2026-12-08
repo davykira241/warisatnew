@@ -3,7 +3,12 @@ const BLOCKED_POPUP_HOSTS = Object.freeze([
   "adservice.google.com", "adnxs.com", "pubmatic.com", "openx.net",
   "rubiconproject.com", "criteo.com", "taboola.com", "outbrain.com",
   "popads.net", "popcash.net", "propellerads.com", "exoclick.com",
-  "trafficjunky.com", "adsterra.com", "juicyads.com", "onclickads.net"
+  "trafficjunky.com", "adsterra.com", "juicyads.com", "onclickads.net",
+  "adcolony.com", "adsrvr.org", "appnexus.com", "bidswitch.net",
+  "casalemedia.com", "demdex.net", "flashtalking.com", "moatads.com",
+  "smartadserver.com", "teads.tv", "yieldmo.com", "zedo.com",
+  "mgid.com", "revcontent.com", "media.net", "scorecardresearch.com",
+  "quantserve.com"
 ]);
 
 function isHostOrSubdomain(hostname, domain) {
@@ -56,11 +61,21 @@ export function classifyAndroidPopup(rawUrl, baseUrl) {
  * The list is deliberately conservative: unknown domains and media CDNs remain allowed.
  */
 export function buildAndroidAdblockRules(enabled) {
-  if (!enabled) return [];
-  return BLOCKED_POPUP_HOSTS.map(domain => ({
-    urlRegex: "^https?://([a-z0-9-]+\\.)*" + domain.split(".").join("\\.") + "(?::[0-9]+)?(?:/|\\?|#|$)",
-    action: "cancel"
-  }));
+  const rules = enabled
+    ? BLOCKED_POPUP_HOSTS.map(domain => ({
+        urlRegex: "^https?://([a-z0-9-]+\\.)*" + domain.split(".").join("\\\\.") + "(?::[0-9]+)?(?:/|\\?|#|$)",
+        action: "cancel"
+      }))
+    : [];
+
+  // The final CONTINUE rule keeps all other HTTP(S) requests on the native
+  // OkHttp transport, so WariSat's DoH resolver is used even when ad blocking
+  // is off. Keep it last so it cannot shadow the ad-domain CANCEL rules.
+  rules.push({
+    urlRegex: "^https?://.*$",
+    action: "continue"
+  });
+  return rules;
 }
 
 export { BLOCKED_POPUP_HOSTS };

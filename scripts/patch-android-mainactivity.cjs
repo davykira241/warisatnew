@@ -39,6 +39,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -58,6 +59,14 @@ public class MainActivity extends BridgeActivity {
         }
 
         if (getBridge() != null && getBridge().getWebView() != null) {
+            WebSettings hostWebSettings = getBridge().getWebView().getSettings();
+            hostWebSettings.setUseWideViewPort(true);
+            hostWebSettings.setLoadWithOverviewMode(false);
+            hostWebSettings.setTextZoom(100);
+            hostWebSettings.setSupportZoom(false);
+            hostWebSettings.setBuiltInZoomControls(false);
+            hostWebSettings.setDisplayZoomControls(false);
+
             getBridge().getWebView().addJavascriptInterface(
                 new WarisatNativeUI(),
                 "WarisatNativeUI"
@@ -391,21 +400,25 @@ if (!fs.existsSync(inAppBrowserDialogPath) || !fs.existsSync(inAppBrowserGradleP
 }
 
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
-if (!inAppBrowserGradle.includes('com.squareup.okhttp3:okhttp:')) {
-    // The first dependencies block may belong to buildscript, where only
-    // buildscript classpath dependencies are valid. Inject into the module
-    // dependencies block that appears after the Android library plugin.
+const okhttpDependencies = [
+    "implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
+    "implementation 'com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0'"
+];
+const missingOkhttpDependencies = okhttpDependencies.filter(dependency => {
+    const artifact = dependency.match(/com\.squareup\.okhttp3:([^:]+):/)[1];
+    return !inAppBrowserGradle.includes('com.squareup.okhttp3:' + artifact + ':');
+});
+if (missingOkhttpDependencies.length > 0) {
+    // Select the module dependency block after the Android library plugin,
+    // never the buildscript.dependencies block above it.
     const modulePluginIndex = inAppBrowserGradle.indexOf("apply plugin: 'com.android.library'");
-    const dependenciesMatches = [...inAppBrowserGradle.matchAll(/\bdependencies\s*\{/g)];
-    const moduleDependencies = dependenciesMatches.find((match) =>
-        modulePluginIndex >= 0 && match.index > modulePluginIndex
-    );
-    if (!moduleDependencies) {
+    const moduleDependenciesIndex = inAppBrowserGradle.indexOf('dependencies {', modulePluginIndex);
+    if (modulePluginIndex < 0 || moduleDependenciesIndex < 0) {
         throw new Error('Bloc dependencies du module Android introuvable dans InAppBrowser.');
     }
-    const insertionPoint = moduleDependencies.index + moduleDependencies[0].length;
+    const insertionPoint = moduleDependenciesIndex + 'dependencies {'.length;
     inAppBrowserGradle = inAppBrowserGradle.slice(0, insertionPoint) +
-        "\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
+        "\n    " + missingOkhttpDependencies.join("\n    ") +
         inAppBrowserGradle.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
 }
@@ -471,6 +484,25 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
     // WARISAT_DNS_V1
 `;
     inAppBrowserDialog = inAppBrowserDialog.slice(0, methodStart) + dnsAwareMethod + inAppBrowserDialog.slice(methodEnd);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+
+let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
+    const viewportAnchor = '_webView.getSettings().setUseWideViewPort(true);';
+    if (!inAppBrowserDialog.includes(viewportAnchor)) {
+        throw new Error('Réglages de viewport du WebView InAppBrowser introuvables.');
+    }
+    inAppBrowserDialog = inAppBrowserDialog.replace(viewportAnchor, `${viewportAnchor}
+        _webView.getSettings().setLoadWithOverviewMode(false);
+        _webView.getSettings().setTextZoom(100);
+        _webView.getSettings().setSupportZoom(false);
+        _webView.getSettings().setBuiltInZoomControls(false);
+        _webView.getSettings().setDisplayZoomControls(false);
+        // Compatibility for legacy sites that mix HTTPS pages and HTTP media.
+        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        // WARISAT_VIEWPORT_MIXED_V1`);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 

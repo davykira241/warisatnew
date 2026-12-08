@@ -6,7 +6,6 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.net.IDN;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +17,9 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Dns;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
+import okhttp3.dnsoverhttps.DnsOverHttps;
 
 /**
  * DNS resolver for WariSat's native request path.
@@ -33,6 +34,21 @@ public final class WarisatDnsResolver implements Dns {
     private static final int MAX_PACKET_SIZE = 4096;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final List<InetAddress> DNS_SERVERS = createServers();
+
+    // HTTPS DNS is tried first because some mobile operators filter direct UDP/53.
+    // The literal IP avoids needing DNS to reach the DNS-over-HTTPS endpoint itself.
+    private static final OkHttpClient DOH_TRANSPORT = new OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .writeTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
+        .build();
+    private static final Dns DNS_OVER_HTTPS = new DnsOverHttps.Builder()
+        .client(DOH_TRANSPORT)
+        .url(HttpUrl.get("https://1.1.1.1/dns-query"))
+        .post(true)
+        .build();
+
     private static final OkHttpClient HTTP_CLIENT = new OkHttpClient.Builder()
         .dns(new WarisatDnsResolver())
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -68,6 +84,15 @@ public final class WarisatDnsResolver implements Dns {
             asciiHost = IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES);
         } catch (IllegalArgumentException error) {
             throw new UnknownHostException("Nom de domaine invalide: " + host);
+        }
+
+        // First try Cloudflare DNS-over-HTTPS (TCP/443), which usually works on
+        // cellular networks where arbitrary UDP/53 traffic may be filtered.
+        try {
+            List<InetAddress> secure = DNS_OVER_HTTPS.lookup(asciiHost);
+            if (secure != null && !secure.isEmpty()) return secure;
+        } catch (UnknownHostException | RuntimeException ignored) {
+            // Continue with the explicitly requested public and LAN DNS resolvers.
         }
 
         Set<InetAddress> resolved = new LinkedHashSet<>();

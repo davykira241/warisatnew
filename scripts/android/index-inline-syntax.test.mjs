@@ -40,11 +40,18 @@ test("Android native DNS resolver supports Google DNS, LAN DNS and system fallba
   const dns = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  assert.ok(dns.includes("DnsOverHttps"));
+  assert.ok(dns.includes("https://1.1.1.1/dns-query"));
   assert.ok(dns.includes("8, 8, 8, 8"));
   assert.ok(dns.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
   assert.ok(dns.includes("Dns.SYSTEM.lookup(host)"));
   assert.ok(dns.includes("new DatagramSocket()"));
   assert.ok(patcher.includes("WARISAT_DNS_V1"));
+  assert.ok(patcher.includes("okhttp-dnsoverhttps:4.12.0"));
+  assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
+  assert.ok(patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
+  assert.ok(patcher.includes("setLoadWithOverviewMode(false)"));
+  assert.ok(patcher.includes("setTextZoom(100)"));
   assert.ok(patcher.includes("WarisatDnsResolver.java"));
   assert.ok(player.includes(".dns(new WarisatDnsResolver())"));
 });
@@ -80,4 +87,16 @@ test("native Media3 scopes cookies to each redirect request and enforces HTTP co
   assert.ok(player.includes("!allowHttpForActivePlayback"));
   assert.ok(player.includes("followSslRedirects(allowHttpForActivePlayback)"));
   assert.ok(patcher.includes("media3-datasource-okhttp"));
+});
+
+test("Android native adblock rules keep DNS proxy active and preserve video hosts", () => {
+  const policy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/popup-policy.mjs"), "utf8");
+  assert.ok(policy.includes('urlRegex: "^https?://.*$"'));
+  assert.ok(policy.includes('action: "continue"'));
+  assert.ok(policy.indexOf('action: "continue"') > policy.indexOf('action: "cancel"'));
+});
+
+test("Android app keeps text sizing proportional to the device viewport", () => {
+  assert.match(html, /-webkit-text-size-adjust:\s*100%/);
+  assert.match(html, /text-size-adjust:\s*100%/);
 });
