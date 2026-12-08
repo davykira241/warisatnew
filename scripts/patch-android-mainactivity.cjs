@@ -120,6 +120,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight) {
+            if (warisatMediaPlayer != null) {
+                warisatMediaPlayer.setDisplaySettings(aspectRatio, maxWidth, maxHeight);
+            }
+        }
+
+        @JavascriptInterface
         public void close() {
             if (warisatMediaPlayer != null) warisatMediaPlayer.close();
         }
