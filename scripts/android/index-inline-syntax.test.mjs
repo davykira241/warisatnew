@@ -116,3 +116,41 @@ test("Android phone UI and remote pages use fitted viewport sizing", () => {
   assert.match(html, /#browser-viewport\s*\{[^}]*top:\s*48px/s);
   assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
 });
+
+test("Android player exposes selectable aspect ratios and maximum stream resolutions", () => {
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  const mediaBridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-media-entry.js"), "utf8");
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  for (const ratio of ["screen", "auto", "16:9", "16:10", "21:9", "4:3", "19:9", "19:10"]) {
+    assert.ok(html.includes(`<option value="${ratio}">`), `Missing video aspect option: ${ratio}`);
+    assert.ok(player.includes(`case "${ratio}"`) || player.includes(`case "${ratio}":`) || player.includes(`"${ratio}".equals(preferredAspectRatio)`));
+  }
+  for (const resolution of ["1280x720", "1366x768", "1920x1080", "2560x1440"]) {
+    assert.ok(html.includes(`value="${resolution}"`), `Missing resolution option: ${resolution}`);
+    assert.ok(mediaBridge.includes(`"${resolution}"`), `Missing JS resolution mapping: ${resolution}`);
+  }
+  assert.ok(player.includes("DefaultTrackSelector"));
+  assert.ok(player.includes(".setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)"));
+  assert.ok(player.includes("AspectRatioFrameLayout.RESIZE_MODE_ZOOM"));
+  assert.ok(player.includes("AspectRatioFrameLayout.RESIZE_MODE_FIT"));
+  assert.ok(patcher.includes("public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight)"));
+  assert.ok(html.includes("settings.videoAspect || 'screen'"));
+  assert.ok(html.includes("settings.videoResolution || '1920x1080'"));
+});
+
+test("Android TV server WebView requests desktop layout while phones keep their normal user agent", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("WARISAT_ANDROID_TV_DESKTOP_UA_V1"));
+  assert.ok(patcher.includes('hasSystemFeature("android.software.leanback")'));
+  assert.ok(patcher.includes("Windows NT 10.0; Win64; x64"));
+  assert.ok(patcher.includes("setUserAgentString(desktopUserAgent)"));
+  assert.ok(patcher.includes("setUseWideViewPort(true)"));
+  assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
+});
+
+test("Android TV video display preferences are exposed only in Android settings", () => {
+  assert.ok(html.includes('id="android-video-display-settings"'));
+  assert.ok(html.includes("displaySettings.classList.toggle('hidden', !isAndroid)"));
+  assert.ok(html.includes("updateTVSetting('videoAspect', this.value)"));
+  assert.ok(html.includes("updateTVSetting('videoResolution', this.value)"));
+});
