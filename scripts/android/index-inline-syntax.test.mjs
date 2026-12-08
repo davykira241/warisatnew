@@ -96,7 +96,23 @@ test("Android native adblock rules keep DNS proxy active and preserve video host
   assert.ok(policy.indexOf('action: "continue"') > policy.indexOf('action: "cancel"'));
 });
 
-test("Android app keeps text sizing proportional to the device viewport", () => {
+test("Android media requests bypass the buffered native proxy while ad rules stay in front", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("WARISAT_MEDIA_PROXY_BYPASS_V1"));
+  assert.ok(patcher.includes("shouldBypassWarisatMediaProxy(request)"));
+  assert.ok(patcher.includes('name.equalsIgnoreCase("Range")'));
+  assert.ok(patcher.includes('accept.contains("video/")'));
+  assert.ok(patcher.includes('".m3u8 .mpd .mp4'));
+  assert.ok(patcher.indexOf("NativeProxyRule.Action.CANCEL") < patcher.indexOf("shouldBypassWarisatMediaProxy(request)"));
+  assert.ok(patcher.includes("return null;"));
+});
+
+test("Android phone UI and remote pages use fitted viewport sizing", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.match(html, /-webkit-text-size-adjust:\s*100%/);
   assert.match(html, /text-size-adjust:\s*100%/);
+  assert.match(html, /font-size:\s*14px/);
+  assert.match(html, /#tv-top-bar\s*\{[^}]*height:\s*48px/s);
+  assert.match(html, /#browser-viewport\s*\{[^}]*top:\s*48px/s);
+  assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
 });
