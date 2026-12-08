@@ -489,13 +489,71 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
 
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
+    const cancelAnchor = \`if (outboundRule != null && outboundRule.getAction() == NativeProxyRule.Action.CANCEL) {
+                            return createCanceledResponse();
+                        }\`;
+    if (!inAppBrowserDialog.includes(cancelAnchor)) {
+        throw new Error('Point d’insertion du contournement vidéo introuvable dans InAppBrowser.');
+    }
+
+    inAppBrowserDialog = inAppBrowserDialog.replace(cancelAnchor, \`\${cancelAnchor}
+                        // Les réponses natives sont entièrement mises en mémoire par le proxy.
+                        // Les ressources vidéo doivent rester sur le réseau normal du WebView
+                        // pour préserver le streaming progressif et les requêtes HTTP Range.
+                        if (shouldBypassWarisatMediaProxy(request)) {
+                            Log.d("WarisatMedia", "Streaming laissé au WebView natif : " + request.getUrl().getLastPathSegment());
+                            return null;
+                        }\`);
+
+    const nativeMethodAnchor = '    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {';
+    if (!inAppBrowserDialog.includes(nativeMethodAnchor)) {
+        throw new Error('Méthode native pour insérer la politique vidéo introuvable.');
+    }
+
+    const mediaPolicyMethod = \`    private boolean shouldBypassWarisatMediaProxy(WebResourceRequest request) {
+        if (request == null || request.getUrl() == null) return false;
+
+        Uri uri = request.getUrl();
+        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+        String mediaExtensions = ".m3u8 .mpd .mp4 .m4v .m4s .ts .mts .cmfv .cmfa .aac .m4a .mp3 .ogg .oga .wav .webm .mkv .mov .avi .flv .mpg .mpeg .vob";
+        for (String extension : mediaExtensions.split(" ")) {
+            if (path.endsWith(extension)) return true;
+        }
+
+        Map<String, String> headers = request.getRequestHeaders();
+        if (headers != null) {
+            for (Map.Entry<String, String> header : headers.entrySet()) {
+                String name = header.getKey() == null ? "" : header.getKey();
+                String value = header.getValue() == null ? "" : header.getValue();
+                if (name.equalsIgnoreCase("Range") && !value.trim().isEmpty()) return true;
+                if (name.equalsIgnoreCase("Accept")) {
+                    String accept = value.toLowerCase(Locale.ROOT);
+                    if (accept.contains("video/") || accept.contains("audio/") ||
+                        accept.contains("application/x-mpegurl") ||
+                        accept.contains("application/vnd.apple.mpegurl") ||
+                        accept.contains("application/dash+xml")) return true;
+                }
+            }
+        }
+
+        String query = uri.getEncodedQuery() == null ? "" : uri.getEncodedQuery().toLowerCase(Locale.ROOT);
+        return query.matches(".*(?:format|type|mime|output)=(?:hls|mpegurl|m3u8|dash|mpd|mp4|video)(?:&|$).*");
+    }
+    // WARISAT_MEDIA_PROXY_BYPASS_V1
+
+\`;
+    inAppBrowserDialog = inAppBrowserDialog.replace(nativeMethodAnchor, mediaPolicyMethod + nativeMethodAnchor);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
     const viewportAnchor = '_webView.getSettings().setUseWideViewPort(true);';
     if (!inAppBrowserDialog.includes(viewportAnchor)) {
         throw new Error('Réglages de viewport du WebView InAppBrowser introuvables.');
     }
     inAppBrowserDialog = inAppBrowserDialog.replace(viewportAnchor, `${viewportAnchor}
-        _webView.getSettings().setLoadWithOverviewMode(false);
+        _webView.getSettings().setLoadWithOverviewMode(true);
         _webView.getSettings().setTextZoom(100);
         _webView.getSettings().setSupportZoom(false);
         _webView.getSettings().setBuiltInZoomControls(false);
