@@ -392,11 +392,20 @@ if (!fs.existsSync(inAppBrowserDialogPath) || !fs.existsSync(inAppBrowserGradleP
 
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
 if (!inAppBrowserGradle.includes('com.squareup.okhttp3:okhttp:')) {
-    const dependenciesIndex = inAppBrowserGradle.indexOf('dependencies {');
-    if (dependenciesIndex < 0) throw new Error('Bloc dependencies introuvable dans le module InAppBrowser.');
-    const insertionPoint = inAppBrowserGradle.indexOf('{', dependenciesIndex) + 1;
+    // The first dependencies block may belong to buildscript, where only
+    // buildscript classpath dependencies are valid. Inject into the module
+    // dependencies block that appears after the Android library plugin.
+    const modulePluginIndex = inAppBrowserGradle.indexOf("apply plugin: 'com.android.library'");
+    const dependenciesMatches = [...inAppBrowserGradle.matchAll(/\\bdependencies\\s*\\{/g)];
+    const moduleDependencies = dependenciesMatches.find((match) =>
+        modulePluginIndex >= 0 && match.index > modulePluginIndex
+    );
+    if (!moduleDependencies) {
+        throw new Error('Bloc dependencies du module Android introuvable dans InAppBrowser.');
+    }
+    const insertionPoint = moduleDependencies.index + moduleDependencies[0].length;
     inAppBrowserGradle = inAppBrowserGradle.slice(0, insertionPoint) +
-        "\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
+        "\\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" +
         inAppBrowserGradle.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
 }
