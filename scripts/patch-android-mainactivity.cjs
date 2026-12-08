@@ -581,7 +581,7 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     if (!inAppBrowserDialog.includes(viewportMarker)) {
         throw new Error('Point d’insertion du profil navigateur Android TV introuvable.');
     }
-    const tvDesktopProfile = \`        // Les téléviseurs Android doivent demander la mise en page bureau du site,
+    const tvDesktopProfile = `        // Les téléviseurs Android doivent demander la mise en page bureau du site,
         // comme la version Desktop de WariSat, et non la variante mobile.
         if (getContext().getPackageManager().hasSystemFeature("android.software.leanback")) {
             String currentUserAgent = _webView.getSettings().getUserAgentString();
@@ -596,7 +596,7 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
             _webView.getSettings().setLoadWithOverviewMode(true);
         }
         // WARISAT_ANDROID_TV_DESKTOP_UA_V1
-\`;
+`;
     inAppBrowserDialog = inAppBrowserDialog.replace(viewportMarker, tvDesktopProfile + viewportMarker);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
