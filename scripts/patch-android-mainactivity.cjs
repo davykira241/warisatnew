@@ -469,9 +469,13 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
             requestBuilder.header(name, value);
         }
 
+        final int MAX_PROXY_BODY_BYTES = 8 * 1024 * 1024;
         byte[] bodyBytes = requestContext.base64Body != null && !requestContext.base64Body.isEmpty()
             ? ProxyRequestSupport.decodeBase64Body(requestContext.base64Body)
             : new byte[0];
+        if (bodyBytes.length > MAX_PROXY_BODY_BYTES) {
+            throw new IOException("WariSat proxy request body exceeds the 8 MiB safety limit.");
+        }
         boolean methodNeedsBody = !(method.equalsIgnoreCase("GET") || method.equalsIgnoreCase("HEAD"));
         okhttp3.RequestBody requestBody = methodNeedsBody
             ? okhttp3.RequestBody.create(bodyBytes, (okhttp3.MediaType) null)
@@ -480,7 +484,29 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
 
         try (okhttp3.Response response = WarisatDnsResolver.httpClient().newCall(requestBuilder.build()).execute()) {
             int status = response.code();
-            byte[] responseBody = response.body() != null ? response.body().bytes() : new byte[0];
+            byte[] responseBody = new byte[0];
+            if (response.body() != null) {
+                okhttp3.ResponseBody body = response.body();
+                long declaredLength = body.contentLength();
+                if (declaredLength > MAX_PROXY_BODY_BYTES) {
+                    throw new IOException("WariSat proxy response exceeds the 8 MiB safety limit; large/media responses must bypass the proxy.");
+                }
+                java.io.InputStream input = body.byteStream();
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream(
+                    declaredLength > 0 ? (int) Math.min(declaredLength, MAX_PROXY_BODY_BYTES) : 16384
+                );
+                byte[] chunk = new byte[16384];
+                int read;
+                int total = 0;
+                while ((read = input.read(chunk)) != -1) {
+                    total += read;
+                    if (total > MAX_PROXY_BODY_BYTES) {
+                        throw new IOException("WariSat proxy response exceeded the 8 MiB safety limit.");
+                    }
+                    output.write(chunk, 0, read);
+                }
+                responseBody = output.toByteArray();
+            }
             ProxyRequestSupport.ParsedResponseHeaders parsedHeaders =
                 ProxyRequestSupport.splitResponseHeaders(response.headers().toMultimap());
             applyResponseCookies(requestContext.url, parsedHeaders.cookieHeaders());
