@@ -5,13 +5,13 @@ import { classifyAndroidPopup } from "./popup-policy.mjs";
 
 class FakeNativeBrave {
   initialize(adsFilters, trackerFilters, resourcesJson) {
-    this.filters = { ads: adsFilters, trackers: trackerFilters };
+    this.filters = { ads: JSON.parse(adsFilters), trackers: JSON.parse(trackerFilters) };
     this.resources = JSON.parse(resourcesJson);
     return JSON.stringify({
       ready: true,
       categoryReady: {
-        ads: adsFilters.includes("easylist.to/easylist/easylist.txt"),
-        trackers: trackerFilters.includes("easylist.to/easylist/easyprivacy.txt")
+        ads: this.filters.ads.some(value => value.includes("easylist.to/easylist/easylist.txt")),
+        trackers: this.filters.trackers.some(value => value.includes("easylist.to/easylist/easyprivacy.txt"))
       }
     });
   }
@@ -20,7 +20,7 @@ class FakeNativeBrave {
     const marker = category === "ads" ? "easylist.txt" : "easyprivacy.txt";
     return JSON.stringify({
       shouldBlock: url.includes(category === "ads" ? "ad-resource.example" : "tracker-resource.example")
-        && this.filters[category].includes(marker),
+        && this.filters[category].some(value => value.includes(marker)),
       rewrittenUrl: null,
       error: null
     });
