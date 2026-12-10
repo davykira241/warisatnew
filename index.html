@@ -3416,7 +3416,7 @@
                     if (!window.WarisatAndroidBrowser?.setAdblockOption) {
                         throw new Error('Le réglage des catégories de protection Android n’est pas disponible dans cette version.');
                     }
-                    adblockStatus = await window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled));
+                    adblockStatus = await window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled), previous);
                 } else {
                     if (!window.warisatDesktop) throw new Error('Le service de protection Desktop est indisponible.');
                     adblockStatus = await window.warisatDesktop.setAdblockOption(key, Boolean(enabled));
