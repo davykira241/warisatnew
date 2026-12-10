@@ -73,7 +73,7 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCheck
     let url = read_java_string(&mut env, &url);
     let source_url = read_java_string(&mut env, &source_url);
     let request_type = read_java_string(&mut env, &request_type);
-    let method = read_java_string(&mut env, &method);
+    let method = read_java_string(&mut env, &method).to_ascii_lowercase();
 
     let result = unsafe { engine_from_handle(handle) }
         .and_then(|native| native.engine.lock().ok())
