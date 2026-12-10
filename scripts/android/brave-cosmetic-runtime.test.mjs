@@ -20,6 +20,7 @@ test("Brave cosmetic runtime applies static selectors and parses procedural filt
   assert.ok(code.includes('op.type==="has-text"'));
   assert.ok(code.includes('type==="remove"'));
   assert.ok(code.includes("MutationObserver"));
+  assert.doesNotThrow(() => new Function(code));
 });
 
 test("Brave cosmetic runtime supports style and attribute/class actions", () => {
@@ -35,6 +36,7 @@ test("Brave cosmetic runtime supports style and attribute/class actions", () => 
   assert.ok(code.includes('type==="remove-attr"'));
   assert.ok(code.includes('type==="remove-class"'));
   assert.ok(code.includes("window.__braveScriptletProbe=true;"));
+  assert.doesNotThrow(() => new Function(code));
 });
 
 test("Brave cosmetic runtime bounds selector and procedural rule processing", () => {
@@ -48,4 +50,5 @@ test("Brave cosmetic runtime bounds selector and procedural rule processing", ()
   assert.ok(!code.includes(".ad-2500{display:none!important"));
   assert.ok(code.includes("slice(0, 1000)"));
   assert.ok(code.includes("slice(0,5000)"));
+  assert.doesNotThrow(() => new Function(code));
 });
