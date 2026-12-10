@@ -3,10 +3,10 @@ name: Build WariSat Android APK
 on:
   push:
     branches:
-      - android-smarttv
+      - android-tv-beta
   pull_request:
     branches:
-      - android-smarttv
+      - android-tv-beta
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,17 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24
+
+      - name: Set up Rust for Brave adblock WebAssembly
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -46,7 +57,7 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Test Android navigation policy
+      - name: Test Android navigation and Brave request classification
         run: npm run test:android
 
       - name: Prepare application assets
@@ -67,12 +78,12 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../WariSat-Android-4.7-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../WariSat-Android-TV-Beta-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: WariSat-Android-4.7-debug
-          path: WariSat-Android-4.7-debug.apk
+          name: WariSat-Android-TV-Beta-debug
+          path: WariSat-Android-TV-Beta-debug.apk
           if-no-files-found: error
           retention-days: 30

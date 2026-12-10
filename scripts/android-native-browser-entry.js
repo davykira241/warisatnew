@@ -1,6 +1,8 @@
-import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
+import { InAppBrowser, addProxyHandler } from '@capgo/capacitor-inappbrowser';
 import './android-native-media-entry.js';
 import { classifyAndroidPopup, buildAndroidAdblockRules, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
+import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
+import { classifyBraveRequestType, getBraveRequestSource } from './android/brave-request-classifier.mjs';
 
 let activeWebViewId = null;
 let activeUrl = null;
@@ -13,6 +15,17 @@ let listenersRegistered = false;
 // des centaines de touchmove lorsque le pont natif est momentanément lent.
 let inputQueue = [];
 let inputDispatchInProgress = false;
+let proxyHandlerRegistration = null;
+let activeProxyMode = 'off';
+let lastAdblockStatusEmitAt = 0;
+
+const braveAdblock = new BraveAdblockManager({
+    onStatusChange: () => emit('warisatAndroidAdblockStatusChanged', getAdblockStatus())
+});
+
+const BRAVE_DELEGATED_PROXY_RULES = Object.freeze([
+    { urlRegex: '^https?://.*', action: 'delegateToJs' }
+]);
 
 function isAndroid() {
     return window.Capacitor?.getPlatform?.() === 'android';
@@ -31,13 +44,132 @@ function readAdblockSetting() {
 
 function getAdblockStatus() {
     adBlockEnabled = readAdblockSetting();
+    const engineStatus = braveAdblock.getStatus();
     return {
+        // Le filtre de domaines connu reste disponible si les listes Brave
+        // ou le module WebAssembly ne sont pas encore disponibles.
         ready: isAndroid(),
-        engine: 'WariSat Android Domain Shield',
-        settings: { enabled: adBlockEnabled },
+        engine: engineStatus.engine,
+        engineReady: engineStatus.ready,
+        loading: engineStatus.loading,
+        error: engineStatus.error,
+        settings: { enabled: adBlockEnabled, ads: true, trackers: true, popups: true },
         blockedDomains: BLOCKED_POPUP_HOSTS.length,
-        scope: 'known-advertising-hosts'
+        loadedLists: engineStatus.loadedLists,
+        totalLists: engineStatus.totalLists,
+        failedLists: engineStatus.failedLists,
+        updatedAt: engineStatus.updatedAt,
+        blockedRequests: engineStatus.blockedRequests,
+        scope: engineStatus.ready ? 'brave-network-and-cosmetic-filters' : 'known-ad-domain-fallback'
     };
+}
+
+async function ensureBraveAdblock() {
+    if (!isAndroid() || !adBlockEnabled) return braveAdblock.getStatus();
+    try {
+        return await braveAdblock.initialize();
+    } catch (error) {
+        console.warn('[WariSat] Moteur Brave indisponible, filtrage par domaines conservé :', error);
+        emit('warisatAndroidAdblockStatusChanged', getAdblockStatus());
+        return braveAdblock.getStatus();
+    }
+}
+
+function handleBraveProxyRequest(request) {
+    if (!adBlockEnabled || !braveAdblock.getStatus().ready || request?.phase !== 'outbound') {
+        return null;
+    }
+    if (
+        typeof request.url !== 'string' ||
+        (!request.url.startsWith('http://') && !request.url.startsWith('https://'))
+    ) {
+        return null;
+    }
+
+    const requestType = classifyBraveRequestType(request);
+    const sourceUrl = getBraveRequestSource(
+        request,
+        webViewUrls.get(request.webviewId) || activeUrl || ''
+    );
+    const result = braveAdblock.check(
+        request.url,
+        sourceUrl,
+        requestType,
+        request.method || 'GET'
+    );
+
+    if (!result || result.error) return null;
+
+    if (result.shouldBlock) {
+        braveAdblock.recordBlockedRequest();
+        const now = Date.now();
+        if (now - lastAdblockStatusEmitAt > 1000) {
+            lastAdblockStatusEmitAt = now;
+            emit('warisatAndroidAdblockStatusChanged', getAdblockStatus());
+        }
+        return { cancel: true };
+    }
+
+    if (result.rewrittenUrl && result.rewrittenUrl !== request.url) {
+        return { request: { url: result.rewrittenUrl } };
+    }
+    return null;
+}
+
+async function ensureBraveProxyHandler() {
+    if (proxyHandlerRegistration) return proxyHandlerRegistration;
+    proxyHandlerRegistration = addProxyHandler(handleBraveProxyRequest)
+        .then(() => true)
+        .catch(error => {
+            console.warn('[WariSat] Le gestionnaire de requêtes Brave n’a pas pu être installé :', error);
+            proxyHandlerRegistration = null;
+            return false;
+        });
+    return proxyHandlerRegistration;
+}
+
+async function applyBraveCosmeticFilters(webViewId, pageUrl) {
+    if (!adBlockEnabled || !webViewId || !pageUrl || !braveAdblock.getStatus().ready) return;
+    const resources = braveAdblock.cosmeticResources(pageUrl);
+    if (!resources || !Array.isArray(resources.hideSelectors)) return;
+
+    const selectors = resources.hideSelectors
+        .filter(selector => typeof selector === 'string' && selector.length > 0 && selector.length < 1000)
+        .slice(0, 2500);
+    if (!selectors.length) return;
+
+    const css = selectors
+        .map(selector => selector + '{display:none!important;visibility:hidden!important;}')
+        .join('\n');
+    const code =
+        '(function(){try{' +
+        'var id="warisat-brave-cosmetic-filters";' +
+        'var style=document.getElementById(id);' +
+        'if(!style){style=document.createElement("style");style.id=id;' +
+        '(document.head||document.documentElement).appendChild(style);}' +
+        'style.textContent=' + JSON.stringify(css) + ';' +
+        '}catch(e){}})();';
+
+    try {
+        await InAppBrowser.executeScript({ id: webViewId, code });
+    } catch (error) {
+        console.debug('[WariSat] Application des filtres cosmétiques différée :', error);
+    }
+}
+
+async function refreshBraveAdblockFilters() {
+    const hadEngine = braveAdblock.getStatus().ready;
+    const currentUrl = activeUrl;
+    await braveAdblock.initialize({ refresh: true });
+
+    if (currentUrl && !hadEngine) {
+        await close();
+        await open(currentUrl);
+    } else if (currentUrl && activeWebViewId) {
+        await applyBraveCosmeticFilters(activeWebViewId, currentUrl);
+    }
+
+    return getAdblockStatus();
 }
 
 async function setAdblockEnabled(enabled) {
@@ -45,23 +177,25 @@ async function setAdblockEnabled(enabled) {
     const previous = adBlockEnabled;
     if (next === previous) return getAdblockStatus();
     adBlockEnabled = next;
-    const currentUrl = activeUrl;
-    if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
-        try {
-            // InAppBrowser applies request rules at WebView creation. Re-create
-            // the managed view so the setting is enforced by the native layer.
+
+    try {
+        if (next) await ensureBraveAdblock();
+
+        const currentUrl = activeUrl;
+        if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
+            // Le mode proxy est fixé à la création de la WebView native.
             await close();
             await open(currentUrl);
-        } catch (error) {
-            adBlockEnabled = previous;
-            throw error;
         }
+    } catch (error) {
+        adBlockEnabled = previous;
+        throw error;
     }
+
     const status = getAdblockStatus();
     emit('warisatAndroidAdblockStatusChanged', status);
     return status;
 }
-
 
 function normalizeUrl(value) {
     const parsed = new URL(String(value || ''), window.location.href);
@@ -80,7 +214,10 @@ function registerListeners() {
     listenersRegistered = true;
 
     void InAppBrowser.addListener('browserPageLoaded', event => {
-        emit('warisatNativeBrowserLoaded', { id: event?.id || activeWebViewId, url: activeUrl });
+        const id = event?.id || activeWebViewId;
+        const url = webViewUrls.get(id) || (id === activeWebViewId ? activeUrl : '');
+        emit('warisatNativeBrowserLoaded', { id, url });
+        void applyBraveCosmeticFilters(id, url);
     });
 
     void InAppBrowser.addListener('browserPageLoadStart', event => {
@@ -241,6 +378,25 @@ async function open(value) {
     const url = normalizeUrl(value);
     adBlockEnabled = readAdblockSetting();
     registerListeners();
+
+    let useBraveProxy = false;
+    if (adBlockEnabled) {
+        await ensureBraveAdblock();
+        if (braveAdblock.getStatus().ready) {
+            useBraveProxy = await ensureBraveProxyHandler();
+        }
+    }
+
+    const requestedProxyMode = useBraveProxy
+        ? 'brave'
+        : (adBlockEnabled ? 'fallback' : 'off');
+
+    // Une WebView existante conserve les règles de proxy définies à sa création.
+    // On la recrée uniquement lorsque le mode de protection change.
+    if (activeWebViewId && activeProxyMode !== requestedProxyMode) {
+        await close();
+    }
+
     await restoreRootBeforeServerSwitch();
 
     if (activeWebViewId) {
@@ -269,7 +425,11 @@ async function open(value) {
         preventDeeplink: true,
         activeNativeNavigationForWebview: true,
         allowWebViewFullscreen: true,
-        outboundProxyRules: buildAndroidAdblockRules(adBlockEnabled),
+        enableZoom: false,
+        textZoom: 100,
+        outboundProxyRules: useBraveProxy
+            ? BRAVE_DELEGATED_PROXY_RULES
+            : buildAndroidAdblockRules(adBlockEnabled),
         javascriptBridgeOrigins: []
     });
 
@@ -280,9 +440,11 @@ async function open(value) {
     activeWebViewId = result.id;
     rootWebViewId = result.id;
     activeUrl = url;
+    activeProxyMode = requestedProxyMode;
     webViewUrls.set(result.id, url);
     await InAppBrowser.sendToBack({ id: activeWebViewId, transparentBackground: true });
     await updateDimensions(bounds);
+    void applyBraveCosmeticFilters(activeWebViewId, url);
     emit('warisatNativeBrowserOpened', { id: activeWebViewId, url });
     return { success: true, id: activeWebViewId, url };
 }
@@ -300,6 +462,7 @@ async function close() {
     activeWebViewId = null;
     activeUrl = null;
     rootWebViewId = null;
+    activeProxyMode = 'off';
     popupParents.clear();
     webViewUrls.clear();
     emit('warisatNativeBrowserClosed', { id: rootId });
@@ -436,6 +599,7 @@ window.WarisatAndroidBrowser = {
     supported: isAndroid(),
     getAdblockStatus,
     setAdblockEnabled,
+    refreshFilters: refreshBraveAdblockFilters,
     isOpen: () => Boolean(activeWebViewId),
     open,
     close,
@@ -447,3 +611,10 @@ window.WarisatAndroidBrowser = {
     reload,
     getActiveUrl: () => activeUrl
 };
+
+
+// Précharge les listes pendant que l'interface est disponible, si la protection
+// était déjà activée lors du précédent lancement.
+if (isAndroid() && readAdblockSetting()) {
+    void ensureBraveAdblock();
+}

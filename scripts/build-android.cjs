@@ -27,6 +27,7 @@ async function main() {
     fs.copyFileSync(requireFile('index.html'), path.join(output, 'index.html'));
     fs.copyFileSync(requireFile('supabase-config.js'), path.join(output, 'supabase-config.js'));
     copyDirectory(path.join(root, 'image'), path.join(output, 'image'));
+    copyDirectory(path.join(root, 'android', 'brave-adblock', 'pkg'), path.join(output, 'brave-adblock'));
 
     await esbuild.build({
         entryPoints: [requireFile('scripts/android-native-browser-entry.js')],
@@ -40,7 +41,7 @@ async function main() {
         logLevel: 'info'
     });
 
-    console.log('Assets WariSat Android et pont WebView natif préparés dans dist-mobile/.');
+    console.log('Assets WariSat Android, moteur Brave WebAssembly et pont WebView natif préparés dans dist-mobile/.');
 }
 
 main().catch(error => {

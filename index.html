@@ -92,31 +92,57 @@
             outline-offset: 2px;
         }
 
-        @media (max-width: 700px), (pointer: coarse) {
-            /* Réduit l'échelle des composants TV sur les téléphones sans modifier les dimensions vidéo. */
-            html {
-                font-size: 14px;
+        /* Échelle fluide : les unités rem suivent la taille réelle du viewport,
+           sans agrandir artificiellement l'interface sur les écrans tactiles. */
+        :root {
+            --warisat-ui-font-size: clamp(13px, min(1.05vw, 1.7vh), 18px);
+        }
+        html {
+            font-size: var(--warisat-ui-font-size);
+        }
+        html, body {
+            width: 100%;
+            min-height: 100vh;
+            min-height: 100dvh;
+        }
+        #tv-interface {
+            min-height: 100vh;
+            min-height: 100dvh;
+        }
+        #tv-top-bar {
+            height: clamp(48px, 6vh, 64px);
+        }
+        #browser-viewport {
+            top: clamp(48px, 6vh, 64px);
+        }
+        #tv-interface.menu-collapsed #browser-viewport {
+            top: 0;
+        }
+
+        @media (max-width: 700px) {
+            :root {
+                --warisat-ui-font-size: clamp(12px, min(3.4vw, 1.75vh), 14px);
             }
             #tv-top-bar {
-                height: 48px;
-                padding-left: 5px;
-                padding-right: 5px;
+                height: clamp(44px, 7vh, 52px);
+                padding-left: clamp(4px, 1.2vw, 8px);
+                padding-right: clamp(4px, 1.2vw, 8px);
             }
             #tv-top-bar > div {
-                gap: 5px;
+                gap: clamp(4px, 1vw, 6px);
             }
             #tv-top-bar button {
                 min-width: 36px;
-                min-height: 36px;
+                min-height: clamp(36px, 5.8vh, 42px);
                 justify-content: center;
             }
             #tv-top-bar .tv-nav-scroll {
-                gap: 5px;
+                gap: clamp(4px, 1vw, 6px);
                 overscroll-behavior-x: contain;
                 -webkit-overflow-scrolling: touch;
             }
             #browser-viewport {
-                top: 48px !important;
+                top: clamp(44px, 7vh, 52px) !important;
             }
             #tv-interface.menu-collapsed #browser-viewport {
                 top: 0 !important;
@@ -124,6 +150,23 @@
             .desktop-titlebar-drag,
             .desktop-window-controls {
                 display: none !important;
+            }
+        }
+
+        @media (min-width: 701px) and (max-height: 640px) {
+            #tv-top-bar {
+                height: 46px;
+            }
+            #browser-viewport {
+                top: 46px;
+            }
+        }
+
+        @media (pointer: coarse) {
+            #tv-top-bar button,
+            #tv-settings-drawer button,
+            #vypn-drawer button {
+                touch-action: manipulation;
             }
         }
 
@@ -954,7 +997,7 @@
                 Actualiser les listes de filtres
             </button>
             <p class="text-[11px] leading-relaxed text-neutral-500">
-                Les requêtes vidéo sont également examinées : seules celles correspondant à une règle publicitaire sont bloquées, afin de préserver les flux légitimes. Le tunnel VPN WireGuard reste indépendant du bloqueur.
+                Le moteur Brave analyse les requêtes réseau et applique les règles cosmétiques disponibles. Les flux vidéo ne sont bloqués que lorsqu’une règle correspondante le demande. Le tunnel VPN reste indépendant du bloqueur.
             </p>
         </aside>
 
@@ -1146,6 +1189,11 @@
         const SUBSCRIPTION_CHECK_INTERVAL_MS = 10 * 1000;
         let hlsPlayer = null;
         let adblockStatus = null;
+        window.addEventListener('warisatAndroidAdblockStatusChanged', event => {
+            if (window.Capacitor?.getPlatform?.() !== 'android') return;
+            adblockStatus = event?.detail || window.WarisatAndroidBrowser?.getAdblockStatus?.() || null;
+            renderAdblockStatus(adblockStatus, false);
+        });
         let vpnStatus = null;
         let vpnServers = [];
 
@@ -2891,6 +2939,7 @@
         function renderAdblockStatus(status, fallbackEnabled = false) {
             const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
             const ready = Boolean(status?.ready);
+            const engineReady = Boolean(status?.engineReady);
             const settings = status?.settings || {};
             const master = document.getElementById('tv-ad-block');
             if (master) {
@@ -2899,32 +2948,35 @@
                 master.title = ready ? '' : (status?.error || 'Le moteur de protection est indisponible.');
             }
             for (const key of ['ads', 'trackers', 'popups']) {
-                const checkbox = document.getElementById(`adblock-${key}`);
+                const checkbox = document.getElementById('adblock-' + key);
                 if (!checkbox) continue;
                 checkbox.disabled = isAndroid || !window.warisatDesktop || !ready || !settings.enabled;
-                checkbox.checked = isAndroid ? false : Boolean(settings[key]);
+                checkbox.checked = Boolean(settings[key]);
             }
             const statusElement = document.getElementById('adblock-protection-status');
             if (statusElement) {
                 if (isAndroid) {
-                    if (!ready) statusElement.textContent = 'Le moteur de protection Android est indisponible.';
-                    else if (settings.enabled) statusElement.textContent = `Protection réseau active · ${status.engine} · ${status.blockedDomains} domaines publicitaires connus ciblés. Protection partielle, sans filtrage cosmétique pour le moment.`;
-                    else statusElement.textContent = `Protection réseau désactivée · ${status.blockedDomains} domaines publicitaires connus disponibles.`;
+                    if (!ready) statusElement.textContent = 'Le service de protection Android est indisponible.';
+                    else if (!settings.enabled) statusElement.textContent = 'Protection désactivée · le moteur Brave reste disponible à l’activation.';
+                    else if (engineReady) statusElement.textContent = 'Brave adblock-rust actif · ' + (status.loadedLists || 0) + '/' + (status.totalLists || 0) + ' listes chargées · filtrage réseau et règles cosmétiques.';
+                    else if (status.loading) statusElement.textContent = 'Chargement des listes Brave… Le filtrage de secours par domaines reste actif.';
+                    else statusElement.textContent = 'Moteur Brave indisponible · filtrage de secours actif sur ' + (status.blockedDomains || 0) + ' domaines connus. ' + (status.error || 'Réessayez après connexion.');
                 } else if (!window.warisatDesktop) statusElement.textContent = 'Protection native disponible dans WariSat Desktop.';
                 else if (!ready) statusElement.textContent = status?.error || 'Moteur non prêt : actualisez les listes après connexion.';
                 else {
                     const protectionState = settings.enabled ? 'Protection active' : 'Protection désactivée';
                     const engineName = status.engine || 'Moteur natif';
-                    statusElement.textContent = `${protectionState} · ${engineName} · filtres mis à jour ${status.filters?.updatedAt ? new Date(status.filters.updatedAt).toLocaleString('fr-FR') : '—'}`;
+                    statusElement.textContent = protectionState + ' · ' + engineName + ' · filtres mis à jour ' + (status.filters?.updatedAt ? new Date(status.filters.updatedAt).toLocaleString('fr-FR') : '—');
                 }
             }
             const statistics = document.getElementById('adblock-statistics');
             if (statistics) {
-                if (isAndroid) statistics.textContent = `${status?.blockedDomains || 0} domaines publicitaires connus dans la liste native ; compteur de requêtes bloquées détaillé à venir.`;
-                else {
+                if (isAndroid) {
+                    statistics.textContent = (status?.blockedRequests || 0) + ' requêtes bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · ' + (status?.blockedDomains || 0) + ' domaines de secours.';
+                } else {
                     const counts = status?.statistics;
                     statistics.textContent = counts
-                        ? `${counts.total} bloqués · ${counts.ads} publicités · ${counts.trackers} trackers · ${counts.popups} pop-ups`
+                        ? counts.total + ' bloqués · ' + counts.ads + ' publicités · ' + counts.trackers + ' trackers · ' + counts.popups + ' pop-ups'
                         : 'Statistiques de cette session indisponibles.';
                 }
             }
@@ -3003,16 +3055,24 @@
         }
 
         async function refreshAdblockFilters() {
-            if (!window.warisatDesktop) return;
+            const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
             const status = document.getElementById('adblock-protection-status');
             if (status) status.textContent = 'Actualisation des filtres…';
             try {
-                adblockStatus = await window.warisatDesktop.refreshAdblockFilters();
+                if (isAndroid) {
+                    if (!window.WarisatAndroidBrowser?.refreshFilters) {
+                        throw new Error('Le moteur Brave Android n’est pas disponible.');
+                    }
+                    adblockStatus = await window.WarisatAndroidBrowser.refreshFilters();
+                } else {
+                    if (!window.warisatDesktop) return;
+                    adblockStatus = await window.warisatDesktop.refreshAdblockFilters();
+                }
                 renderAdblockStatus(adblockStatus);
                 showToast('Listes Adblock actualisées.');
             } catch (error) {
                 console.error('Actualisation des filtres impossible :', error);
-                if (status) status.textContent = `Actualisation impossible : ${error.message}`;
+                if (status) status.textContent = 'Actualisation impossible : ' + error.message;
                 showToast('Impossible d’actualiser les filtres.');
             }
         }
