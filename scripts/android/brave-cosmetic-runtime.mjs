@@ -1,118 +1,240 @@
 export function buildBraveCosmeticScript(resources = {}) {
   const selectors = Array.isArray(resources.hideSelectors)
-    ? resources.hideSelectors.filter(value => typeof value === "string" && value.length > 0 && value.length < 1000).slice(0, 2500)
+    ? resources.hideSelectors.filter(value => typeof value === "string" && value.length > 0 && value.length < 1000).slice(0, 3000)
     : [];
   const proceduralActions = Array.isArray(resources.proceduralActions)
     ? resources.proceduralActions.filter(value => typeof value === "string" && value.length > 0).slice(0, 1000)
     : [];
+  const exceptions = Array.isArray(resources.exceptions)
+    ? resources.exceptions.filter(value => typeof value === "string").slice(0, 5000)
+    : [];
   const injectedScript = typeof resources.injectedScript === "string" ? resources.injectedScript : "";
-  const css = selectors.map(selector => selector + "{display:none!important;visibility:hidden!important;}").join("\n");
+  const css = selectors.map(selector => selector + " { display:none!important; visibility:hidden!important; }").join("\n");
 
   return `(function(){
     "use strict";
-    var styleId="warisat-brave-cosmetic-filters";
-    var cssText=${JSON.stringify(css)};
+    var styleId = "warisat-brave-cosmetic-filters";
+    var cssText = ${JSON.stringify(css)};
     try {
-      var style=document.getElementById(styleId);
-      if(!cssText){if(style)style.remove();}
-      else {
-        if(!style){style=document.createElement("style");style.id=styleId;(document.head||document.documentElement).appendChild(style);}
-        style.textContent=cssText;
+      var style = document.getElementById(styleId);
+      if (!cssText) {
+        if (style) style.remove();
+      } else {
+        if (!style) {
+          style = document.createElement("style");
+          style.id = styleId;
+          (document.head || document.documentElement).appendChild(style);
+        }
+        style.textContent = cssText;
       }
     } catch (_) {}
 
-    var encodedRules=${JSON.stringify(proceduralActions)};
-    function parseRule(value){try{return JSON.parse(value);}catch(_){return null;}}
-    function getCandidates(rule){
-      var ops=Array.isArray(rule&&rule.selector)?rule.selector:[];
-      var cssOp=ops.find(function(op){return op&&op.type==="css-selector"&&typeof op.arg==="string";});
-      if(cssOp){try{return Array.from(document.querySelectorAll(cssOp.arg)).slice(0,5000);}catch(_){return [];}}
-      var xpathOp=ops.find(function(op){return op&&op.type==="xpath"&&typeof op.arg==="string";});
-      if(xpathOp){
-        try {
-          var snapshot=document.evaluate(xpathOp.arg,document,null,XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);
-          var found=[];
-          for(var i=0;i<Math.min(snapshot.snapshotLength,5000);i++){var node=snapshot.snapshotItem(i);if(node&&node.nodeType===1)found.push(node);}
-          return found;
-        } catch(_) { return []; }
-      }
-      return [];
+    var encodedRules = ${JSON.stringify(proceduralActions)};
+    var cosmeticExceptions = ${JSON.stringify(exceptions)};
+    function parseRule(value) {
+      try { return JSON.parse(value); } catch (_) { return null; }
     }
-    function applyOperator(elements,op){
-      if(!op||typeof op.arg!=="string")return elements;
-      var arg=op.arg;
+    function queryElements(root, selector) {
+      if (!selector || typeof selector !== "string" || selector.length > 1000) return [];
+      try { return Array.from(root.querySelectorAll(selector)).slice(0, 1000); }
+      catch (_) { return []; }
+    }
+    function matchesAttribute(element, expression) {
+      if (typeof expression !== "string" || expression.length > 500) return false;
+      var match = expression.match(/^([A-Za-z_:][\\w:.-]*)(?:\\s*([~|^$*]?=)\\s*["']?([^"']*)["']?)?$/);
+      if (!match) return false;
+      var name = match[1], operator = match[2], expected = match[3] || "";
+      if (!element.hasAttribute(name)) return false;
+      if (!operator) return true;
+      var actual = element.getAttribute(name) || "";
+      switch (operator) {
+        case "=": return actual === expected;
+        case "^=": return actual.startsWith(expected);
+        case "$=": return actual.endsWith(expected);
+        case "*=": return actual.includes(expected);
+        case "~=": return actual.split(/\\s+/).includes(expected);
+        case "|=": return actual === expected || actual.startsWith(expected + "-");
+        default: return false;
+      }
+    }
+    function matchesCss(element, expression, pseudo) {
+      if (typeof expression !== "string" || expression.length > 500) return false;
+      var match = expression.match(/^([\\w-]+)\\s*:\\s*(.+)$/);
+      if (!match) return false;
       try {
-        if(op.type==="has-text") {
-          var needle=arg.toLocaleLowerCase();
-          return elements.filter(function(el){return (el.textContent||"").toLocaleLowerCase().includes(needle);});
-        }
-        if(op.type==="matches-attr") {
-          var pair=arg.split("=");
-          var name=pair.shift().trim();
-          var expected=pair.join("=").replace(/^["']|["']$/g,"").trim();
-          if(!name)return [];
-          return elements.filter(function(el){return el.hasAttribute(name)&&(!expected||el.getAttribute(name)===expected);});
-        }
-        if(op.type==="matches-path") {
-          var matcher=new RegExp(arg);
-          return elements.filter(function(){return matcher.test(location.pathname+location.search);});
-        }
-        if(op.type==="min-text-length") {
-          var minimum=Math.max(0,Number(arg)||0);
-          return elements.filter(function(el){return (el.textContent||"").trim().length>=minimum;});
-        }
-        if(op.type==="matches-css" || op.type==="matches-css-before" || op.type==="matches-css-after") {
-          var split=arg.indexOf(":");
-          if(split<1)return [];
-          var property=arg.slice(0,split).trim();
-          var expected=arg.slice(split+1).trim();
-          var pseudo=op.type==="matches-css-before"?"::before":op.type==="matches-css-after"?"::after":null;
-          return elements.filter(function(el){return getComputedStyle(el,pseudo).getPropertyValue(property).trim()===expected;});
-        }
-        if(op.type==="upward") {
-          var count=Number(arg);
-          if(Number.isInteger(count)&&count>=1&&count<=10) {
-            return elements.map(function(el){var node=el;for(var i=0;i<count&&node;i++)node=node.parentElement;return node;}).filter(Boolean);
+        return getComputedStyle(element, pseudo || "").getPropertyValue(match[1]).trim() === match[2].trim();
+      } catch (_) { return false; }
+    }
+    function applyOperator(elements, operator) {
+      if (!operator || typeof operator.arg !== "string") return [];
+      var arg = operator.arg;
+      try {
+        switch (operator.type) {
+          case "has-text": {
+            var needle = arg.toLocaleLowerCase();
+            return elements.filter(function(element) {
+              return String(element.textContent || "").toLocaleLowerCase().includes(needle);
+            });
           }
-          return elements.map(function(el){try{return el.closest(arg);}catch(_){return null;}}).filter(Boolean);
+          case "matches-attr":
+            return elements.filter(function(element) { return matchesAttribute(element, arg); });
+          case "matches-path": {
+            var expression = new RegExp(arg);
+            return expression.test(location.pathname + location.search) ? elements : [];
+          }
+          case "min-text-length": {
+            var minimum = Number.parseInt(arg, 10);
+            if (!Number.isFinite(minimum)) return [];
+            return elements.filter(function(element) {
+              return String(element.textContent || "").trim().length >= minimum;
+            });
+          }
+          case "matches-css":
+            return elements.filter(function(element) { return matchesCss(element, arg, ""); });
+          case "matches-css-before":
+            return elements.filter(function(element) { return matchesCss(element, arg, "::before"); });
+          case "matches-css-after":
+            return elements.filter(function(element) { return matchesCss(element, arg, "::after"); });
+          case "upward": {
+            var depth = Number.parseInt(arg, 10);
+            if (Number.isFinite(depth)) {
+              return elements.map(function(element) {
+                var current = element;
+                for (var index = 0; index < Math.min(Math.max(depth, 0), 20) && current; index++) {
+                  current = current.parentElement;
+                }
+                return current;
+              }).filter(Boolean);
+            }
+            if (arg.length > 500) return [];
+            return elements.map(function(element) {
+              try { return element.closest(arg); } catch (_) { return null; }
+            }).filter(Boolean);
+          }
+          default:
+            // Un opérateur non pris en charge ne doit jamais masquer un élément par approximation.
+            return [];
         }
       } catch (_) { return []; }
-      // Unsupported operators are deliberately ignored rather than interpreted unsafely.
-      return elements;
     }
-    function applyAction(el,action){
-      if(!el||!el.isConnected)return;
-      if(!action){el.style.setProperty("display","none","important");return;}
-      var type=action.type,arg=typeof action.arg==="string"?action.arg:"";
-      if(type==="remove"){el.remove();return;}
-      if(type==="style"){el.style.cssText+=";"+arg;return;}
-      if(type==="remove-attr"){if(arg&&!/[\s"'<>]/.test(arg))el.removeAttribute(arg);return;}
-      if(type==="remove-class"){if(arg&&!/[\s"'<>]/.test(arg))el.classList.remove(arg);return;}
-      el.style.setProperty("display","none","important");
-    }
-    function runProcedural(){
-      for(var i=0;i<encodedRules.length;i++){
-        var rule=parseRule(encodedRules[i]);
-        if(!rule)continue;
-        var ops=Array.isArray(rule.selector)?rule.selector:[];
-        var elements=getCandidates(rule);
-        for(var j=0;j<ops.length;j++){
-          if(ops[j]&&ops[j].type!=="css-selector")elements=applyOperator(elements,ops[j]);
+    function getCandidates(operators) {
+      var candidates = [];
+      for (var index = 0; index < operators.length; index++) {
+        var operator = operators[index];
+        if (!operator || typeof operator.type !== "string") return [];
+        if (operator.type === "css-selector") {
+          candidates = candidates.length === 0
+            ? queryElements(document, operator.arg)
+            : candidates.flatMap(function(element) { return queryElements(element, operator.arg); });
+        } else if (operator.type === "xpath") {
+          try {
+            var snapshot = document.evaluate(String(operator.arg || ""), document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+            var matches = [];
+            for (var i = 0; i < snapshot.snapshotLength && i < 1000; i++) {
+              var node = snapshot.snapshotItem(i);
+              if (node && node.nodeType === 1) matches.push(node);
+            }
+            candidates = matches;
+          } catch (_) { candidates = []; }
+        } else {
+          candidates = applyOperator(candidates, operator);
         }
-        elements.slice(0,5000).forEach(function(el){applyAction(el,rule.action);});
+        if (candidates.length === 0) break;
+        if (candidates.length > 1000) candidates = candidates.slice(0, 1000);
       }
+      return candidates;
+    }
+    function applyAction(element, action) {
+      if (!element || !element.isConnected) return;
+      if (!action) {
+        element.style.setProperty("display", "none", "important");
+        return;
+      }
+      var arg = typeof action.arg === "string" ? action.arg : "";
+      switch (action.type) {
+        case "remove":
+          element.remove();
+          break;
+        case "style":
+          if (arg.length <= 2000) element.style.cssText += ";" + arg;
+          break;
+        case "remove-attr":
+          if (/^[A-Za-z_:][\\w:.-]*$/.test(arg)) element.removeAttribute(arg);
+          break;
+        case "remove-class":
+          if (arg && !/[\\s"'<>]/.test(arg)) element.classList.remove(arg);
+          break;
+        default:
+          element.style.setProperty("display", "none", "important");
+          break;
+      }
+    }
+    function runProcedural() {
+      for (var index = 0; index < encodedRules.length; index++) {
+        var rule = parseRule(encodedRules[index]);
+        if (!rule || !Array.isArray(rule.selector) || rule.selector.length === 0) continue;
+        var candidates = getCandidates(rule.selector);
+        candidates.slice(0, 1000).forEach(function(element) { applyAction(element, rule.action); });
+      }
+    }
+    function collectInventory() {
+      var classes = new Set(), ids = new Set();
+      var nodes = document.querySelectorAll("[class], [id]");
+      for (var index = 0; index < nodes.length && index < 5000; index++) {
+        var node = nodes[index];
+        if (node.id) ids.add(node.id);
+        if (node.classList) node.classList.forEach(function(name) { if (name) classes.add(name); });
+      }
+      return { classes: Array.from(classes), ids: Array.from(ids) };
+    }
+    var lastInventorySignature = "";
+    var inventoryQueued = false;
+    function sendInventory() {
+      if (inventoryQueued) return;
+      inventoryQueued = true;
+      setTimeout(function() {
+        inventoryQueued = false;
+        try {
+          if (!window.mobileApp || typeof window.mobileApp.postMessage !== "function") return;
+          var inventory = collectInventory();
+          var signature = JSON.stringify([inventory.classes, inventory.ids]);
+          if (signature === lastInventorySignature) return;
+          lastInventorySignature = signature;
+          window.mobileApp.postMessage({ detail: {
+            message: "warisatBraveDomInventory",
+            pageUrl: location.href,
+            classes: inventory.classes,
+            ids: inventory.ids,
+            exceptions: cosmeticExceptions
+          }});
+        } catch (_) {}
+      }, 200);
     }
     try { runProcedural(); } catch (_) {}
     try {
-      if(window.__warisatBraveCosmeticObserver)window.__warisatBraveCosmeticObserver.disconnect();
-      var pending=false;
-      window.__warisatBraveCosmeticObserver=new MutationObserver(function(records){
-        if(pending||!records.some(function(record){return record.addedNodes&&record.addedNodes.length;}))return;
-        pending=true;
-        requestAnimationFrame(function(){pending=false;try{runProcedural();}catch(_){}});
+      if (window.__warisatBraveCosmeticObserver) window.__warisatBraveCosmeticObserver.disconnect();
+      window.__warisatBraveCosmeticObserver = new MutationObserver(function(records) {
+        if (!records.some(function(record) {
+          return (record.addedNodes && record.addedNodes.length) ||
+            (record.type === "attributes" && (record.attributeName === "class" || record.attributeName === "id"));
+        })) return;
+        try { runProcedural(); } catch (_) {}
+        sendInventory();
       });
-      window.__warisatBraveCosmeticObserver.observe(document.documentElement,{childList:true,subtree:true});
+      window.__warisatBraveCosmeticObserver.observe(document.documentElement, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ["class", "id"]
+      });
+      sendInventory();
     } catch (_) {}
-    try { ${injectedScript} } catch (_) {}
+    try {
+      if (${JSON.stringify(injectedScript)}.trim()) {
+        var script = document.createElement("script");
+        script.textContent = ${JSON.stringify(injectedScript)};
+        var nonceSource = document.querySelector("script[nonce]");
+        if (nonceSource) script.nonce = nonceSource.nonce;
+        (document.head || document.documentElement).appendChild(script);
+        script.remove();
+      }
+    } catch (_) {}
   })();`;
 }
