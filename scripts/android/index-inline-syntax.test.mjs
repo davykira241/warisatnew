@@ -43,13 +43,15 @@ test("Android native DNS resolver supports Google DNS, LAN DNS and system fallba
   assert.ok(dns.includes("DnsOverHttps"));
   assert.ok(dns.includes("https://1.1.1.1/dns-query"));
   assert.ok(dns.includes("8, 8, 8, 8"));
-  assert.ok(dns.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
+  assert.ok(!dns.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
   assert.ok(dns.includes("Dns.SYSTEM.lookup(host)"));
+  assert.ok(dns.indexOf("Dns.SYSTEM.lookup(host)") < dns.indexOf("DNS_OVER_HTTPS.lookup(asciiHost)"));
   assert.ok(dns.includes("new DatagramSocket()"));
   assert.ok(patcher.includes("WARISAT_DNS_V1"));
   assert.ok(patcher.includes("okhttp-dnsoverhttps:4.12.0"));
   assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
-  assert.ok(patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
+  assert.ok(patcher.includes("MIXED_CONTENT_COMPATIBILITY_MODE"));
+  assert.ok(!patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
   assert.ok(patcher.includes("setLoadWithOverviewMode(false)"));
   assert.ok(patcher.includes("setTextZoom(100)"));
   assert.ok(patcher.includes("WarisatDnsResolver.java"));
@@ -93,7 +95,7 @@ test("Android native adblock category options are wired to separate Brave engine
   const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
   const policy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/popup-policy.mjs"), "utf8");
-  assert.ok(bridge.includes("async function setAdblockOption(key, enabled)"));
+  assert.ok(bridge.includes("async function setAdblockOption(key, enabled, previousValue)"));
   assert.ok(bridge.includes("setAdblockOption,"));
   assert.ok(bridge.includes("settings: { enabled: adBlockEnabled, ...options }"));
   assert.ok(manager.includes('categories: ["ads"]'));
@@ -108,7 +110,7 @@ test("Android native adblock category options are wired to separate Brave engine
 
 test("Android protection controls persist their state and call the native bridge", () => {
   assert.ok(html.includes("window.getTVSettings = getTVSettings"));
-  assert.ok(html.includes("window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled))"));
+  assert.ok(html.includes("window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled), previous)"));
   assert.ok(html.includes("const categoryCanRun = key === 'popups' || (engineReady && categoryReady[key] === true)"));
   assert.ok(html.includes("protectionOptions: {"));
   assert.ok(!html.includes("checkbox.disabled = isAndroid ||"));
@@ -151,10 +153,11 @@ test("Android player exposes selectable aspect ratios and maximum stream resolut
   }
   assert.ok(player.includes("DefaultTrackSelector"));
   assert.ok(player.includes(".setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)"));
+  assert.ok(player.includes("private String preferredAspectRatio = \"auto\";"));
   assert.ok(player.includes("AspectRatioFrameLayout.RESIZE_MODE_ZOOM"));
   assert.ok(player.includes("AspectRatioFrameLayout.RESIZE_MODE_FIT"));
   assert.ok(patcher.includes("public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight)"));
-  assert.ok(html.includes("settings.videoAspect || 'screen'"));
+  assert.ok(html.includes("settings.videoAspect || 'auto'"));
   assert.ok(html.includes("settings.videoResolution || '1920x1080'"));
 });
 
