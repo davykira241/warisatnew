@@ -43,7 +43,8 @@ test("Brave procedural runtime handles desktop-compatible selector operators and
 
   assert.ok(code.includes('case "matches-attr"'));
   assert.ok(code.includes('case "matches-css-before"'));
-  assert.ok(code.includes('case "xpath"'));
+  assert.ok(code.includes('operator.type === "xpath"'));
+  assert.ok(code.includes("document.evaluate"));
   assert.ok(code.includes('case "upward"'));
   assert.ok(code.includes('case "remove-attr"'));
   assert.ok(code.includes('case "remove-class"'));
