@@ -21,7 +21,7 @@ public final class WarisatNativeAdblock {
     private long trackersHandle;
     private String lastError;
 
-    private static native long nativeCreateEngine(String filterText, String resourcesJson);
+    private static native long nativeCreateEngine(String filterListsJson, String resourcesJson);
     private static native String nativeCheck(long handle, String url, String sourceUrl, String requestType, String method);
     private static native String nativeCosmeticResources(long handle, String pageUrl);
     private static native String nativeHiddenClassIdSelectors(long handle, String classesJson, String idsJson, String exceptionsJson);
@@ -29,7 +29,7 @@ public final class WarisatNativeAdblock {
     private static native boolean nativeLibraryAvailable();
 
     @JavascriptInterface
-    public synchronized String initialize(String adsFilters, String trackerFilters, String resourcesJson) {
+    public synchronized String initialize(String adsFiltersJson, String trackerFiltersJson, String resourcesJson) {
         close();
         if (!LIBRARY_LOADED) {
             lastError = "La bibliothèque native Brave n'a pas été chargée.";
@@ -38,12 +38,12 @@ public final class WarisatNativeAdblock {
 
         try {
             String resources = resourcesJson == null || resourcesJson.isEmpty() ? "[]" : resourcesJson;
-            if (adsFilters != null && !adsFilters.trim().isEmpty()) {
-                adsHandle = nativeCreateEngine(adsFilters, resources);
+            if (adsFiltersJson != null && !adsFiltersJson.trim().isEmpty() && !"[]".equals(adsFiltersJson.trim())) {
+                adsHandle = nativeCreateEngine(adsFiltersJson, resources);
                 if (adsHandle == 0) throw new IllegalStateException("Impossible de construire le moteur Brave publicités.");
             }
-            if (trackerFilters != null && !trackerFilters.trim().isEmpty()) {
-                trackersHandle = nativeCreateEngine(trackerFilters, resources);
+            if (trackerFiltersJson != null && !trackerFiltersJson.trim().isEmpty() && !"[]".equals(trackerFiltersJson.trim())) {
+                trackersHandle = nativeCreateEngine(trackerFiltersJson, resources);
                 if (trackersHandle == 0) throw new IllegalStateException("Impossible de construire le moteur Brave anti-tracking.");
             }
             boolean adsReady = adsHandle != 0;
