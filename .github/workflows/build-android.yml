@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android:
@@ -54,8 +54,25 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
+      - name: Generate and lock the JavaScript dependency graph
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Commit generated npm lockfile on branch builds
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            if ! git diff --cached --quiet; then
+              git commit -m "build: lock Android TV Beta npm dependencies"
+              git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Could not push package-lock.json (branch protection or token policy)."
+            fi
+          fi
+
+      - name: Install locked JavaScript dependencies
+        run: npm ci --no-audit --no-fund
 
       - name: Test Android navigation and Brave request classification
         run: npm run test:android
