@@ -69,16 +69,6 @@ export function buildBraveCosmeticScript(resources = {}) {
           var pseudo=op.type==="matches-css-before"?"::before":op.type==="matches-css-after"?"::after":null;
           return elements.filter(function(el){return getComputedStyle(el,pseudo).getPropertyValue(property).trim()===expected;});
         }
-        if(op.type==="xpath") {
-          return elements.flatMap(function(el){
-            try {
-              var snapshot=document.evaluate(arg,el,null,XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);
-              var found=[];
-              for(var i=0;i<Math.min(snapshot.snapshotLength,1000);i++){var node=snapshot.snapshotItem(i);if(node&&node.nodeType===1)found.push(node);}
-              return found;
-            } catch(_) { return []; }
-          }).slice(0,5000);
-        }
         if(op.type==="upward") {
           var count=Number(arg);
           if(Number.isInteger(count)&&count>=1&&count<=10) {
