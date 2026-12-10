@@ -96,6 +96,8 @@ test("Android native adblock category options are wired to separate Brave engine
   const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
   const policy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/popup-policy.mjs"), "utf8");
   assert.ok(bridge.includes("async function setAdblockOption(key, enabled, previousValue)"));
+  assert.ok(bridge.includes("resources?.injectedScript"));
+  assert.ok(bridge.includes("applyBraveCosmeticFilters(event.id || activeWebViewId, event.url)"));
   assert.ok(bridge.includes("setAdblockOption,"));
   assert.ok(bridge.includes("settings: { enabled: adBlockEnabled, ...options }"));
   assert.ok(manager.includes('categories: ["ads"]'));
