@@ -5,7 +5,7 @@
   "description": "Application Android WariSat pour smartphones, tablettes et Android TV avec télécommande D-pad.",
   "type": "commonjs",
   "scripts": {
-    "build:brave-wasm": "wasm-pack build android/brave-adblock --target web --release --out-dir pkg --out-name warisat_brave_adblock",
+    "build:brave-wasm": "wasm-pack build brave-adblock --target web --release --out-dir pkg --out-name warisat_brave_adblock",
     "build:android": "npm run build:brave-wasm && node scripts/build-android.cjs",
     "android:add": "npx cap add android",
     "android:sync": "npm run build:android && npx cap sync android",

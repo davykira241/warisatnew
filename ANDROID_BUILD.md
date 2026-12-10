@@ -76,3 +76,6 @@ La chaîne Android ajoute Media3 **1.11.1** (ExoPlayer, HLS, DASH et UI). Le bou
 ## Mise à l'échelle de l'interface TV Beta
 
 La taille de base de l'interface est calculée à partir de la largeur et de la hauteur du viewport avec `clamp()`, `vw` et `vh`. Les petits écrans conservent une taille plancher lisible, les téléphones ont une adaptation séparée et les tablettes ne sont plus classées comme téléphones uniquement parce qu'elles sont tactiles. La WebView distante utilise un zoom de texte à 100 % et le zoom gestuel reste désactivé ; les pages externes gardent leur propre mise en page et leurs propres limites.
+
+
+Le code source Rust du moteur est conservé dans `brave-adblock/`, à la racine du dépôt ; il est séparé du dossier `android/` que Capacitor génère lors de la préparation de la plateforme native.
