@@ -127,6 +127,10 @@ test("Android media requests bypass the buffered native proxy while ad rules sta
   assert.ok(patcher.includes('".m3u8 .mpd .mp4'));
   assert.ok(patcher.indexOf("NativeProxyRule.Action.CANCEL") < patcher.indexOf("shouldBypassWarisatMediaProxy(request)"));
   assert.ok(patcher.includes("return null;"));
+  assert.ok(patcher.includes("MAX_PROXY_BODY_BYTES = 8 * 1024 * 1024"));
+  assert.ok(patcher.includes("body.byteStream()"));
+  assert.ok(patcher.includes("total > MAX_PROXY_BODY_BYTES"));
+  assert.ok(!patcher.includes("response.body().bytes()"));
 });
 
 test("Android phone UI and remote pages use fitted viewport sizing", () => {
