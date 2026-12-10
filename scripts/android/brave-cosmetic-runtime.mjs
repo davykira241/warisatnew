@@ -27,6 +27,15 @@ export function buildBraveCosmeticScript(resources = {}) {
       var ops=Array.isArray(rule&&rule.selector)?rule.selector:[];
       var cssOp=ops.find(function(op){return op&&op.type==="css-selector"&&typeof op.arg==="string";});
       if(cssOp){try{return Array.from(document.querySelectorAll(cssOp.arg)).slice(0,5000);}catch(_){return [];}}
+      var xpathOp=ops.find(function(op){return op&&op.type==="xpath"&&typeof op.arg==="string";});
+      if(xpathOp){
+        try {
+          var snapshot=document.evaluate(xpathOp.arg,document,null,XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);
+          var found=[];
+          for(var i=0;i<Math.min(snapshot.snapshotLength,5000);i++){var node=snapshot.snapshotItem(i);if(node&&node.nodeType===1)found.push(node);}
+          return found;
+        } catch(_) { return []; }
+      }
       return [];
     }
     function applyOperator(elements,op){
@@ -52,12 +61,23 @@ export function buildBraveCosmeticScript(resources = {}) {
           var minimum=Math.max(0,Number(arg)||0);
           return elements.filter(function(el){return (el.textContent||"").trim().length>=minimum;});
         }
-        if(op.type==="matches-css") {
+        if(op.type==="matches-css" || op.type==="matches-css-before" || op.type==="matches-css-after") {
           var split=arg.indexOf(":");
           if(split<1)return [];
           var property=arg.slice(0,split).trim();
           var expected=arg.slice(split+1).trim();
-          return elements.filter(function(el){return getComputedStyle(el).getPropertyValue(property).trim()===expected;});
+          var pseudo=op.type==="matches-css-before"?"::before":op.type==="matches-css-after"?"::after":null;
+          return elements.filter(function(el){return getComputedStyle(el,pseudo).getPropertyValue(property).trim()===expected;});
+        }
+        if(op.type==="xpath") {
+          return elements.flatMap(function(el){
+            try {
+              var snapshot=document.evaluate(arg,el,null,XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);
+              var found=[];
+              for(var i=0;i<Math.min(snapshot.snapshotLength,1000);i++){var node=snapshot.snapshotItem(i);if(node&&node.nodeType===1)found.push(node);}
+              return found;
+            } catch(_) { return []; }
+          }).slice(0,5000);
         }
         if(op.type==="upward") {
           var count=Number(arg);
