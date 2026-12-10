@@ -171,3 +171,20 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   assert.ok(html.includes('class="auth-card relative rounded-[24px] p-6 sm:p-8 space-y-6"'));
   assert.ok(!html.includes("max-height: calc(100dvh - 16px)"));
 });
+
+test("authentication screen uses orientation-aware card layouts without scrolling", () => {
+  assert.match(html, /#auth-screen\\s*\\{[^}]*height:\\s*100dvh/s);
+  assert.match(html, /#auth-screen\\s*\\{[^}]*overflow:\\s*hidden/s);
+  assert.ok(html.includes('id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center overflow-hidden"'));
+  assert.ok(!html.includes('id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 overflow-y-auto'));
+  assert.match(html, /@media \\(orientation: landscape\\) and \\(min-width: 560px\\)/);
+  assert.match(html, /grid-template-areas:[\\s\\S]*"brand tabs"[\\s\\S]*"brand form"/);
+  assert.match(html, /@media \\(orientation: portrait\\), \\(max-width: 559px\\)/);
+  assert.match(html, /@media \\(max-height: 700px\\)/);
+  assert.ok(html.includes('class="auth-background-layer absolute inset-0 overflow-hidden pointer-events-none"'));
+  assert.ok(html.includes('class="auth-content relative z-10 w-full"'));
+  assert.ok(html.includes('id="auth-card"'));
+  assert.ok(html.includes('id="auth-brand-block"'));
+  assert.ok(html.includes('id="auth-tabs"'));
+  assert.ok(html.includes('id="auth-footer"'));
+});

@@ -297,20 +297,235 @@
                 linear-gradient(90deg, rgba(3, 3, 5, 0.82), rgba(3, 3, 5, 0.34) 55%, rgba(3, 3, 5, 0.76)),
                 linear-gradient(180deg, rgba(3, 3, 5, 0.38), rgba(3, 3, 5, 0.82));
         }
+
+        /* L'écran d'authentification occupe le viewport, jamais le contenu du fond. */
+        #auth-screen {
+            box-sizing: border-box;
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            min-height: 0;
+            padding: clamp(12px, 2.2vh, 24px) clamp(12px, 3vw, 40px);
+            overflow: hidden;
+            overscroll-behavior: none;
+            align-items: center;
+            justify-content: center;
+            isolation: isolate;
+        }
+        #auth-screen > .auth-background-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            pointer-events: none;
+        }
+        #auth-screen .auth-content {
+            position: relative;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: min(100%, 440px);
+            max-height: 100%;
+            min-width: 0;
+            min-height: 0;
+            margin: 0;
+        }
+        #auth-screen #auth-card {
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            max-width: 100%;
+            max-height: 100%;
+            min-width: 0;
+            min-height: 0;
+            gap: clamp(12px, 2vh, 20px);
+            padding: clamp(18px, 3vh, 30px) clamp(18px, 4vw, 32px);
+            overflow: hidden;
+        }
+        #auth-screen #auth-card > * {
+            min-width: 0;
+            margin: 0 !important;
+        }
+        #auth-brand-block {
+            gap: clamp(5px, 1vh, 10px);
+        }
+        #auth-brand-logo {
+            width: auto;
+            max-width: min(190px, 45vw);
+            max-height: clamp(56px, 10vh, 96px);
+        }
+        #auth-screen #auth-tabs {
+            flex: 0 0 auto;
+            gap: 4px;
+        }
+        #auth-screen #auth-tabs button {
+            min-height: 42px;
+            padding: 9px 12px;
+        }
+        #auth-screen #auth-form {
+            display: flex;
+            flex-direction: column;
+            gap: clamp(10px, 1.5vh, 16px);
+            margin: 0;
+            min-width: 0;
+        }
+        #auth-screen #auth-form > * {
+            margin: 0 !important;
+        }
+        #auth-screen #auth-form > div {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        #auth-screen #auth-form label {
+            line-height: 1.25;
+        }
+        #auth-screen #auth-form input.auth-field {
+            box-sizing: border-box;
+            width: 100%;
+            min-height: clamp(42px, 6.8vh, 54px);
+            padding: clamp(9px, 1.3vh, 12px) 14px;
+            line-height: 1.2;
+        }
+        #auth-screen #auth-form .relative input.auth-field {
+            padding-right: 48px;
+        }
+        #auth-screen #auth-remember-me-row {
+            line-height: 1.35;
+        }
+        #auth-screen #auth-submit-btn {
+            min-height: clamp(46px, 7vh, 56px);
+            padding: clamp(10px, 1.4vh, 14px) 18px;
+        }
+        #auth-screen #auth-footer {
+            padding-top: 2px;
+        }
+
+        /* Paysage : composition horizontale, marque à gauche et formulaire à droite. */
+        @media (orientation: landscape) and (min-width: 560px) {
+            #auth-screen {
+                padding: clamp(14px, 2.6vh, 26px) clamp(20px, 4.5vw, 68px);
+            }
+            #auth-screen .auth-content {
+                width: min(92vw, 980px);
+                max-height: calc(100dvh - 28px);
+            }
+            #auth-screen #auth-card {
+                display: grid;
+                grid-template-columns: minmax(220px, 0.82fr) minmax(0, 1.18fr);
+                grid-template-rows: auto auto 1fr auto;
+                grid-template-areas:
+                    "brand tabs"
+                    "brand alert"
+                    "brand form"
+                    "footer footer";
+                align-items: center;
+                column-gap: clamp(24px, 4vw, 56px);
+                row-gap: clamp(10px, 1.6vh, 16px);
+                width: 100%;
+                max-height: calc(100dvh - 28px);
+                padding: clamp(24px, 3.8vh, 42px) clamp(26px, 4vw, 54px);
+            }
+            #auth-brand-block {
+                grid-area: brand;
+                justify-self: center;
+                align-self: center;
+                width: 100%;
+                gap: clamp(8px, 1.6vh, 14px);
+            }
+            #auth-brand-logo {
+                max-width: min(230px, 22vw);
+                max-height: clamp(84px, 16vh, 132px);
+            }
+            #auth-brand-block > p {
+                font-size: clamp(10px, 1.05vw, 13px);
+                letter-spacing: clamp(0.2em, 0.45vw, 0.34em);
+            }
+            #auth-screen #auth-tabs {
+                grid-area: tabs;
+                width: 100%;
+            }
+            #auth-screen #auth-alert {
+                grid-area: alert;
+                width: 100%;
+            }
+            #auth-screen #auth-form {
+                grid-area: form;
+                align-self: start;
+                width: 100%;
+                gap: clamp(9px, 1.5vh, 14px);
+            }
+            #auth-screen #auth-form input.auth-field {
+                min-height: clamp(40px, 6.2vh, 50px);
+            }
+            #auth-screen #auth-submit-btn {
+                min-height: clamp(44px, 6.5vh, 52px);
+            }
+            #auth-screen #auth-footer {
+                grid-area: footer;
+                justify-self: center;
+                width: 100%;
+            }
+        }
+
+        /* Portrait : une carte verticale, dimensionnée sur la largeur utile. */
+        @media (orientation: portrait), (max-width: 559px) {
+            #auth-screen .auth-content {
+                width: min(100%, 440px);
+            }
+            #auth-screen #auth-card {
+                gap: clamp(11px, 1.9vh, 18px);
+                padding: clamp(16px, 2.8vh, 26px) clamp(18px, 5vw, 28px);
+            }
+            #auth-brand-logo {
+                max-width: min(190px, 48vw);
+                max-height: clamp(54px, 9vh, 88px);
+            }
+        }
+
+        /* Les écrans bas réduisent les espacements, sans créer de zone défilante. */
+        @media (max-height: 700px) {
+            #auth-screen {
+                padding-block: 8px;
+            }
+            #auth-screen #auth-card {
+                gap: clamp(7px, 1.25vh, 10px);
+                padding-block: clamp(10px, 1.8vh, 16px);
+            }
+            #auth-brand-block {
+                gap: 4px;
+            }
+            #auth-brand-logo {
+                max-height: clamp(42px, 7.5vh, 56px);
+            }
+            #auth-screen #auth-form {
+                gap: clamp(6px, 1vh, 9px);
+            }
+            #auth-screen #auth-form input.auth-field {
+                min-height: clamp(36px, 5.8vh, 44px);
+                padding-block: 7px;
+            }
+            #auth-screen #auth-submit-btn {
+                min-height: 40px;
+                padding-block: 8px;
+            }
+        }
     </style>
 </head>
 <body class="bg-[#050507] text-white antialiased selection:bg-red-600 selection:text-white">
 
     <!-- ==================== ÉCRAN D'IDENTIFICATION (CONNEXION / CRÉATION DE COMPTE) ==================== -->
-    <div id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
-        <div class="fixed inset-0 overflow-hidden pointer-events-none">
+    <div id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center overflow-hidden">
+        <div class="auth-background-layer absolute inset-0 overflow-hidden pointer-events-none">
             <img id="auth-bg-image" src="image/fond.png" alt="Fond Warisat" class="w-full h-full object-cover opacity-50" />
-            <div id="auth-bg-overlay" class="fixed inset-0"></div>
+            <div id="auth-bg-overlay" class="absolute inset-0"></div>
         </div>
 
-        <div class="relative z-10 w-full max-w-md my-auto">
-            <div class="auth-card relative rounded-[24px] p-6 sm:p-8 space-y-6">
-                <div class="flex flex-col items-center text-center space-y-3">
+        <div class="auth-content relative z-10 w-full">
+            <div id="auth-card" class="auth-card relative rounded-[24px]">
+                <div id="auth-brand-block" class="flex flex-col items-center text-center space-y-3">
                     <img id="auth-brand-logo" src="image/logo.png" alt="Logo Warisat" class="w-full max-w-[190px] max-h-24 object-contain rounded-lg" />
                     <div id="auth-svg-fallback" class="hidden flex-col items-center justify-center">
                         <svg class="w-14 h-14" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -325,7 +540,7 @@
                     </p>
                 </div>
 
-                <div class="auth-tabs grid grid-cols-2 gap-1 p-1 rounded-xl">
+                <div id="auth-tabs" class="auth-tabs grid grid-cols-2 gap-1 p-1 rounded-xl">
                     <button
                         type="button"
                         id="tab-login"
@@ -418,7 +633,7 @@
                     </button>
                 </form>
 
-                <div class="pt-1 text-center text-[11px] font-semibold tracking-wide">
+                <div id="auth-footer" class="pt-1 text-center text-[11px] font-semibold tracking-wide">
                     <span id="backend-mode-badge" class="text-red-500" role="status" aria-live="polite">Powered by DavyKira241</span>
                 </div>
             </div>
