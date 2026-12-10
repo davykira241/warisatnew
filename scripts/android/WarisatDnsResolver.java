@@ -24,8 +24,8 @@ import okhttp3.dnsoverhttps.DnsOverHttps;
 /**
  * DNS resolver for WariSat's native request path.
  *
- * It queries Google Public DNS and the user's common LAN gateway directly over UDP,
- * then falls back to Android's configured resolver. It is scoped to WariSat's native
+ * It respects Android's configured resolver (including Private DNS and VPN DNS) first,
+ * then falls back to Cloudflare DoH and Google DNS. It is scoped to WariSat's native
  * HTTP clients and does not change the device-wide DNS or VPN settings.
  */
 public final class WarisatDnsResolver implements Dns {
@@ -61,7 +61,6 @@ public final class WarisatDnsResolver implements Dns {
     private static List<InetAddress> createServers() {
         List<InetAddress> servers = new ArrayList<>();
         try { servers.add(InetAddress.getByAddress(new byte[] { 8, 8, 8, 8 })); } catch (Exception ignored) {}
-        try { servers.add(InetAddress.getByAddress(new byte[] { (byte) 192, (byte) 168, 1, (byte) 254 })); } catch (Exception ignored) {}
         return servers;
     }
 
@@ -86,13 +85,21 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide: " + host);
         }
 
-        // First try Cloudflare DNS-over-HTTPS (TCP/443), which usually works on
-        // cellular networks where arbitrary UDP/53 traffic may be filtered.
+        // Respect Android's active network first: Private DNS, VPN DNS, captive
+        // portal and operator-specific resolvers must keep precedence.
+        try {
+            List<InetAddress> system = Dns.SYSTEM.lookup(host);
+            if (system != null && !system.isEmpty()) return system;
+        } catch (UnknownHostException ignored) {
+            // Fall back only when the resolver selected by Android cannot resolve.
+        }
+
+        // Cloudflare DoH is a fallback for networks with a broken system resolver.
         try {
             List<InetAddress> secure = DNS_OVER_HTTPS.lookup(asciiHost);
             if (secure != null && !secure.isEmpty()) return secure;
         } catch (UnknownHostException | RuntimeException ignored) {
-            // Continue with the explicitly requested public and LAN DNS resolvers.
+            // Continue with the final public DNS fallback.
         }
 
         Set<InetAddress> resolved = new LinkedHashSet<>();
@@ -102,13 +109,7 @@ public final class WarisatDnsResolver implements Dns {
             if (!resolved.isEmpty()) return new ArrayList<>(resolved);
         }
 
-        try {
-            List<InetAddress> system = Dns.SYSTEM.lookup(host);
-            if (system != null && !system.isEmpty()) return system;
-        } catch (UnknownHostException ignored) {
-            // Report a useful failure after all configured resolvers have been attempted.
-        }
-        throw new UnknownHostException("Impossible de résoudre " + host + " via 8.8.8.8, 192.168.1.254 ou le DNS système");
+        throw new UnknownHostException("Impossible de résoudre " + host + " via le DNS Android, Cloudflare DoH ou Google DNS");
     }
 
     private static void queryServer(InetAddress server, String hostname, int recordType, Set<InetAddress> output) {
