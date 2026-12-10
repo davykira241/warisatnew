@@ -55,7 +55,7 @@ public final class WarisatMediaPlayer {
     private ImageButton closeButton;
     private ExoPlayer player;
     private DefaultTrackSelector trackSelector;
-    private String preferredAspectRatio = "screen";
+    private String preferredAspectRatio = "auto";
     private int maximumVideoWidth = 1920;
     private int maximumVideoHeight = 1080;
     private int lastAppliedPlayerWidth = -1;
@@ -91,7 +91,7 @@ public final class WarisatMediaPlayer {
     }
 
     private String normalizeAspectRatio(String value) {
-        if (value == null) return "screen";
+        if (value == null) return "auto";
         String normalized = value.trim().toLowerCase(Locale.ROOT);
         switch (normalized) {
             case "auto":
@@ -104,7 +104,7 @@ public final class WarisatMediaPlayer {
             case "19:10":
                 return normalized;
             default:
-                return "screen";
+                return "auto";
         }
     }
 
