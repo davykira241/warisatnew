@@ -114,7 +114,8 @@ test("Android native adblock category options are wired to separate Brave engine
   const workflow = fs.readFileSync(path.join(repositoryRoot, ".github/workflows/build-android.yml"), "utf8");
   assert.ok(nativeBridge.includes("System.loadLibrary(\"warisat_brave_adblock\")"));
   assert.ok(nativeBridge.includes("nativeCreateEngine"));
-  assert.ok(rustEngine.includes("Engine::new_with_list_text"));
+  assert.ok(rustEngine.includes("FilterSet::new(true)"));
+  assert.ok(rustEngine.includes("Engine::new_with_filter_set(filter_set)"));
   assert.ok(rustEngine.includes("engine.check_network_request"));
   assert.ok(workflow.includes("cargo-ndk"));
   assert.ok(workflow.includes("aarch64-linux-android"));
