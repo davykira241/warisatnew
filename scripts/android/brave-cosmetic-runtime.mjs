@@ -238,3 +238,25 @@ export function buildBraveCosmeticScript(resources = {}) {
     } catch (_) {}
   })();`;
 }
+
+
+export function buildBraveGenericCosmeticScript(selectors = []) {
+  const safeSelectors = Array.isArray(selectors)
+    ? selectors.filter(value => typeof value === "string" && value.length > 0 && value.length < 1000).slice(0, 3000)
+    : [];
+  const css = safeSelectors.map(selector => selector + " { display:none!important; visibility:hidden!important; }").join("\\n");
+  return `(function(){
+    var id = "warisat-brave-generic-cosmetic-filters";
+    var css = ${JSON.stringify(css)};
+    try {
+      var style = document.getElementById(id);
+      if (!css) { if (style) style.remove(); return; }
+      if (!style) {
+        style = document.createElement("style");
+        style.id = id;
+        (document.head || document.documentElement).appendChild(style);
+      }
+      style.textContent = css;
+    } catch (_) {}
+  })();`;
+}
