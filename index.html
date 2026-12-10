@@ -2337,12 +2337,12 @@
             const displaySettings = document.getElementById('android-video-display-settings');
             if (displaySettings) displaySettings.classList.toggle('hidden', !isAndroid);
             const aspectSelect = document.getElementById('tv-video-aspect');
-            if (aspectSelect) aspectSelect.value = settings.videoAspect || 'screen';
+            if (aspectSelect) aspectSelect.value = settings.videoAspect || 'auto';
             const resolutionSelect = document.getElementById('tv-video-resolution');
             if (resolutionSelect) resolutionSelect.value = settings.videoResolution || '1920x1080';
             if (isAndroid) {
                 window.WarisatAndroidMedia?.setDisplaySettings?.(
-                    settings.videoAspect || 'screen',
+                    settings.videoAspect || 'auto',
                     settings.videoResolution || '1920x1080'
                 );
             }
@@ -3617,7 +3617,7 @@
                 const allowHttp = Boolean(settings.allowInsecureMedia);
                 const referer = window.WarisatAndroidBrowser?.getActiveUrl?.() || document.referrer || '';
                 window.WarisatAndroidMedia.setDisplaySettings?.(
-                    settings.videoAspect || 'screen',
+                    settings.videoAspect || 'auto',
                     settings.videoResolution || '1920x1080'
                 );
                 status.textContent = 'Préparation du lecteur natif WariSat…';
