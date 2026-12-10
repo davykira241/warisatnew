@@ -264,11 +264,11 @@ export class BraveAdblockManager {
     };
     for (const category of PROTECTION_CATEGORIES) {
       const hasRequired = requiredByCategory[category].some(url => cached.has(url));
-      if (!hasRequired) filterText[category] = "";
+      if (!hasRequired) filterText[category] = [];
     }
 
     const nativeStatus = parseBridgeResult(
-      native.initialize(filterText.ads, filterText.trackers, resourcesJson),
+      native.initialize(JSON.stringify(filterText.ads), JSON.stringify(filterText.trackers), resourcesJson),
       null
     );
     if (!nativeStatus?.ready) {
