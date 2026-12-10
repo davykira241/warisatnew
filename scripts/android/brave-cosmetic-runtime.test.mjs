@@ -35,6 +35,9 @@ test("Brave cosmetic runtime supports style and attribute/class actions", () => 
   assert.ok(code.includes('type==="style"'));
   assert.ok(code.includes('type==="remove-attr"'));
   assert.ok(code.includes('type==="remove-class"'));
+  assert.ok(code.includes('op.type==="matches-css-before"'));
+  assert.ok(code.includes('op.type==="xpath"'));
+  assert.ok(code.includes("document.evaluate"));
   assert.ok(code.includes("window.__braveScriptletProbe=true;"));
   assert.doesNotThrow(() => new Function(code));
 });
