@@ -577,7 +577,7 @@ if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
         _webView.getSettings().setBuiltInZoomControls(false);
         _webView.getSettings().setDisplayZoomControls(false);
         // Compatibility for legacy sites that mix HTTPS pages and HTTP media.
-        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         // WARISAT_VIEWPORT_MIXED_V1`);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
