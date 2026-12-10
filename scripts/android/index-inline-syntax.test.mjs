@@ -113,8 +113,9 @@ test("Android phone UI and remote pages use fitted viewport sizing", () => {
   assert.match(html, /text-size-adjust:\s*100%/);
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(13px,\s*min\(1\.05vw,\s*1\.7vh\),\s*18px\)/);
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(12px,\s*min\(3\.4vw,\s*1\.75vh\),\s*14px\)/);
-  assert.match(html, /#tv-top-bar\s*\{[^}]*height:\s*clamp\(48px,\s*6vh,\s*64px\)/s);
-  assert.match(html, /#browser-viewport\s*\{[^}]*top:\s*clamp\(48px,\s*6vh,\s*64px\)/s);
+  assert.ok(html.includes("--warisat-menu-height: clamp(54px, 7.2vh, 64px);"));
+  assert.ok(html.includes("width: min(calc(100vw - 32px), 1420px);"));
+  assert.ok(html.includes("top:calc(var(--warisat-menu-top) + var(--warisat-menu-height) + 8px) !important;"));
   assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
 });
 
@@ -185,4 +186,22 @@ test("authentication landscape layout stays contained and gives the WariSat logo
   assert.ok(html.includes('id="auth-card"'));
   assert.ok(html.includes('id="auth-brand-logo"'));
   assert.ok(html.includes('class="auth-content relative z-10 w-full"'));
+});
+
+test("TV navigation is redesigned as a floating grouped toolbar while preserving all actions", () => {
+  for (const id of [
+    "tv-top-bar", "tv-menu-reveal", "srv-btn-KO", "srv-btn-VA", "srv-btn-HU", "srv-btn-FILMS",
+    "tv-video-player-open", "tv-vpn-btn", "tv-settings-open", "tv-admin-btn", "tv-logout-button"
+  ]) assert.ok(html.includes('id="' + id + '"'), "Missing toolbar control: " + id);
+  for (const group of ["tv-bar-shell", "tv-bar-brand", "tv-bar-navigation", "tv-server-group", "tv-bar-actions", "tv-bar-utilities"]) {
+    assert.ok(html.includes(group), "Missing toolbar section: " + group);
+  }
+  assert.ok(html.includes("width: min(calc(100vw - 32px), 1420px);"));
+  assert.ok(html.includes("transform: translate(-50%, calc(-100% - 18px));"));
+  assert.ok(html.includes("onfocusin="));
+  assert.ok(html.includes("playerLabel.textContent = 'Lecteur WariSat'"));
+  assert.ok(html.includes("playerLabel.textContent = 'Lecteur vidéo'"));
+  for (const action of ["minimize", "toggle-maximize", "close"]) {
+    assert.ok(html.includes('data-window-action="' + action + '"'));
+  }
 });

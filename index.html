@@ -590,6 +590,102 @@
                 padding-block: 8px;
             }
         }
+
+        /* WariSat TV toolbar — floating control dock with clear visual groups. */
+        :root { --warisat-menu-top: clamp(8px, 1.35vh, 14px); --warisat-menu-height: clamp(54px, 7.2vh, 64px); }
+        #tv-top-bar {
+            position: fixed; top: var(--warisat-menu-top); left: 50%; right: auto;
+            width: min(calc(100vw - 32px), 1420px); max-width: 1420px; height: var(--warisat-menu-height);
+            padding: 6px clamp(10px, 1.35vw, 18px);
+            border: 1px solid rgba(255,255,255,.12); border-radius: 18px;
+            background: linear-gradient(180deg, rgba(24,25,30,.96), rgba(10,11,15,.94));
+            -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
+            box-shadow: 0 14px 42px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.07);
+            transform: translateX(-50%); transition: transform 220ms ease, opacity 180ms ease, box-shadow 180ms ease;
+            z-index: 55; overflow: visible;
+        }
+        #tv-top-bar.menu-hidden { transform: translate(-50%, calc(-100% - 18px)); opacity: 0; pointer-events: none; }
+        #tv-top-bar .tv-bar-shell { display:flex; align-items:center; gap:clamp(8px,1.05vw,15px); width:100%; height:100%; min-width:0; }
+        #tv-top-bar .tv-bar-brand { display:flex; flex:0 0 auto; align-items:center; gap:9px; min-width:108px; padding-right:2px; color:#f3c35a; }
+        #tv-top-bar .tv-bar-brand-mark { display:grid; place-items:center; width:31px; height:31px; flex:0 0 31px; border:1px solid rgba(244,192,76,.3); border-radius:11px; background:linear-gradient(145deg,rgba(245,190,68,.15),rgba(255,255,255,.035)); box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 4px 12px rgba(0,0,0,.2); }
+        #tv-top-bar .tv-bar-brand-mark svg { width:25px; height:25px; }
+        #tv-top-bar .tv-bar-brand-copy { display:flex; flex-direction:column; gap:2px; line-height:1; white-space:nowrap; }
+        #tv-top-bar .tv-bar-brand-copy strong { color:#f5d17a; font-size:11px; font-weight:900; letter-spacing:.17em; }
+        #tv-top-bar .tv-bar-brand-copy small { color:rgba(214,216,223,.5); font-size:7px; font-weight:700; letter-spacing:.2em; }
+        #tv-top-bar .tv-bar-divider { display:block; width:1px; height:27px; flex:0 0 1px; background:linear-gradient(180deg,transparent,rgba(255,255,255,.16),transparent); }
+        #tv-top-bar .tv-bar-navigation { display:flex; align-items:center; flex:0 0 auto; gap:3px; }
+        #tv-top-bar .tv-icon-button { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; min-width:36px; min-height:36px; padding:0; border:1px solid transparent; border-radius:11px; color:rgba(229,231,235,.78); background:rgba(255,255,255,.045); transition:background 150ms ease,color 150ms ease,border-color 150ms ease,transform 150ms ease; }
+        #tv-top-bar .tv-icon-button svg { width:17px; height:17px; }
+        #tv-top-bar .tv-icon-button:hover, #tv-top-bar .tv-icon-button:focus-visible { color:#fff; background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.13); }
+        #tv-top-bar .tv-server-group { display:flex; align-items:center; flex:0 0 auto; gap:3px; padding:4px; border:1px solid rgba(255,255,255,.075); border-radius:13px; background:rgba(0,0,0,.28); box-shadow:inset 0 1px 3px rgba(0,0,0,.26); }
+        #tv-top-bar #srv-btn-KO, #tv-top-bar #srv-btn-VA, #tv-top-bar #srv-btn-HU, #tv-top-bar #srv-btn-FILMS { display:inline-flex; align-items:center; justify-content:center; min-width:66px; min-height:34px; padding:0 11px; border:1px solid transparent; border-radius:9px; color:rgba(221,224,231,.76); background:transparent; box-shadow:none; font-size:10px; font-weight:750; letter-spacing:.015em; white-space:nowrap; transition:color 150ms ease,background 150ms ease,border-color 150ms ease; }
+        #tv-top-bar #srv-btn-FILMS { min-width:58px; }
+        #tv-top-bar #srv-btn-KO.bg-red-600, #tv-top-bar #srv-btn-VA.bg-red-600, #tv-top-bar #srv-btn-HU.bg-red-600, #tv-top-bar #srv-btn-FILMS.bg-red-600 { color:#fff; border-color:rgba(252,94,90,.44); background:linear-gradient(180deg,#e54543,#bb2528); box-shadow:0 4px 13px rgba(176,34,37,.28); }
+        #tv-top-bar #srv-btn-KO:not(.bg-red-600):hover, #tv-top-bar #srv-btn-VA:not(.bg-red-600):hover, #tv-top-bar #srv-btn-HU:not(.bg-red-600):hover, #tv-top-bar #srv-btn-FILMS:not(.bg-red-600):hover { color:#fff; background:rgba(255,255,255,.09); }
+        #tv-top-bar .tv-server-label-short { display:none; }
+        #tv-top-bar .tv-bar-spacer { flex:1 1 12px; min-width:4px; }
+        #tv-top-bar .tv-bar-actions, #tv-top-bar .tv-bar-utilities { display:flex; align-items:center; flex:0 0 auto; gap:6px; }
+        #tv-top-bar .tv-action-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:0 11px; border:1px solid rgba(255,255,255,.09); border-radius:11px; color:rgba(229,231,235,.88); background:rgba(255,255,255,.055); font-size:10px; font-weight:700; white-space:nowrap; transition:color 150ms ease,background 150ms ease,border-color 150ms ease; }
+        #tv-top-bar .tv-action-button svg { width:16px; height:16px; flex:0 0 16px; }
+        #tv-top-bar .tv-action-button:hover, #tv-top-bar .tv-action-button:focus-visible { color:#fff; border-color:rgba(255,255,255,.18); background:rgba(255,255,255,.12); }
+        #tv-top-bar .tv-action-button--player { color:#f3cf79; border-color:rgba(232,176,55,.23); background:rgba(195,139,32,.12); }
+        #tv-top-bar .tv-action-button--player:hover, #tv-top-bar .tv-action-button--player:focus-visible { color:#ffe8ad; border-color:rgba(242,195,83,.45); background:rgba(195,139,32,.2); }
+        #tv-top-bar .tv-action-button--admin { color:#f3cf79; border-color:rgba(232,176,55,.23); background:rgba(195,139,32,.12); }
+        #tv-top-bar .tv-action-button--admin.hidden { display:none; }
+        #tv-top-bar #tv-vpn-btn[hidden] { display:none !important; }
+        #tv-top-bar .tv-menu-collapse { color:rgba(255,255,255,.66); background:rgba(255,255,255,.035); }
+        #tv-top-bar .tv-logout-button { color:#f3a4a4; border-color:rgba(239,68,68,.13); background:rgba(185,28,28,.1); }
+        #tv-top-bar .tv-logout-button:hover, #tv-top-bar .tv-logout-button:focus-visible { color:#fff; border-color:rgba(239,68,68,.35); background:rgba(185,28,28,.28); }
+        #tv-top-bar .desktop-window-controls { display:flex; align-items:center; flex:0 0 auto; gap:2px; padding-left:7px; border-left:1px solid rgba(255,255,255,.11); }
+        #tv-top-bar .desktop-window-controls button { display:inline-flex; align-items:center; justify-content:center; width:25px; height:30px; border-radius:7px; color:rgba(224,226,232,.72); background:transparent; font-size:15px; transition:color 150ms ease,background 150ms ease; }
+        #tv-top-bar .desktop-window-controls button:hover { color:#fff; background:rgba(255,255,255,.1); }
+        #tv-top-bar .desktop-window-controls button[data-window-action="close"]:hover { background:#b91c1c; }
+        #tv-top-bar button:focus-visible { outline:2px solid #efc45d; outline-offset:2px; }
+        #tv-menu-reveal.tv-menu-reveal-button { top:0; left:50%; width:82px; height:23px; padding:0; border:1px solid rgba(245,198,89,.25); border-top:0; border-radius:0 0 12px 12px; color:#edc46c; background:rgba(11,12,16,.92); box-shadow:0 6px 16px rgba(0,0,0,.32); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); transition:background 150ms ease,color 150ms ease; }
+        #tv-menu-reveal.tv-menu-reveal-button:hover, #tv-menu-reveal.tv-menu-reveal-button:focus-visible { color:#fff0c4; background:rgba(33,29,19,.98); }
+        #tv-menu-reveal.tv-menu-reveal-button svg { width:18px; height:16px; }
+        #browser-viewport { top:calc(var(--warisat-menu-top) + var(--warisat-menu-height) + 8px) !important; }
+        #tv-interface.menu-collapsed #browser-viewport { top:0 !important; }
+        #vypn-drawer, #tv-settings-drawer { top:calc(var(--warisat-menu-top) + var(--warisat-menu-height) + 10px) !important; }
+        @media (max-width:1100px) {
+            #tv-top-bar { width:calc(100vw - 20px); padding-inline:8px; border-radius:15px; }
+            #tv-top-bar .tv-bar-shell { gap:8px; }
+            #tv-top-bar .tv-bar-brand { min-width:88px; gap:6px; }
+            #tv-top-bar .tv-bar-brand-mark { width:28px; height:28px; flex-basis:28px; }
+            #tv-top-bar .tv-bar-brand-mark svg { width:23px; height:23px; }
+            #tv-top-bar .tv-bar-brand-copy small { display:none; }
+            #tv-top-bar .tv-server-label-full { display:none; }
+            #tv-top-bar .tv-server-label-short { display:inline; }
+            #tv-top-bar #srv-btn-KO, #tv-top-bar #srv-btn-VA, #tv-top-bar #srv-btn-HU, #tv-top-bar #srv-btn-FILMS { min-width:38px; padding-inline:8px; }
+            #tv-top-bar .tv-action-button { padding-inline:9px; }
+            #tv-top-bar .tv-action-label { display:none; }
+            #tv-top-bar .tv-icon-button { width:34px; min-width:34px; }
+            #tv-top-bar .desktop-window-controls { display:none; }
+        }
+        @media (max-width:700px) {
+            :root { --warisat-menu-top:6px; --warisat-menu-height:50px; }
+            #tv-top-bar { width:calc(100vw - 12px); height:50px; padding:5px 6px; border-radius:14px; }
+            #tv-top-bar .tv-bar-shell { gap:5px; }
+            #tv-top-bar .tv-bar-brand { min-width:28px; padding:0; }
+            #tv-top-bar .tv-bar-brand-copy { display:none; }
+            #tv-top-bar .tv-bar-brand-mark { width:27px; height:27px; flex-basis:27px; }
+            #tv-top-bar .tv-bar-divider { height:22px; }
+            #tv-top-bar .tv-bar-navigation { gap:1px; }
+            #tv-top-bar .tv-icon-button { width:31px; min-width:31px; height:34px; min-height:34px; }
+            #tv-top-bar .tv-icon-button svg { width:15px; height:15px; }
+            #tv-top-bar .tv-server-group { gap:1px; padding:3px; }
+            #tv-top-bar #srv-btn-KO, #tv-top-bar #srv-btn-VA, #tv-top-bar #srv-btn-HU, #tv-top-bar #srv-btn-FILMS { min-width:32px; min-height:32px; padding-inline:6px; font-size:9px; }
+            #tv-top-bar .tv-bar-actions { gap:3px; }
+            #tv-top-bar .tv-action-button { width:34px; min-width:34px; height:34px; min-height:34px; padding:0; }
+            #tv-top-bar .tv-bar-utilities { gap:3px; }
+            #tv-top-bar .tv-menu-collapse, #tv-top-bar .tv-logout-button { width:31px; min-width:31px; }
+            #tv-menu-reveal.tv-menu-reveal-button { width:74px; height:21px; }
+        }
+        @media (pointer:coarse) {
+            #tv-top-bar .desktop-window-controls { display:none !important; }
+            #tv-top-bar button { touch-action:manipulation; }
+        }
+
     </style>
 </head>
 <body class="bg-[#050507] text-white antialiased selection:bg-red-600 selection:text-white">
@@ -945,155 +1041,61 @@
             </svg>
         </button>
 
-        <!-- Barre de navigation compacte avec contrôles de fenêtre intégrés -->
-        <header
-            id="tv-top-bar"
-            onmouseenter="resetInactivityTimer()"
-            class="fixed inset-x-0 top-0 z-40 h-12 w-full border-b border-white/10 bg-neutral-950/90 px-2 text-neutral-100 backdrop-blur-md sm:px-3"
-        >
-            <div class="flex h-full min-w-0 items-center gap-2">
-                <!-- Marque Warisat -->
-                <div class="desktop-titlebar-drag flex shrink-0 items-center gap-2 pr-1">
-                    <span class="h-2 w-2 rounded-full bg-red-600"></span>
-                    <span class="text-xs font-black tracking-[0.16em] bg-gradient-to-r from-amber-400 via-yellow-200 to-white bg-clip-text text-transparent">
-                        WARISAT
+        <!-- Barre flottante WariSat : navigation, serveurs et outils regroupés. -->
+        <header id="tv-top-bar" onmouseenter="resetInactivityTimer()" onfocusin="resetInactivityTimer()" class="fixed z-40 text-neutral-100" aria-label="Barre de navigation WariSat">
+            <div class="tv-bar-shell">
+                <div class="tv-bar-brand desktop-titlebar-drag" aria-label="WariSat Smart TV">
+                    <span class="tv-bar-brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 40 40" fill="none">
+                            <circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-opacity=".24"/>
+                            <path d="M10 25.5 19.5 10l10.5 15.5-10.5-5.7L10 25.5Z" fill="url(#warisat-brand-gold)"/>
+                            <path d="M19.5 10v19" stroke="#fff2c2" stroke-width="1.5" stroke-linecap="round"/>
+                            <path d="M23.5 8.5c4.5 1.1 7.3 4.1 8 8.1M25.5 4.8c6.2 1.5 10.1 5.7 11 11.7" stroke="#f7c95b" stroke-width="1.7" stroke-linecap="round"/>
+                            <defs><linearGradient id="warisat-brand-gold" x1="11" y1="10" x2="29" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0ac"/><stop offset=".52" stop-color="#f0b52f"/><stop offset="1" stop-color="#a95e13"/></linearGradient></defs>
+                        </svg>
                     </span>
+                    <span class="tv-bar-brand-copy"><strong>WARISAT</strong><small>SMART TV</small></span>
                 </div>
-
-                <div class="tv-nav-scroll flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-                    <nav aria-label="Navigation du serveur" class="flex shrink-0 items-center gap-0.5">
-                        <button
-                            type="button"
-                            onclick="navigateTVFrame('back')"
-                            aria-label="Page précédente"
-                            title="Page précédente"
-                            class="rounded-full p-2 text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
-                        >
-                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m7 7-7-7 7-7"/>
-                            </svg>
-                        </button>
-                        <button
-                            type="button"
-                            onclick="navigateTVFrame('forward')"
-                            aria-label="Page suivante"
-                            title="Page suivante"
-                            class="rounded-full p-2 text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
-                        >
-                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7 7 7-7 7"/>
-                            </svg>
-                        </button>
-                        <button
-                            type="button"
-                            onclick="navigateTVFrame('reload')"
-                            aria-label="Actualiser la page"
-                            title="Actualiser"
-                            class="rounded-full p-2 text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
-                        >
-                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 0 0-14.8-4L3 10m0-6v6h6"/>
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 13a8 8 0 0 0 14.8 4L21 14m0 6v-6h-6"/>
-                            </svg>
-                        </button>
-                    </nav>
-
-                    <!-- Sélecteur de serveurs -->
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button
-                            type="button"
-                            id="srv-btn-KO"
-                            onclick="selectServer('KO')"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-red-600 text-white shadow-md shadow-red-600/30"
-                        >
-                            Server KO
-                        </button>
-                        <button
-                            type="button"
-                            id="srv-btn-VA"
-                            onclick="selectServer('VA')"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-white/10 hover:bg-white/20 text-neutral-200"
-                        >
-                            Server VA
-                        </button>
-                        <button
-                            type="button"
-                            id="srv-btn-HU"
-                            onclick="selectServer('HU')"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-white/10 hover:bg-white/20 text-neutral-200"
-                        >
-                            Server HU
-                        </button>
-                        <button
-                            type="button"
-                            id="srv-btn-FILMS"
-                            onclick="selectServer('FILMS')"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all bg-white/10 hover:bg-white/20 text-neutral-200"
-                        >
-                            Films
-                        </button>
-                    </div>
-
-                    <!-- Boutons utilitaires -->
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button
-                            type="button"
-                            id="tv-video-player-open"
-                            onclick="openVideoPlayer()"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 transition-colors"
-                        >
-                            Lecteur MPV
-                        </button>
-                        <button
-                            type="button"
-                            id="tv-vpn-btn"
-                            hidden
-                            onclick="toggleVypnDrawer()"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition-colors"
-                        >
-                            VPN
-                        </button>
-                        <button
-                            type="button"
-                            onclick="toggleTVSettingsDrawer()"
-                            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 text-neutral-200 transition-colors"
-                        >
-                            Réglages TV
-                        </button>
-                        <button
-                            type="button"
-                            id="tv-admin-btn"
-                            onclick="enterAdminDashboard()"
-                            class="hidden px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 transition-colors"
-                        >
-                            Admin
-                        </button>
-                        <button
-                            type="button"
-                            onclick="hideTVMenu()"
-                            title="Masquer le menu"
-                            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/15 text-neutral-300 transition-colors"
-                        >
-                            Masquer
-                        </button>
-                        <button
-                            type="button"
-                            onclick="logoutSession()"
-                            title="Se déconnecter"
-                            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-red-600/20 hover:bg-red-600/35 border border-red-500/30 text-red-200 transition-colors"
-                        >
-                            Quitter
-                        </button>
-                    </div>
+                <span class="tv-bar-divider" aria-hidden="true"></span>
+                <nav class="tv-bar-navigation" aria-label="Navigation de page">
+                    <button type="button" onclick="navigateTVFrame('back')" aria-label="Page précédente" title="Précédent" class="tv-icon-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m7 7-7-7 7-7"/></svg></button>
+                    <button type="button" onclick="navigateTVFrame('forward')" aria-label="Page suivante" title="Suivant" class="tv-icon-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-7-7 7 7-7 7"/></svg></button>
+                    <button type="button" onclick="navigateTVFrame('reload')" aria-label="Actualiser la page" title="Actualiser" class="tv-icon-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 0 0-14.8-4L3 10m0-6v6h6"/><path stroke-linecap="round" stroke-linejoin="round" d="M4 13a8 8 0 0 0 14.8 4L21 14m0 6v-6h-6"/></svg></button>
+                </nav>
+                <span class="tv-bar-divider" aria-hidden="true"></span>
+                <nav class="tv-server-group" aria-label="Choisir un serveur">
+                    <button type="button" id="srv-btn-KO" onclick="selectServer('KO')" aria-label="Server KO" title="Server KO" class="tv-server-button is-active"><span class="tv-server-label-full">Server KO</span><span class="tv-server-label-short">KO</span></button>
+                    <button type="button" id="srv-btn-VA" onclick="selectServer('VA')" aria-label="Server VA" title="Server VA" class="tv-server-button"><span class="tv-server-label-full">Server VA</span><span class="tv-server-label-short">VA</span></button>
+                    <button type="button" id="srv-btn-HU" onclick="selectServer('HU')" aria-label="Server HU" title="Server HU" class="tv-server-button"><span class="tv-server-label-full">Server HU</span><span class="tv-server-label-short">HU</span></button>
+                    <button type="button" id="srv-btn-FILMS" onclick="selectServer('FILMS')" aria-label="Films" title="Films" class="tv-server-button"><span class="tv-server-label-full">Films</span><span class="tv-server-label-short">Films</span></button>
+                </nav>
+                <span class="tv-bar-spacer" aria-hidden="true"></span>
+                <div class="tv-bar-actions">
+                    <button type="button" id="tv-video-player-open" onclick="openVideoPlayer()" aria-label="Ouvrir le lecteur vidéo" title="Lecteur vidéo" class="tv-action-button tv-action-button--player">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none"/></svg><span class="tv-action-label">Lecteur MPV</span>
+                    </button>
+                    <button type="button" id="tv-vpn-btn" hidden onclick="toggleVypnDrawer()" aria-label="Ouvrir le VPN" title="VPN" class="tv-action-button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-3Z"/><path stroke-linecap="round" stroke-linejoin="round" d="m9 12 2 2 4-4"/></svg><span class="tv-action-label">VPN</span>
+                    </button>
+                    <button type="button" id="tv-settings-open" onclick="toggleTVSettingsDrawer()" aria-label="Ouvrir les réglages TV" title="Réglages" class="tv-action-button">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path stroke-linecap="round" stroke-linejoin="round" d="m19.4 13.5 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.5.9l-.2 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.5-.9l-1.4.5-1.5-2.6 1.1-.9a7 7 0 0 1 0-1.8l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.5-.9l.3-1.5h3l.2 1.5a7.8 7.8 0 0 1 1.5.9l1.4-.5 1.5 2.6-1.1.9a7 7 0 0 1 0 1.8Z"/></svg><span class="tv-action-label">Réglages</span>
+                    </button>
+                    <button type="button" id="tv-admin-btn" onclick="enterAdminDashboard()" aria-label="Administration" title="Administration" class="hidden tv-action-button tv-action-button--admin">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3 20 7v5c0 4.6-3.2 7.8-8 9-4.8-1.2-8-4.4-8-9V7l8-4Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6M12 9v6"/></svg><span class="tv-action-label">Admin</span>
+                    </button>
                 </div>
-
-                <div class="desktop-window-controls flex shrink-0 items-center border-l border-white/10 pl-1">
-                    <button type="button" data-window-action="minimize" aria-label="Minimiser" title="Minimiser" class="h-8 w-7 text-sm text-neutral-300 hover:bg-white/10">−</button>
-                    <button type="button" data-window-action="toggle-maximize" aria-label="Agrandir" title="Agrandir" class="h-8 w-7 text-xs text-neutral-300 hover:bg-white/10">□</button>
-                    <button type="button" data-window-action="close" aria-label="Fermer" title="Fermer" class="h-8 w-7 text-lg text-neutral-300 hover:bg-red-600">×</button>
+                <span class="tv-bar-divider tv-bar-divider--actions" aria-hidden="true"></span>
+                <div class="tv-bar-utilities">
+                    <button type="button" onclick="hideTVMenu()" aria-label="Réduire la barre de menu" title="Réduire le menu" class="tv-icon-button tv-menu-collapse"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m6 14 6-6 6 6"/></svg></button>
+                    <button type="button" id="tv-logout-button" onclick="logoutSession()" aria-label="Se déconnecter" title="Quitter la session" class="tv-icon-button tv-logout-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5"/><path stroke-linecap="round" stroke-linejoin="round" d="M16 16l5-4-5-4m5 4H9"/></svg></button>
+                </div>
+                <div class="desktop-window-controls">
+                    <button type="button" data-window-action="minimize" aria-label="Minimiser" title="Minimiser">−</button>
+                    <button type="button" data-window-action="toggle-maximize" aria-label="Agrandir" title="Agrandir">□</button>
+                    <button type="button" data-window-action="close" aria-label="Fermer" title="Fermer">×</button>
                 </div>
             </div>
-        </header>
+        </header>        </header>
 
         <!-- Tiroir VPN -->
         <aside
@@ -3683,9 +3685,10 @@
             initMobileNavigationControls();
             window.addEventListener('warisatRemoteKey', handleAndroidTVRemoteKey);
             const playerButton = document.getElementById('tv-video-player-open');
+            const playerLabel = playerButton?.querySelector('.tv-action-label');
             const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
-            if (playerButton && isAndroid) playerButton.textContent = 'Lecteur WariSat';
-            else if (playerButton && !window.warisatDesktop) playerButton.textContent = 'Lecteur vidéo';
+            if (playerLabel && isAndroid) playerLabel.textContent = 'Lecteur WariSat';
+            else if (playerLabel && !window.warisatDesktop) playerLabel.textContent = 'Lecteur vidéo';
             if (isAndroid) window.addEventListener('warisatNativeMediaEvent', handleAndroidNativeMediaEvent);
             initializeRememberMe();
             initSupabaseBackend();
