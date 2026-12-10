@@ -155,3 +155,12 @@ test("Android TV video display preferences are exposed only in Android settings"
   assert.ok(html.includes("updateTVSetting('videoAspect', this.value)"));
   assert.ok(html.includes("updateTVSetting('videoResolution', this.value)"));
 });
+
+
+test("Android TV login hides system bars and fits the authentication card to landscape screens", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("setImmersiveMode(isAndroidTV())"));
+  assert.match(html, /@media \(orientation: landscape\) and \(min-width: 701px\) and \(max-height: 800px\)/);
+  assert.match(html, /#auth-screen \.auth-card\s*\{[^}]*max-height:\s*calc\(100dvh - 16px\)/s);
+  assert.match(html, /#auth-brand-logo\s*\{[^}]*max-height:\s*clamp\(42px, 7\.5vh, 58px\)/s);
+});

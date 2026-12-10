@@ -79,7 +79,9 @@ public class MainActivity extends BridgeActivity {
         }
 
         installSystemBarsRevealListener();
-        setImmersiveMode(false);
+        // Android TV reste en plein écran même avant la connexion ; les téléphones
+        // gardent leurs barres système visibles sur l'écran d'identification.
+        setImmersiveMode(isAndroidTV());
     }
 
     private boolean isAndroidTV() {
