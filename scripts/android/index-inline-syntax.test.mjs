@@ -172,22 +172,17 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   assert.ok(!html.includes("max-height: calc(100dvh - 16px)"));
 });
 
-test("authentication screen uses orientation-aware card layouts without scrolling", () => {
-  assert.ok(html.includes("#auth-screen {"));
-  assert.ok(html.includes("height: 100dvh;"));
-  assert.ok(html.includes("overflow: hidden;"));
-  assert.ok(html.includes('id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center overflow-hidden"'));
-  assert.ok(!html.includes('id="auth-screen" class="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 overflow-y-auto'));
+test("authentication landscape layout stays contained and gives the WariSat logo real size", () => {
+  assert.ok(html.includes("width: min(88vw, 940px);"));
+  assert.ok(html.includes("width: clamp(160px, 15vw, 196px);"));
+  assert.ok(html.includes('"brand footer"'));
+  assert.ok(html.includes("border-right: 1px solid rgba(255, 255, 255, 0.11);"));
+  assert.ok(html.includes("display: none !important;"));
   assert.ok(html.includes("@media (orientation: landscape) and (min-width: 560px)"));
-  assert.ok(html.includes('grid-template-areas:'));
-  assert.ok(html.includes('"brand tabs"'));
-  assert.ok(html.includes('"brand form"'));
+  assert.ok(html.includes("@media (orientation: landscape) and (min-width: 560px) and (max-height: 620px)"));
   assert.ok(html.includes("@media (orientation: portrait), (max-width: 559px)"));
-  assert.ok(html.includes("@media (max-height: 700px)"));
   assert.ok(html.includes('class="auth-background-layer absolute inset-0 overflow-hidden pointer-events-none"'));
-  assert.ok(html.includes('class="auth-content relative z-10 w-full"'));
   assert.ok(html.includes('id="auth-card"'));
-  assert.ok(html.includes('id="auth-brand-block"'));
-  assert.ok(html.includes('id="auth-tabs"'));
-  assert.ok(html.includes('id="auth-footer"'));
+  assert.ok(html.includes('id="auth-brand-logo"'));
+  assert.ok(html.includes('class="auth-content relative z-10 w-full"'));
 });
