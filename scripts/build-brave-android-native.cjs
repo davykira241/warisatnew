@@ -24,12 +24,11 @@ const args = [
     '-o', output,
     'build',
     '--release',
-    '--locked',
-    '--manifest-path', crate
+    '--locked'
 ];
 
 const result = spawnSync('cargo', args, {
-    cwd: root,
+    cwd: path.dirname(crate),
     env: process.env,
     stdio: 'inherit',
     shell: process.platform === 'win32'
