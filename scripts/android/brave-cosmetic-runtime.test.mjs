@@ -48,7 +48,8 @@ test("Brave cosmetic runtime bounds selector and procedural rule processing", ()
   });
   assert.ok(code.includes(".ad-2499{display:none!important"));
   assert.ok(!code.includes(".ad-2500{display:none!important"));
-  assert.ok(code.includes("slice(0, 1000)"));
+  assert.ok(code.includes('"arg":".ad-999"'));
+  assert.ok(!code.includes('"arg":".ad-1000"'));
   assert.ok(code.includes("slice(0,5000)"));
   assert.doesNotThrow(() => new Function(code));
 });
