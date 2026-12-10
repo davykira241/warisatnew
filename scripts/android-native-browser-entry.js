@@ -2,6 +2,7 @@ import { InAppBrowser, addProxyHandler } from '@capgo/capacitor-inappbrowser';
 import './android-native-media-entry.js';
 import { classifyAndroidPopup, buildAndroidAdblockRules, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
+import { buildBraveCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
 import { classifyBraveRequestType, getBraveRequestSource } from './android/brave-request-classifier.mjs';
 
 let activeWebViewId = null;
@@ -159,28 +160,7 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
     const resources = hasCosmeticProtection
         ? braveAdblock.cosmeticResources(pageUrl, options)
         : null;
-    const selectors = (resources?.hideSelectors || [])
-        .filter(selector => typeof selector === 'string' && selector.length > 0 && selector.length < 1000)
-        .slice(0, 2500);
-    const css = selectors
-        .map(selector => selector + '{display:none!important;visibility:hidden!important;}')
-        .join('\\n');
-    const injectedScript = typeof resources?.injectedScript === 'string'
-        ? resources.injectedScript
-        : '';
-    const code =
-        '(function(){try{' +
-        'var id="warisat-brave-cosmetic-filters";' +
-        'var style=document.getElementById(id);' +
-        'var css=' + JSON.stringify(css) + ';' +
-        'if(!css){if(style)style.remove();}else{' +
-        'if(!style){style=document.createElement("style");style.id=id;' +
-        '(document.head||document.documentElement).appendChild(style);}' +
-        'style.textContent=css;' +
-        '}' +
-        '}catch(e){}' +
-        'try{' + injectedScript + '}catch(e){}' +
-        '})();';
+    const code = buildBraveCosmeticScript(resources || {});
 
     try {
         await InAppBrowser.executeScript({ id: webViewId, code });
