@@ -164,16 +164,23 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
         .slice(0, 2500);
     const css = selectors
         .map(selector => selector + '{display:none!important;visibility:hidden!important;}')
-        .join('\n');
+        .join('\\n');
+    const injectedScript = typeof resources?.injectedScript === 'string'
+        ? resources.injectedScript
+        : '';
     const code =
         '(function(){try{' +
         'var id="warisat-brave-cosmetic-filters";' +
         'var style=document.getElementById(id);' +
-        'if(!' + JSON.stringify(Boolean(css)) + '){if(style)style.remove();return;}' +
+        'var css=' + JSON.stringify(css) + ';' +
+        'if(!css){if(style)style.remove();}else{' +
         'if(!style){style=document.createElement("style");style.id=id;' +
         '(document.head||document.documentElement).appendChild(style);}' +
-        'style.textContent=' + JSON.stringify(css) + ';' +
-        '}catch(e){}})();';
+        'style.textContent=css;' +
+        '}' +
+        '}catch(e){}' +
+        'try{' + injectedScript + '}catch(e){}' +
+        '})();';
 
     try {
         await InAppBrowser.executeScript({ id: webViewId, code });
@@ -222,12 +229,16 @@ async function setAdblockEnabled(enabled) {
     return status;
 }
 
-async function setAdblockOption(key, enabled) {
+async function setAdblockOption(key, enabled, previousValue) {
     if (!['ads', 'trackers', 'popups'].includes(key)) {
         throw new Error('Option de protection inconnue : ' + key);
     }
-    const previous = getProtectionOptions();
-    const next = { ...previous, [key]: Boolean(enabled) };
+    const storedOptions = getProtectionOptions();
+    const previous = {
+        ...storedOptions,
+        [key]: typeof previousValue === 'boolean' ? previousValue : storedOptions[key]
+    };
+    const next = { ...storedOptions, [key]: Boolean(enabled) };
 
     try {
         if (key === 'ads' || key === 'trackers') {
@@ -298,6 +309,7 @@ function registerListeners() {
         if (event?.url && (event.id === activeWebViewId || !event.id)) {
             activeUrl = event.url;
             if (activeWebViewId) webViewUrls.set(activeWebViewId, event.url);
+            void applyBraveCosmeticFilters(event.id || activeWebViewId, event.url);
         }
         emit('warisatNativeBrowserUrlChanged', {
             id: event?.id || activeWebViewId,
