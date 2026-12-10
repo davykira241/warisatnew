@@ -2,7 +2,7 @@ import { InAppBrowser, addProxyHandler } from '@capgo/capacitor-inappbrowser';
 import './android-native-media-entry.js';
 import { classifyAndroidPopup, buildAndroidAdblockRules, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
-import { buildBraveCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
+import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
 import { classifyBraveRequestType, getBraveRequestSource } from './android/brave-request-classifier.mjs';
 
 let activeWebViewId = null;
@@ -11,6 +11,7 @@ let rootWebViewId = null;
 let adBlockEnabled = false;
 const popupParents = new Map();
 const webViewUrls = new Map();
+const genericCosmeticSelectors = new Map();
 let listenersRegistered = false;
 // Les WebView tactiles doivent recevoir des gestes ordonnés, sans accumuler
 // des centaines de touchmove lorsque le pont natif est momentanément lent.
@@ -169,6 +170,75 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
     }
 }
 
+function clearGenericCosmeticSelectors(webViewId) {
+    const prefix = String(webViewId || '') + '|';
+    for (const key of genericCosmeticSelectors.keys()) {
+        if (key.startsWith(prefix)) genericCosmeticSelectors.delete(key);
+    }
+}
+
+function readWebViewMessage(event) {
+    let payload = event?.detail ?? event?.data ?? event;
+    for (let depth = 0; depth < 3 && payload && typeof payload === 'object' && payload.detail; depth += 1) {
+        payload = payload.detail;
+    }
+    if (typeof payload === 'string') {
+        try { payload = JSON.parse(payload); } catch (_) { return null; }
+    }
+    return payload && typeof payload === 'object' ? payload : null;
+}
+
+async function applyBraveGenericCosmeticFilters(event) {
+    const payload = readWebViewMessage(event);
+    if (payload?.message !== 'warisatBraveDomInventory') return;
+
+    const webViewId = event?.id || event?.webviewId || event?.webViewId || activeWebViewId;
+    const pageUrl = typeof payload.pageUrl === 'string'
+        ? payload.pageUrl
+        : (webViewUrls.get(webViewId) || activeUrl || '');
+    if (!webViewId || !pageUrl || !webViewUrls.has(webViewId)) return;
+
+    const knownUrl = webViewUrls.get(webViewId) || '';
+    try {
+        if (new URL(pageUrl).origin !== new URL(knownUrl).origin) return;
+    } catch (_) {
+        return;
+    }
+
+    const options = getProtectionOptions();
+    if (!adBlockEnabled || (!options.ads && !options.trackers) || !braveAdblock.getStatus().ready) return;
+
+    const classes = Array.isArray(payload.classes)
+        ? payload.classes.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, 5000)
+        : [];
+    const ids = Array.isArray(payload.ids)
+        ? payload.ids.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, 5000)
+        : [];
+    const resources = braveAdblock.cosmeticResources(pageUrl, options);
+    const exceptions = Array.isArray(payload.exceptions) ? payload.exceptions : (resources?.exceptions || []);
+    const selectors = braveAdblock.hiddenClassIdSelectors(classes, ids, exceptions, options);
+    if (!selectors.length) return;
+
+    const key = webViewId + '|' + pageUrl;
+    let applied = genericCosmeticSelectors.get(key);
+    if (!applied) {
+        applied = new Set();
+        genericCosmeticSelectors.set(key, applied);
+    }
+    const additions = selectors.filter(selector => !applied.has(selector));
+    if (!additions.length) return;
+    additions.forEach(selector => applied.add(selector));
+
+    try {
+        await InAppBrowser.executeScript({
+            id: webViewId,
+            code: buildBraveGenericCosmeticScript(Array.from(applied))
+        });
+    } catch (error) {
+        console.debug('[WariSat] Application des sélecteurs génériques Brave différée :', error);
+    }
+}
+
 async function refreshBraveAdblockFilters() {
     const currentUrl = activeUrl;
     const options = getProtectionOptions();
@@ -274,6 +344,7 @@ function registerListeners() {
     });
 
     void InAppBrowser.addListener('browserPageLoadStart', event => {
+        clearGenericCosmeticSelectors(event?.id || activeWebViewId);
         emit('warisatNativeBrowserLoadStart', { id: event?.id || activeWebViewId, url: activeUrl });
     });
 
@@ -389,6 +460,12 @@ function registerListeners() {
         const level = String(event?.level || 'log').toLowerCase();
         const logger = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
         logger('[WariSat server]', event?.message || '');
+    });
+
+    void InAppBrowser.addListener('messageFromWebview', event => {
+        void applyBraveGenericCosmeticFilters(event).catch(error => {
+            console.debug('[WariSat] Traitement de l’inventaire cosmétique Brave impossible :', error);
+        });
     });
 }
 
