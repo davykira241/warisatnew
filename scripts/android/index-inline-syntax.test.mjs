@@ -168,7 +168,7 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   assert.ok(html.includes("revealButton?.classList.add('hidden')"));
   assert.ok(html.includes("if (key === 'ArrowUp' && menuHidden)"));
   assert.ok(!html.includes("Authentification TV : la carte doit tenir"));
-  assert.ok(html.includes('class="auth-card relative rounded-[24px] p-6 sm:p-8 space-y-6"'));
+  assert.ok(html.includes('id="auth-card" class="auth-card relative rounded-[24px]"'));
   assert.ok(!html.includes("max-height: calc(100dvh - 16px)"));
 });
 
