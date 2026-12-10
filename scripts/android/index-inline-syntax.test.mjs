@@ -111,9 +111,10 @@ test("Android phone UI and remote pages use fitted viewport sizing", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.match(html, /-webkit-text-size-adjust:\s*100%/);
   assert.match(html, /text-size-adjust:\s*100%/);
-  assert.match(html, /font-size:\s*14px/);
-  assert.match(html, /#tv-top-bar\s*\{[^}]*height:\s*48px/s);
-  assert.match(html, /#browser-viewport\s*\{[^}]*top:\s*48px/s);
+  assert.match(html, /--warisat-ui-font-size:\s*clamp\(13px,\s*min\(1\.05vw,\s*1\.7vh\),\s*18px\)/);
+  assert.match(html, /--warisat-ui-font-size:\s*clamp\(12px,\s*min\(3\.4vw,\s*1\.75vh\),\s*14px\)/);
+  assert.match(html, /#tv-top-bar\s*\{[^}]*height:\s*clamp\(48px,\s*6vh,\s*64px\)/s);
+  assert.match(html, /#browser-viewport\s*\{[^}]*top:\s*clamp\(48px,\s*6vh,\s*64px\)/s);
   assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
 });
 
