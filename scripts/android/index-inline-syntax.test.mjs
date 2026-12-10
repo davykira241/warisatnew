@@ -157,10 +157,17 @@ test("Android TV video display preferences are exposed only in Android settings"
 });
 
 
-test("Android TV login hides system bars and fits the authentication card to landscape screens", () => {
+test("Android TV keeps system bars hidden before login and has an accessible menu reveal handle", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(isAndroidTV())"));
-  assert.match(html, /@media \(orientation: landscape\) and \(min-width: 701px\) and \(max-height: 800px\)/);
-  assert.match(html, /#auth-screen \.auth-card\s*\{[^}]*max-height:\s*calc\(100dvh - 16px\)/s);
-  assert.match(html, /#auth-brand-logo\s*\{[^}]*max-height:\s*clamp\(42px, 7\.5vh, 58px\)/s);
+  assert.ok(patcher.includes("public boolean isAndroidTV()"));
+  assert.ok(html.includes("function isAndroidTVDevice()"));
+  assert.ok(html.includes("setAndroidImmersiveMode(isAndroidTVDevice())"));
+  assert.ok(html.includes('id="tv-menu-reveal"'));
+  assert.ok(html.includes("revealButton?.classList.remove('hidden')"));
+  assert.ok(html.includes("revealButton?.classList.add('hidden')"));
+  assert.ok(html.includes("if (key === 'ArrowUp' && menuHidden)"));
+  assert.ok(!html.includes("Authentification TV : la carte doit tenir"));
+  assert.ok(html.includes('class="auth-card relative rounded-[24px] p-6 sm:p-8 space-y-6"'));
+  assert.ok(!html.includes("max-height: calc(100dvh - 16px)"));
 });

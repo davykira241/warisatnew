@@ -90,6 +90,11 @@ public class MainActivity extends BridgeActivity {
 
     private final class WarisatNativeUI {
         @JavascriptInterface
+        public boolean isAndroidTV() {
+            return MainActivity.this.isAndroidTV();
+        }
+
+        @JavascriptInterface
         public void setImmersive(boolean enabled) {
             runOnUiThread(() -> setImmersiveMode(enabled));
         }
