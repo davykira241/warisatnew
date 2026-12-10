@@ -1,3 +1,4 @@
+use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
 use adblock::resources::Resource;
 use adblock::Engine;
@@ -34,11 +35,15 @@ unsafe fn engine_from_handle<'a>(handle: jlong) -> Option<&'a NativeEngine> {
 pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCreateEngine(
     mut env: JNIEnv,
     _class: JClass,
-    filter_text: JString,
+    filter_lists_json: JString,
     resources_json: JString,
 ) -> jlong {
-    let filters = read_java_string(&mut env, &filter_text);
-    if filters.trim().is_empty() {
+    let filter_lists_text = read_java_string(&mut env, &filter_lists_json);
+    let filter_lists: Vec<String> = match serde_json::from_str(&filter_lists_text) {
+        Ok(lists) => lists,
+        Err(_) => return 0,
+    };
+    if filter_lists.is_empty() {
         return 0;
     }
 
@@ -52,7 +57,13 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCreat
         }
     };
 
-    let mut engine = Engine::new_with_list_text(filters);
+    let mut filter_set = FilterSet::new(true);
+    for filter_list in filter_lists {
+        if !filter_list.trim().is_empty() {
+            filter_set.add_filter_list(filter_list, ParseOptions::default());
+        }
+    }
+    let mut engine = Engine::new_with_filter_set(filter_set);
     engine.use_resources(resources);
 
     Box::into_raw(Box::new(NativeEngine {
