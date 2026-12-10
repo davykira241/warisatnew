@@ -2270,20 +2270,39 @@
             try {
                 const raw = localStorage.getItem(STORAGE_KEYS.TV_SETTINGS);
                 const parsed = raw ? JSON.parse(raw) : {};
+                const protectionOptions = parsed.protectionOptions || {};
                 return {
                     defaultServer: EMBEDDED_SERVER_KEYS.includes(parsed.defaultServer) ? parsed.defaultServer : 'KO',
                     autoHide: typeof parsed.autoHide === 'boolean' ? parsed.autoHide : true,
                     brightness: Number.isFinite(parsed.brightness) ? Math.min(150, Math.max(50, parsed.brightness)) : 100,
                     adBlock: Boolean(parsed.adBlock),
+                    protectionOptions: {
+                        ads: typeof protectionOptions.ads === 'boolean' ? protectionOptions.ads : true,
+                        trackers: typeof protectionOptions.trackers === 'boolean' ? protectionOptions.trackers : true,
+                        popups: typeof protectionOptions.popups === 'boolean' ? protectionOptions.popups : true
+                    },
                     videoVolume: Number.isFinite(parsed.videoVolume) ? Math.min(100, Math.max(0, parsed.videoVolume)) : 100,
                     videoAspect: ['screen', 'auto', '16:9', '16:10', '21:9', '4:3', '19:9', '19:10'].includes(parsed.videoAspect) ? parsed.videoAspect : 'screen',
                     videoResolution: ['1280x720', '1366x768', '1920x1080', '2560x1440'].includes(parsed.videoResolution) ? parsed.videoResolution : '1920x1080',
                     allowInsecureMedia: Boolean(parsed.allowInsecureMedia)
                 };
             } catch (e) {
-                return { defaultServer: 'KO', autoHide: true, brightness: 100, adBlock: false, videoVolume: 100, videoAspect: 'screen', videoResolution: '1920x1080', allowInsecureMedia: false };
+                return {
+                    defaultServer: 'KO',
+                    autoHide: true,
+                    brightness: 100,
+                    adBlock: false,
+                    protectionOptions: { ads: true, trackers: true, popups: true },
+                    videoVolume: 100,
+                    videoAspect: 'screen',
+                    videoResolution: '1920x1080',
+                    allowInsecureMedia: false
+                };
             }
         }
+
+        // Expose les réglages au pont du navigateur Android natif.
+        window.getTVSettings = getTVSettings;
 
         function saveTVSettings(settings) {
             try {
@@ -3286,20 +3305,33 @@
                 master.checked = ready ? Boolean(settings.enabled) : Boolean(fallbackEnabled);
                 master.title = ready ? '' : (status?.error || 'Le moteur de protection est indisponible.');
             }
+            const categoryReady = status?.categoryReady || {};
             for (const key of ['ads', 'trackers', 'popups']) {
                 const checkbox = document.getElementById('adblock-' + key);
                 if (!checkbox) continue;
-                checkbox.disabled = isAndroid || !window.warisatDesktop || !ready || !settings.enabled;
-                checkbox.checked = Boolean(settings[key]);
+                const categoryCanRun = key === 'popups' || (engineReady && categoryReady[key] === true);
+                checkbox.disabled = isAndroid
+                    ? (!ready || !settings.enabled || !categoryCanRun)
+                    : (!window.warisatDesktop || !ready || !settings.enabled);
+                checkbox.checked = typeof settings[key] === 'boolean' ? settings[key] : true;
+                checkbox.title = checkbox.disabled && settings.enabled && !categoryCanRun
+                    ? 'Les listes de cette catégorie ne sont pas prêtes. Actualisez les listes.'
+                    : '';
             }
             const statusElement = document.getElementById('adblock-protection-status');
             if (statusElement) {
                 if (isAndroid) {
                     if (!ready) statusElement.textContent = 'Le service de protection Android est indisponible.';
-                    else if (!settings.enabled) statusElement.textContent = 'Protection désactivée · le moteur Brave reste disponible à l’activation.';
-                    else if (engineReady) statusElement.textContent = 'Brave adblock-rust actif · ' + (status.loadedLists || 0) + '/' + (status.totalLists || 0) + ' listes chargées · filtrage réseau et règles cosmétiques.';
-                    else if (status.loading) statusElement.textContent = 'Chargement des listes Brave… Le filtrage de secours par domaines reste actif.';
-                    else statusElement.textContent = 'Moteur Brave indisponible · filtrage de secours actif sur ' + (status.blockedDomains || 0) + ' domaines connus. ' + (status.error || 'Réessayez après connexion.');
+                    else if (!settings.enabled) statusElement.textContent = 'Protection désactivée · activez WariSat Protection pour choisir les catégories.';
+                    else if (status.loading) statusElement.textContent = 'Chargement des listes Brave… Le filtrage de secours des domaines reste disponible pour les pop-ups.';
+                    else if (engineReady) {
+                        const adsState = settings.ads ? (categoryReady.ads ? 'publicités ON' : 'publicités indisponibles') : 'publicités OFF';
+                        const trackerState = settings.trackers ? (categoryReady.trackers ? 'trackers ON' : 'trackers indisponibles') : 'trackers OFF';
+                        const popupState = settings.popups ? 'pop-ups ON' : 'pop-ups OFF';
+                        statusElement.textContent = 'Brave prêt · ' + adsState + ' · ' + trackerState + ' · ' + popupState + ' · ' + (status.loadedLists || 0) + '/' + (status.totalLists || 0) + ' listes chargées.';
+                    } else {
+                        statusElement.textContent = 'Moteur Brave indisponible · ' + (settings.popups ? 'filtrage de secours des domaines connu actif. ' : '') + (status.error || 'Vérifiez la connexion puis actualisez les listes.');
+                    }
                 } else if (!window.warisatDesktop) statusElement.textContent = 'Protection native disponible dans WariSat Desktop.';
                 else if (!ready) statusElement.textContent = status?.error || 'Moteur non prêt : actualisez les listes après connexion.';
                 else {
@@ -3311,7 +3343,8 @@
             const statistics = document.getElementById('adblock-statistics');
             if (statistics) {
                 if (isAndroid) {
-                    statistics.textContent = (status?.blockedRequests || 0) + ' requêtes bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · ' + (status?.blockedDomains || 0) + ' domaines de secours.';
+                    statistics.textContent = (status?.blockedRequests || 0) + ' requêtes bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · catégories : ' +
+                        (settings.ads ? 'publicités ' : '') + (settings.trackers ? 'trackers ' : '') + (settings.popups ? 'pop-ups' : '');
                 } else {
                     const counts = status?.statistics;
                     statistics.textContent = counts
@@ -3365,11 +3398,36 @@
         }
 
         async function updateProtectionOption(key, enabled) {
-            if (!window.warisatDesktop) return;
+            if (!['ads', 'trackers', 'popups'].includes(key)) return;
+            const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
+            const current = getTVSettings();
+            const previous = current.protectionOptions?.[key] !== false;
+            const nextOptions = {
+                ads: current.protectionOptions?.ads !== false,
+                trackers: current.protectionOptions?.trackers !== false,
+                popups: current.protectionOptions?.popups !== false,
+                [key]: Boolean(enabled)
+            };
+            current.protectionOptions = nextOptions;
+            saveTVSettings(current);
+
             try {
-                adblockStatus = await window.warisatDesktop.setAdblockOption(key, enabled);
+                if (isAndroid) {
+                    if (!window.WarisatAndroidBrowser?.setAdblockOption) {
+                        throw new Error('Le réglage des catégories de protection Android n’est pas disponible dans cette version.');
+                    }
+                    adblockStatus = await window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled));
+                } else {
+                    if (!window.warisatDesktop) throw new Error('Le service de protection Desktop est indisponible.');
+                    adblockStatus = await window.warisatDesktop.setAdblockOption(key, Boolean(enabled));
+                }
                 renderAdblockStatus(adblockStatus);
+                const categoryLabel = key === 'ads' ? 'publicités' : key === 'trackers' ? 'trackers' : 'pop-ups';
+                showToast(categoryLabel.charAt(0).toUpperCase() + categoryLabel.slice(1) + (enabled ? ' activés.' : ' désactivés.'));
             } catch (error) {
+                const rollback = getTVSettings();
+                rollback.protectionOptions = { ...rollback.protectionOptions, [key]: previous };
+                saveTVSettings(rollback);
                 console.error('Impossible de modifier la protection :', error);
                 showToast(error.message || 'Impossible de modifier la protection.');
                 renderAdblockStatus(adblockStatus);

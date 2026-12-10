@@ -42,18 +42,32 @@ function readAdblockSetting() {
     return adBlockEnabled;
 }
 
+function getProtectionOptions() {
+    try {
+        const saved = window.getTVSettings?.()?.protectionOptions;
+        return {
+            ads: typeof saved?.ads === 'boolean' ? saved.ads : true,
+            trackers: typeof saved?.trackers === 'boolean' ? saved.trackers : true,
+            popups: typeof saved?.popups === 'boolean' ? saved.popups : true
+        };
+    } catch (error) {
+        console.warn('[WariSat] Lecture des options de protection impossible :', error);
+        return { ads: true, trackers: true, popups: true };
+    }
+}
+
 function getAdblockStatus() {
     adBlockEnabled = readAdblockSetting();
+    const options = getProtectionOptions();
     const engineStatus = braveAdblock.getStatus();
     return {
-        // Le filtre de domaines connu reste disponible si les listes Brave
-        // ou le module WebAssembly ne sont pas encore disponibles.
         ready: isAndroid(),
         engine: engineStatus.engine,
         engineReady: engineStatus.ready,
         loading: engineStatus.loading,
         error: engineStatus.error,
-        settings: { enabled: adBlockEnabled, ads: true, trackers: true, popups: true },
+        categoryReady: engineStatus.categoryReady,
+        settings: { enabled: adBlockEnabled, ...options },
         blockedDomains: BLOCKED_POPUP_HOSTS.length,
         loadedLists: engineStatus.loadedLists,
         totalLists: engineStatus.totalLists,
@@ -65,18 +79,27 @@ function getAdblockStatus() {
 }
 
 async function ensureBraveAdblock() {
-    if (!isAndroid() || !adBlockEnabled) return braveAdblock.getStatus();
+    const options = getProtectionOptions();
+    if (!isAndroid() || !adBlockEnabled || (!options.ads && !options.trackers)) {
+        return braveAdblock.getStatus();
+    }
     try {
-        return await braveAdblock.initialize();
+        return await braveAdblock.initialize({ options });
     } catch (error) {
-        console.warn('[WariSat] Moteur Brave indisponible, filtrage par domaines conservé :', error);
+        console.warn('[WariSat] Moteur Brave indisponible, le mode de secours reste disponible :', error);
         emit('warisatAndroidAdblockStatusChanged', getAdblockStatus());
         return braveAdblock.getStatus();
     }
 }
 
 function handleBraveProxyRequest(request) {
-    if (!adBlockEnabled || !braveAdblock.getStatus().ready || request?.phase !== 'outbound') {
+    const options = getProtectionOptions();
+    if (
+        !adBlockEnabled ||
+        !braveAdblock.getStatus().ready ||
+        (!options.ads && !options.trackers) ||
+        request?.phase !== 'outbound'
+    ) {
         return null;
     }
     if (
@@ -95,7 +118,8 @@ function handleBraveProxyRequest(request) {
         request.url,
         sourceUrl,
         requestType,
-        request.method || 'GET'
+        request.method || 'GET',
+        options
     );
 
     if (!result || result.error) return null;
@@ -129,15 +153,15 @@ async function ensureBraveProxyHandler() {
 }
 
 async function applyBraveCosmeticFilters(webViewId, pageUrl) {
-    if (!adBlockEnabled || !webViewId || !pageUrl || !braveAdblock.getStatus().ready) return;
-    const resources = braveAdblock.cosmeticResources(pageUrl);
-    if (!resources || !Array.isArray(resources.hideSelectors)) return;
-
-    const selectors = resources.hideSelectors
+    if (!webViewId || !pageUrl) return;
+    const options = getProtectionOptions();
+    const hasCosmeticProtection = adBlockEnabled && (options.ads || options.trackers) && braveAdblock.getStatus().ready;
+    const resources = hasCosmeticProtection
+        ? braveAdblock.cosmeticResources(pageUrl, options)
+        : null;
+    const selectors = (resources?.hideSelectors || [])
         .filter(selector => typeof selector === 'string' && selector.length > 0 && selector.length < 1000)
         .slice(0, 2500);
-    if (!selectors.length) return;
-
     const css = selectors
         .map(selector => selector + '{display:none!important;visibility:hidden!important;}')
         .join('\n');
@@ -145,6 +169,7 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
         '(function(){try{' +
         'var id="warisat-brave-cosmetic-filters";' +
         'var style=document.getElementById(id);' +
+        'if(!' + JSON.stringify(Boolean(css)) + '){if(style)style.remove();return;}' +
         'if(!style){style=document.createElement("style");style.id=id;' +
         '(document.head||document.documentElement).appendChild(style);}' +
         'style.textContent=' + JSON.stringify(css) + ';' +
@@ -158,18 +183,20 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
 }
 
 async function refreshBraveAdblockFilters() {
-    const hadEngine = braveAdblock.getStatus().ready;
     const currentUrl = activeUrl;
-    await braveAdblock.initialize({ refresh: true });
+    const options = getProtectionOptions();
+    await braveAdblock.initialize({ refresh: true, options });
 
-    if (currentUrl && !hadEngine) {
+    if (currentUrl && activeWebViewId) {
         await close();
         await open(currentUrl);
-    } else if (currentUrl && activeWebViewId) {
-        await applyBraveCosmeticFilters(activeWebViewId, currentUrl);
+    } else if (currentUrl && !activeWebViewId) {
+        await open(currentUrl);
     }
 
-    return getAdblockStatus();
+    const status = getAdblockStatus();
+    emit('warisatAndroidAdblockStatusChanged', status);
+    return status;
 }
 
 async function setAdblockEnabled(enabled) {
@@ -180,10 +207,8 @@ async function setAdblockEnabled(enabled) {
 
     try {
         if (next) await ensureBraveAdblock();
-
         const currentUrl = activeUrl;
         if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
-            // Le mode proxy est fixé à la création de la WebView native.
             await close();
             await open(currentUrl);
         }
@@ -195,6 +220,43 @@ async function setAdblockEnabled(enabled) {
     const status = getAdblockStatus();
     emit('warisatAndroidAdblockStatusChanged', status);
     return status;
+}
+
+async function setAdblockOption(key, enabled) {
+    if (!['ads', 'trackers', 'popups'].includes(key)) {
+        throw new Error('Option de protection inconnue : ' + key);
+    }
+    const previous = getProtectionOptions();
+    const next = { ...previous, [key]: Boolean(enabled) };
+
+    try {
+        if (key === 'ads' || key === 'trackers') {
+            if (adBlockEnabled && next[key]) {
+                const status = await ensureBraveAdblock();
+                if (!status.ready || !status.categoryReady?.[key]) {
+                    throw new Error(
+                        key === 'ads'
+                            ? 'Les listes publicitaires ne sont pas prêtes. Actualisez les listes Brave puis réessayez.'
+                            : 'Les listes anti-tracking ne sont pas prêtes. Actualisez les listes Brave puis réessayez.'
+                    );
+                }
+            }
+            braveAdblock.setOptions(next);
+        }
+
+        const currentUrl = activeUrl;
+        if (adBlockEnabled && currentUrl && /^https?:\/\//i.test(currentUrl)) {
+            await close();
+            await open(currentUrl);
+        }
+
+        const status = getAdblockStatus();
+        emit('warisatAndroidAdblockStatusChanged', status);
+        return status;
+    } catch (error) {
+        braveAdblock.setOptions(previous);
+        throw error;
+    }
 }
 
 function normalizeUrl(value) {
@@ -249,7 +311,9 @@ function registerListeners() {
         const popupUrl = event?.url || '';
         if (!popupId) return;
 
-        const decision = classifyAndroidPopup(popupUrl, activeUrl);
+        const decision = classifyAndroidPopup(popupUrl, activeUrl, {
+            enabled: adBlockEnabled && getProtectionOptions().popups
+        });
         if (decision.action === 'block') {
             console.info('[WariSat] Pop-up bloqué :', decision.reason, decision.hostname || popupUrl);
             try { await InAppBrowser.close({ id: popupId }); } catch (_) {}
@@ -379,17 +443,21 @@ async function open(value) {
     adBlockEnabled = readAdblockSetting();
     registerListeners();
 
+    const protectionOptions = getProtectionOptions();
     let useBraveProxy = false;
-    if (adBlockEnabled) {
-        await ensureBraveAdblock();
-        if (braveAdblock.getStatus().ready) {
+    if (adBlockEnabled && (protectionOptions.ads || protectionOptions.trackers)) {
+        const engineStatus = await ensureBraveAdblock();
+        const selectedCategoryReady =
+            (protectionOptions.ads && engineStatus.categoryReady?.ads) ||
+            (protectionOptions.trackers && engineStatus.categoryReady?.trackers);
+        if (engineStatus.ready && selectedCategoryReady) {
             useBraveProxy = await ensureBraveProxyHandler();
         }
     }
 
     const requestedProxyMode = useBraveProxy
         ? 'brave'
-        : (adBlockEnabled ? 'fallback' : 'off');
+        : (adBlockEnabled && protectionOptions.popups ? 'fallback' : 'off');
 
     // Une WebView existante conserve les règles de proxy définies à sa création.
     // On la recrée uniquement lorsque le mode de protection change.
@@ -429,7 +497,10 @@ async function open(value) {
         textZoom: 100,
         outboundProxyRules: useBraveProxy
             ? BRAVE_DELEGATED_PROXY_RULES
-            : buildAndroidAdblockRules(adBlockEnabled),
+            : buildAndroidAdblockRules({
+                enabled: adBlockEnabled,
+                popups: protectionOptions.popups
+            }),
         javascriptBridgeOrigins: []
     });
 
@@ -599,6 +670,7 @@ window.WarisatAndroidBrowser = {
     supported: isAndroid(),
     getAdblockStatus,
     setAdblockEnabled,
+    setAdblockOption,
     refreshFilters: refreshBraveAdblockFilters,
     isOpen: () => Boolean(activeWebViewId),
     open,

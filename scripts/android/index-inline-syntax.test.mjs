@@ -89,11 +89,29 @@ test("native Media3 scopes cookies to each redirect request and enforces HTTP co
   assert.ok(patcher.includes("media3-datasource-okhttp"));
 });
 
-test("Android native adblock rules keep DNS proxy active and preserve video hosts", () => {
+test("Android native adblock category options are wired to separate Brave engines", () => {
+  const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
   const policy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/popup-policy.mjs"), "utf8");
-  assert.ok(policy.includes('urlRegex: "^https?://.*$"'));
-  assert.ok(policy.includes('action: "continue"'));
-  assert.ok(policy.indexOf('action: "continue"') > policy.indexOf('action: "cancel"'));
+  assert.ok(bridge.includes("async function setAdblockOption(key, enabled)"));
+  assert.ok(bridge.includes("setAdblockOption,"));
+  assert.ok(bridge.includes("settings: { enabled: adBlockEnabled, ...options }"));
+  assert.ok(manager.includes('categories: ["ads"]'));
+  assert.ok(manager.includes('categories: ["trackers"]'));
+  assert.ok(manager.includes("setOptions(options = {})"));
+  assert.ok(manager.includes("categoryReady"));
+  assert.ok(manager.includes("this.engines[category]"));
+  assert.ok(manager.includes("categoryReady[category] = true"));
+  assert.ok(policy.includes("options.enabled !== false"));
+  assert.ok(policy.includes("settings?.popups !== false"));
+});
+
+test("Android protection controls persist their state and call the native bridge", () => {
+  assert.ok(html.includes("window.getTVSettings = getTVSettings"));
+  assert.ok(html.includes("window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled))"));
+  assert.ok(html.includes("const categoryCanRun = key === 'popups' || (engineReady && categoryReady[key] === true)"));
+  assert.ok(html.includes("protectionOptions: {"));
+  assert.ok(!html.includes("checkbox.disabled = isAndroid ||"));
 });
 
 test("Android media requests bypass the buffered native proxy while ad rules stay in front", () => {

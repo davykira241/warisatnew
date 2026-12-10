@@ -27,7 +27,7 @@ function isHostOrSubdomain(hostname, domain) {
  * live on a different host from the catalogue. about:blank is transient and
  * must remain available for scripts that populate a popup before navigation.
  */
-export function classifyAndroidPopup(rawUrl, baseUrl) {
+export function classifyAndroidPopup(rawUrl, baseUrl, options = {}) {
   if (typeof rawUrl !== "string" || !rawUrl.trim()) {
     return { action: "defer", reason: "url-not-yet-known" };
   }
@@ -49,7 +49,7 @@ export function classifyAndroidPopup(rawUrl, baseUrl) {
   }
 
   const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
-  if (BLOCKED_POPUP_HOSTS.some(domain => isHostOrSubdomain(hostname, domain))) {
+  if (options.enabled !== false && BLOCKED_POPUP_HOSTS.some(domain => isHostOrSubdomain(hostname, domain))) {
     return { action: "block", reason: "known-advertising-host", hostname };
   }
 
@@ -66,7 +66,8 @@ export function classifyAndroidPopup(rawUrl, baseUrl) {
  * Build native outbound request rules for the Android WebView.
  * The list is deliberately conservative: unknown domains and media CDNs remain allowed.
  */
-export function buildAndroidAdblockRules(enabled) {
+export function buildAndroidAdblockRules(settings) {
+  const enabled = typeof settings === "boolean" ? settings : Boolean(settings?.enabled && settings?.popups !== false);
   const rules = enabled
     ? BLOCKED_POPUP_HOSTS.map(domain => ({
         urlRegex: "^https?://([a-z0-9-]+\\.)*" + domain.split(".").join("\\.") + "(?::[0-9]+)?(?:/|\\?|#|$)",
