@@ -255,7 +255,6 @@ export class BraveAdblockManager {
         .filter(definition => definition.categories.includes(category))
         .map(definition => cached.get(definition.url)?.text)
         .filter(text => typeof text === "string" && text.trim().length > 5)
-        .join("\n");
     }
 
     const requiredByCategory = {
