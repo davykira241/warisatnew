@@ -29,16 +29,13 @@ jobs:
         with:
           node-version: 24
 
-      - name: Set up Rust for Brave adblock WebAssembly
+      - name: Set up Rust for native Brave Android
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
-
-      - name: Install wasm-pack
-        run: cargo install wasm-pack --locked
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -46,7 +43,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install Android SDK components
+      - name: Install Android SDK and NDK components
         shell: bash
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -56,25 +53,30 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
-      - name: Generate and lock the JavaScript dependency graph
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
 
-      - name: Commit generated npm lockfile on branch builds
+      - name: Generate and lock JavaScript and Rust dependencies
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cargo generate-lockfile --manifest-path brave-adblock-android/Cargo.toml
+
+      - name: Commit generated dependency lockfiles on branch builds
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
-          if [ -f package-lock.json ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            if ! git diff --cached --quiet; then
-              git commit -m "build: lock Android TV Beta npm dependencies"
-              git fetch origin "${GITHUB_REF_NAME}"
-              git rebase "origin/${GITHUB_REF_NAME}"
-              git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Could not push package-lock.json (branch protection or token policy)."
-            fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json brave-adblock-android/Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "build: lock Android TV Beta native dependencies"
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase "origin/${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Could not push lockfiles (branch protection or token policy)."
           fi
 
       - name: Install locked JavaScript dependencies
@@ -83,20 +85,26 @@ jobs:
       - name: Test Android navigation and Brave request classification
         run: npm run test:android
 
-      - name: Prepare application assets
-        run: npm run build:android
+      - name: Test native Brave engine
+        run: npm run test:brave-native
 
-      - name: Integration-test the compiled Brave WebAssembly engine
-        run: npm run test:brave-wasm
+      - name: Build native Brave Android libraries
+        run: npm run build:brave-native
+
+      - name: Prepare application assets
+        run: node scripts/build-android.cjs
 
       - name: Generate Android project
         run: npx cap add android
 
-      - name: Configure Android TV remote keys
+      - name: Configure Android TV remote keys and media
         run: node scripts/patch-android-mainactivity.cjs
 
       - name: Synchronize Capacitor
         run: npx cap sync android
+
+      - name: Install Brave JNI bridge and native libraries
+        run: node scripts/install-brave-native-android.cjs
 
       - name: Build debug APK
         shell: bash
