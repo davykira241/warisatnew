@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildBraveCosmeticScript } from "./brave-cosmetic-runtime.mjs";
+import {
+  buildBraveCosmeticScript,
+  buildBraveGenericCosmeticScript
+} from "./brave-cosmetic-runtime.mjs";
 
-test("Brave cosmetic runtime applies static selectors and parses procedural filters", () => {
+test("Brave runtime injects native CSS, procedural actions, exceptions and scriptlets", () => {
   const code = buildBraveCosmeticScript({
     hideSelectors: [".advert", "#sponsor"],
     proceduralActions: [
@@ -13,47 +16,56 @@ test("Brave cosmetic runtime applies static selectors and parses procedural filt
         ],
         action: { type: "remove" }
       })
-    ]
-  });
-  assert.ok(code.includes(".advert{display:none!important"));
-  assert.ok(code.includes("JSON.parse(value)"));
-  assert.ok(code.includes('op.type==="has-text"'));
-  assert.ok(code.includes('type==="remove"'));
-  assert.ok(code.includes("MutationObserver"));
-  assert.doesNotThrow(() => new Function(code));
-});
-
-test("Brave cosmetic runtime supports style and attribute/class actions", () => {
-  const code = buildBraveCosmeticScript({
-    proceduralActions: [
-      JSON.stringify({ selector: [{ type: "css-selector", arg: ".one" }], action: { type: "style", arg: "opacity:0!important" } }),
-      JSON.stringify({ selector: [{ type: "css-selector", arg: ".two" }], action: { type: "remove-attr", arg: "onclick" } }),
-      JSON.stringify({ selector: [{ type: "css-selector", arg: ".three" }], action: { type: "remove-class", arg: "tracking" } })
     ],
+    exceptions: ["publisher.example##.keep"],
     injectedScript: "window.__braveScriptletProbe=true;"
   });
-  assert.ok(code.includes('type==="style"'));
-  assert.ok(code.includes('type==="remove-attr"'));
-  assert.ok(code.includes('type==="remove-class"'));
-  assert.ok(code.includes('op.type==="matches-css-before"'));
-  assert.ok(code.includes('op.type==="xpath"'));
-  assert.ok(code.includes("document.evaluate"));
+
+  assert.ok(code.includes(".advert"));
+  assert.ok(code.includes("var encodedRules"));
+  assert.ok(code.includes('case "has-text"'));
+  assert.ok(code.includes('case "remove"'));
+  assert.ok(code.includes("MutationObserver"));
+  assert.ok(code.includes("warisatBraveDomInventory"));
   assert.ok(code.includes("window.__braveScriptletProbe=true;"));
   assert.doesNotThrow(() => new Function(code));
 });
 
-test("Brave cosmetic runtime bounds selector and procedural rule processing", () => {
+test("Brave procedural runtime handles desktop-compatible selector operators and actions", () => {
   const code = buildBraveCosmeticScript({
-    hideSelectors: Array.from({ length: 2600 }, (_, index) => ".ad-" + index),
+    proceduralActions: [
+      JSON.stringify({ selector: [{ type: "css-selector", arg: ".a" }, { type: "matches-attr", arg: "data-ad^=true" }], action: { type: "style", arg: "opacity:0!important" } }),
+      JSON.stringify({ selector: [{ type: "css-selector", arg: ".b" }, { type: "matches-css-before", arg: "content: ad" }], action: { type: "remove-attr", arg: "onclick" } }),
+      JSON.stringify({ selector: [{ type: "xpath", arg: "//div[@class='sponsor']" }], action: { type: "remove-class", arg: "sponsor" } }),
+      JSON.stringify({ selector: [{ type: "css-selector", arg: ".c" }, { type: "upward", arg: "2" }], action: { type: "remove" } })
+    ]
+  });
+
+  assert.ok(code.includes('case "matches-attr"'));
+  assert.ok(code.includes('case "matches-css-before"'));
+  assert.ok(code.includes('case "xpath"'));
+  assert.ok(code.includes('case "upward"'));
+  assert.ok(code.includes('case "remove-attr"'));
+  assert.ok(code.includes('case "remove-class"'));
+  assert.doesNotThrow(() => new Function(code));
+});
+
+test("Brave runtime bounds native cosmetic resources and generic selectors", () => {
+  const code = buildBraveCosmeticScript({
+    hideSelectors: Array.from({ length: 3200 }, (_, index) => ".ad-" + index),
     proceduralActions: Array.from({ length: 1100 }, (_, index) => JSON.stringify({
       selector: [{ type: "css-selector", arg: ".ad-" + index }]
     }))
   });
-  assert.ok(code.includes(".ad-2499{display:none!important"));
-  assert.ok(!code.includes(".ad-2500{display:none!important"));
-  const encodedRules = code.split("var encodedRules=")[1].split(";")[0];
+  const encodedRules = code.split("var encodedRules = ")[1].split(";")[0];
+  assert.ok(code.includes(".ad-2999"));
+  assert.ok(!code.includes(".ad-3000"));
   assert.ok(encodedRules.includes(".ad-999"));
   assert.ok(!encodedRules.includes(".ad-1000"));
-  assert.ok(code.includes("slice(0,5000)"));
   assert.doesNotThrow(() => new Function(code));
+
+  const generic = buildBraveGenericCosmeticScript([".generic-ad", "#sponsor"]);
+  assert.ok(generic.includes(".generic-ad"));
+  assert.ok(generic.includes("warisat-brave-generic-cosmetic-filters"));
+  assert.doesNotThrow(() => new Function(generic));
 });
