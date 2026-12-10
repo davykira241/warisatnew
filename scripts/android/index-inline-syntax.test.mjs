@@ -233,3 +233,12 @@ test("TV navigation is redesigned as a floating grouped toolbar while preserving
     assert.ok(html.includes('data-window-action="' + action + '"'));
   }
 });
+
+test("Android CI installs the committed npm dependency lockfile", () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(repositoryRoot, "package-lock.json"), "utf8"));
+  const workflow = fs.readFileSync(path.join(repositoryRoot, ".github/workflows/build-android.yml"), "utf8");
+  assert.equal(lock.lockfileVersion, 3);
+  assert.ok(lock.packages && lock.packages[""]);
+  assert.ok(workflow.includes("npm install --package-lock-only"));
+  assert.ok(workflow.includes("npm ci --no-audit --no-fund"));
+});
