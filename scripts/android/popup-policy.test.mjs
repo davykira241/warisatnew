@@ -33,24 +33,7 @@ test("defers popups whose URL is not available yet", () => {
   assert.equal(classifyAndroidPopup("", "https://catalog.example/").action, "defer");
 });
 
-test("native DNS transport remains active when ad blocking is disabled", () => {
-  const rules = buildAndroidAdblockRules(false);
-  assert.equal(rules.length, 1);
-  assert.deepEqual(rules[0], { urlRegex: "^https?://.*$", action: "continue" });
-});
-
-test("native adblock keeps the catch-all continue rule after all blocking rules", () => {
-  const rules = buildAndroidAdblockRules(true);
-  assert.ok(rules.length > 20);
-  assert.deepEqual(rules.at(-1), { urlRegex: "^https?://.*$", action: "continue" });
-  assert.ok(rules.slice(0, -1).every(rule => rule.action === "cancel"));
-});
-
-test("native adblock blocks known advertising hosts without blocking unrelated video hosts", () => {
-  const rules = buildAndroidAdblockRules(true).filter(rule => rule.action === "cancel");
-  const isBlocked = url => rules.some(rule => new RegExp(rule.urlRegex, "i").test(url));
-  assert.equal(isBlocked("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"), true);
-  assert.equal(isBlocked("https://x.mgid.com/pop"), true);
-  assert.equal(isBlocked("https://cdn.video-example.net/player.m3u8"), false);
-  assert.equal(isBlocked("https://notdoubleclick.net/"), false);
+test("popup policy never enables the Android full-request proxy", () => {
+  assert.deepEqual(buildAndroidAdblockRules(false), []);
+  assert.deepEqual(buildAndroidAdblockRules(true), []);
 });
