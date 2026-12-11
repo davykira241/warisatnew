@@ -185,10 +185,18 @@ export class BraveAdblockManager {
 
   async initialize({ refresh = false, options = this.options } = {}) {
     this.options = normalizeOptions(options);
+    const native = this.bridge();
+    if (native && typeof native.setProtectionOptions === "function") {
+      native.setProtectionOptions(this.options.ads, this.options.trackers);
+    }
     if (this.ready && !refresh) return this.getStatus();
     if (this.loading) {
       await this.loading;
       this.options = normalizeOptions(options);
+      const readyNative = this.bridge();
+      if (readyNative && typeof readyNative.setProtectionOptions === "function") {
+        readyNative.setProtectionOptions(this.options.ads, this.options.trackers);
+      }
       return this.getStatus();
     }
     this.loading = this.initializeEngine(refresh)
