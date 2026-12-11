@@ -441,7 +441,7 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V1')) {
         '                    if (WarisatNativeAdblock.shouldBlockRequest(request)) return createCanceledResponse();',
         '                    // WARISAT_BRAVE_DIRECT_FILTER_V1',
         ''
-    ].join('\\n');
+    ].join('\n');
     inAppBrowserDialog = inAppBrowserDialog.replace(requestAnchor, directFilter + requestAnchor);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }

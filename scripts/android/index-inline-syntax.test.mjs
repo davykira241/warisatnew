@@ -48,6 +48,7 @@ test("Android browsing and media playback retain the native Android DNS and HTTP
   assert.ok(browser.includes("outboundProxyRules: []"));
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V1"));
+  assert.ok(patcher.includes("].join('\\n');"));
   assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
   assert.ok(patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
   assert.ok(patcher.includes("compatibilityMixedContentSetting"));
