@@ -519,13 +519,13 @@ async function open(value) {
         const selectedCategoryReady =
             (protectionOptions.ads && engineStatus.categoryReady?.ads) ||
             (protectionOptions.trackers && engineStatus.categoryReady?.trackers);
-        if (engineStatus.ready && selectedCategoryReady) {
-            useBraveProxy = await ensureBraveProxyHandler();
-        }
+        // Le filtrage Brave est exécuté directement dans shouldInterceptRequest via JNI.
+        // Ne jamais déléguer toutes les requêtes HTTP(S) au pont JavaScript/proxy.
+        useBraveProxy = Boolean(engineStatus.ready && selectedCategoryReady);
     }
 
     const requestedProxyMode = useBraveProxy
-        ? 'brave'
+        ? 'brave-native'
         : (adBlockEnabled && protectionOptions.popups ? 'fallback' : 'off');
 
     // Une WebView existante conserve les règles de proxy définies à sa création.
@@ -564,12 +564,8 @@ async function open(value) {
         allowWebViewFullscreen: true,
         enableZoom: false,
         textZoom: 100,
-        outboundProxyRules: useBraveProxy
-            ? BRAVE_DELEGATED_PROXY_RULES
-            : buildAndroidAdblockRules({
-                enabled: adBlockEnabled,
-                popups: protectionOptions.popups
-            }),
+        // Empty rules keep normal WebView networking; Brave filtering runs in native JNI.
+        outboundProxyRules: [],
         javascriptBridgeOrigins: []
     });
 
