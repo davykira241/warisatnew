@@ -279,6 +279,9 @@ export class BraveAdblockManager {
       ads: Boolean(nativeStatus.categoryReady?.ads),
       trackers: Boolean(nativeStatus.categoryReady?.trackers)
     };
+    if (typeof native.setProtectionOptions === "function") {
+      native.setProtectionOptions(this.options.ads, this.options.trackers);
+    }
     this.ready = this.categoryReady.ads || this.categoryReady.trackers;
     if (!this.ready) throw new Error("Aucune catégorie du moteur Brave natif n'est prête.");
     this.loadedLists = available.length;
@@ -295,6 +298,10 @@ export class BraveAdblockManager {
 
   setOptions(options = {}) {
     this.options = normalizeOptions({ ...this.options, ...options });
+    const native = this.bridge();
+    if (native && typeof native.setProtectionOptions === "function") {
+      native.setProtectionOptions(this.options.ads, this.options.trackers);
+    }
     this.onStatusChange(this.getStatus());
     return this.getStatus();
   }
