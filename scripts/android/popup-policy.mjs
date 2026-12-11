@@ -63,14 +63,10 @@ export function classifyAndroidPopup(rawUrl, baseUrl, options = {}) {
 }
 
 /**
- * Build native outbound request rules for the Android WebView.
- * The list is deliberately conservative: unknown domains and media CDNs remain allowed.
- */
-/**
  * Native outbound proxy rules are intentionally disabled. Capgo's Android
  * WebView switches the entire HTTP(S) request path to its proxy whenever this
- * array contains any rule, including a catch-all CONTINUE rule. Popup decisions
- * are handled by classifyAndroidPopup; Brave network filtering runs in JNI.
+ * array contains any rule. Popup decisions are handled by classifyAndroidPopup;
+ * Brave network filtering runs directly in JNI.
  */
 export function buildAndroidAdblockRules(_settings) {
   return [];
