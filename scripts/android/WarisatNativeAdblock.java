@@ -54,6 +54,8 @@ public final class WarisatNativeAdblock {
         if (instance == null || request == null) return false;
         synchronized (instance) {
             if (instance.adsHandle == 0 && instance.trackersHandle == 0) return false;
+            String scheme = request.getUrl() == null ? "" : request.getUrl().getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
             Map<String, String> headers = request.getRequestHeaders();
             String referer = header(headers, "referer");
             String type = requestType(request, headers);
