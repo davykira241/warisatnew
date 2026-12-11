@@ -1,6 +1,6 @@
 import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
 import './android-native-media-entry.js';
-import { classifyAndroidPopup, buildAndroidAdblockRules, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
+import { classifyAndroidPopup, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
 import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
 
