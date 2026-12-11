@@ -36,26 +36,34 @@ test("Android touch layout keeps native browser gestures separate from horizonta
   assert.match(html, /-webkit-overflow-scrolling:\s*touch/);
 });
 
-test("Android native DNS resolver supports Google DNS, LAN DNS and system fallback", () => {
-  const dns = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
+test("Android browsing and media playback retain the native Android DNS and HTTP stacks", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  assert.ok(dns.includes("DnsOverHttps"));
-  assert.ok(dns.includes("https://1.1.1.1/dns-query"));
-  assert.ok(dns.includes("8, 8, 8, 8"));
-  assert.ok(!dns.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
-  assert.ok(dns.includes("Dns.SYSTEM.lookup(host)"));
-  assert.ok(dns.indexOf("Dns.SYSTEM.lookup(host)") < dns.indexOf("DNS_OVER_HTTPS.lookup(asciiHost)"));
-  assert.ok(dns.includes("new DatagramSocket()"));
-  assert.ok(patcher.includes("WARISAT_DNS_V1"));
-  assert.ok(patcher.includes("okhttp-dnsoverhttps:4.12.0"));
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  assert.ok(!patcher.includes("WARISAT_DNS_V1"));
+  assert.ok(!patcher.includes("okhttp-dnsoverhttps:4.12.0"));
+  assert.ok(!patcher.includes("WarisatDnsResolver.java"));
+  assert.ok(!player.includes("WarisatDnsResolver"));
+  assert.ok(!player.includes(".dns("));
+  assert.ok(browser.includes("outboundProxyRules: []"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V1"));
   assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
   assert.ok(patcher.includes("MIXED_CONTENT_COMPATIBILITY_MODE"));
   assert.ok(!patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
   assert.ok(patcher.includes("setLoadWithOverviewMode(false)"));
   assert.ok(patcher.includes("setTextZoom(100)"));
-  assert.ok(patcher.includes("WarisatDnsResolver.java"));
-  assert.ok(player.includes(".dns(new WarisatDnsResolver())"));
+});
+
+test("Brave Android filtering is native JNI and does not delegate every request to JavaScript", () => {
+  const native = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatNativeAdblock.java"), "utf8");
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
+  assert.ok(native.includes("public static boolean shouldBlockRequest(WebResourceRequest request)"));
+  assert.ok(native.includes("nativeCheck(handle, url, source, type, method)"));
+  assert.ok(browser.includes("brave-native"));
+  assert.ok(!browser.includes("useBraveProxy = await ensureBraveProxyHandler()"));
+  assert.ok(manager.includes("native.setProtectionOptions(this.options.ads, this.options.trackers)"));
 });
 
 test("Media3 native player is wired into the generated Android activity", () => {
