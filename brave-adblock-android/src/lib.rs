@@ -32,7 +32,7 @@ unsafe fn engine_from_handle<'a>(handle: jlong) -> Option<&'a NativeEngine> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCreateEngine(
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeCreateEngine(
     mut env: JNIEnv,
     _class: JClass,
     filter_lists_json: JString,
@@ -72,7 +72,7 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCreat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCheck(
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeCheck(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -118,7 +118,7 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCheck
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCosmeticResources(
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeCosmeticResources(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -150,7 +150,7 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeCosme
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeHiddenClassIdSelectors(
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeHiddenClassIdSelectors(
     mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -180,7 +180,7 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeHidde
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeDestroyEngine(
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeDestroyEngine(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
@@ -193,7 +193,7 @@ pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeDestr
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_warisat_android_WarisatNativeAdblock_nativeLibraryAvailable(
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeLibraryAvailable(
     _env: JNIEnv,
     _class: JClass,
 ) -> jboolean {
