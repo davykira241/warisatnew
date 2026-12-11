@@ -97,11 +97,11 @@ jobs:
       - name: Generate Android project
         run: npx cap add android
 
-      - name: Configure Android TV remote keys and media
-        run: node scripts/patch-android-mainactivity.cjs
-
       - name: Synchronize Capacitor
         run: npx cap sync android
+
+      - name: Configure Android TV remote keys and media
+        run: node scripts/patch-android-mainactivity.cjs
 
       - name: Install Brave JNI bridge and native libraries
         run: node scripts/install-brave-native-android.cjs
