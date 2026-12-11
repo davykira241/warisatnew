@@ -341,6 +341,21 @@ if (!currentSource.includes('WARISAT_MEDIA3_V1')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
 }
 
+// Keep the host Bridge WebView policy correct when rerunning over an existing Android project.
+let verifiedActivitySource = fs.readFileSync(activityPath, 'utf8');
+const hostMixedContentSetting = '            hostWebSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);';
+if (!verifiedActivitySource.includes(hostMixedContentSetting)) {
+    const hostSettingsAnchor = '            WebSettings hostWebSettings = getBridge().getWebView().getSettings();';
+    if (!verifiedActivitySource.includes(hostSettingsAnchor)) {
+        throw new Error('Réglage mixed-content du WebView hôte introuvable.');
+    }
+    verifiedActivitySource = verifiedActivitySource.replace(
+        hostSettingsAnchor,
+        hostSettingsAnchor + String.fromCharCode(10) + hostMixedContentSetting
+    );
+    fs.writeFileSync(activityPath, verifiedActivitySource, 'utf8');
+}
+
 if (!fs.existsSync(manifestPath)) {
     throw new Error('AndroidManifest.xml introuvable.');
 }
@@ -512,8 +527,13 @@ if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
 }
 
 // Enforce ALWAYS_ALLOW even when this script is rerun over previously patched node_modules.
+const compatibilityMixedContentSetting = '_webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);';
 const mixedContentSetting = '_webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);';
-if (!inAppBrowserDialog.includes(mixedContentSetting)) {
+if (inAppBrowserDialog.includes(compatibilityMixedContentSetting)) {
+    // Replace the older compatibility mode instead of leaving it after ALWAYS_ALLOW.
+    inAppBrowserDialog = inAppBrowserDialog.replace(compatibilityMixedContentSetting, mixedContentSetting);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+} else if (!inAppBrowserDialog.includes(mixedContentSetting)) {
     const mixedContentAnchor = '_webView.getSettings().setUseWideViewPort(true);';
     if (!inAppBrowserDialog.includes(mixedContentAnchor)) {
         throw new Error('Réglage mixed-content du WebView InAppBrowser introuvable.');
