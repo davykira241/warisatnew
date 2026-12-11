@@ -50,7 +50,7 @@ function main() {
     if (!source.includes('WARISAT_BRAVE_NATIVE_V1')) {
         const field = '    private WarisatMediaPlayer warisatMediaPlayer;';
         if (!source.includes(field)) throw new Error('Champ WarisatMediaPlayer introuvable dans MainActivity.java.');
-        source = source.replace(field, field + '\n    private WarisatNativeAdblock warisatNativeAdblock;');
+        source = source.replace(field, field + '\n    private ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock warisatNativeAdblock;');
 
         const mediaBridge = `            getBridge().getWebView().addJavascriptInterface(
                 new WarisatNativeMedia(),
