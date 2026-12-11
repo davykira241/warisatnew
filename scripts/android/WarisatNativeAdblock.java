@@ -32,6 +32,7 @@ public final class WarisatNativeAdblock {
 
     private static native long nativeCreateEngine(String filterListsJson, String resourcesJson);
     private static native String nativeCheck(long handle, String url, String sourceUrl, String requestType, String method);
+    private static native boolean nativeShouldBlock(long handle, String url, String sourceUrl, String requestType, String method);
     private static native String nativeCosmeticResources(long handle, String pageUrl);
     private static native String nativeHiddenClassIdSelectors(long handle, String classesJson, String idsJson, String exceptionsJson);
     private static native void nativeDestroyEngine(long handle);
@@ -68,8 +69,7 @@ public final class WarisatNativeAdblock {
     private boolean shouldBlock(long handle, String url, String source, String type, String method) {
         if (handle == 0 || !LIBRARY_LOADED) return false;
         try {
-            JSONObject result = new JSONObject(nativeCheck(handle, url, source, type, method));
-            return result.optBoolean("shouldBlock", false);
+            return nativeShouldBlock(handle, url, source, type, method);
         } catch (Throwable ignored) {
             return false;
         }
