@@ -59,11 +59,19 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   const native = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatNativeAdblock.java"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
+  const installer = fs.readFileSync(path.join(repositoryRoot, "scripts/install-brave-native-android.cjs"), "utf8");
+  const rust = fs.readFileSync(path.join(repositoryRoot, "brave-adblock-android/src/lib.rs"), "utf8");
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(native.includes("public static boolean shouldBlockRequest(WebResourceRequest request)"));
   assert.ok(native.includes("nativeCheck(handle, url, source, type, method)"));
   assert.ok(browser.includes("brave-native"));
-  assert.ok(!browser.includes("useBraveProxy = await ensureBraveProxyHandler()"));
+  assert.ok(browser.includes("outboundProxyRules: []"));
+  assert.ok(!browser.includes("addProxyHandler"));
   assert.ok(manager.includes("native.setProtectionOptions(this.options.ads, this.options.trackers)"));
+  assert.ok(installer.includes("ee.forgr.capacitor_inappbrowser"));
+  assert.ok(installer.includes("private ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock"));
+  assert.ok(rust.includes("Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeCheck"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
 });
 
 test("Media3 native player is wired into the generated Android activity", () => {
