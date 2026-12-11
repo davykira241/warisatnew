@@ -66,23 +66,14 @@ export function classifyAndroidPopup(rawUrl, baseUrl, options = {}) {
  * Build native outbound request rules for the Android WebView.
  * The list is deliberately conservative: unknown domains and media CDNs remain allowed.
  */
-export function buildAndroidAdblockRules(settings) {
-  const enabled = typeof settings === "boolean" ? settings : Boolean(settings?.enabled && settings?.popups !== false);
-  const rules = enabled
-    ? BLOCKED_POPUP_HOSTS.map(domain => ({
-        urlRegex: "^https?://([a-z0-9-]+\\.)*" + domain.split(".").join("\\.") + "(?::[0-9]+)?(?:/|\\?|#|$)",
-        action: "cancel"
-      }))
-    : [];
-
-  // The final CONTINUE rule keeps all other HTTP(S) requests on the native
-  // OkHttp transport, so WariSat's DoH resolver is used even when ad blocking
-  // is off. Keep it last so it cannot shadow the ad-domain CANCEL rules.
-  rules.push({
-    urlRegex: "^https?://.*$",
-    action: "continue"
-  });
-  return rules;
+/**
+ * Native outbound proxy rules are intentionally disabled. Capgo's Android
+ * WebView switches the entire HTTP(S) request path to its proxy whenever this
+ * array contains any rule, including a catch-all CONTINUE rule. Popup decisions
+ * are handled by classifyAndroidPopup; Brave network filtering runs in JNI.
+ */
+export function buildAndroidAdblockRules(_settings) {
+  return [];
 }
 
 export { BLOCKED_POPUP_HOSTS };
