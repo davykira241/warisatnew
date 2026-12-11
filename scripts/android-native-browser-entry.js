@@ -209,6 +209,8 @@ async function setAdblockEnabled(enabled) {
         }
     } catch (error) {
         adBlockEnabled = previous;
+        const restoredOptions = getProtectionOptions();
+        braveAdblock.setOptions({ ads: previous && restoredOptions.ads, trackers: previous && restoredOptions.trackers });
         throw error;
     }
 
@@ -253,7 +255,7 @@ async function setAdblockOption(key, enabled, previousValue) {
         emit('warisatAndroidAdblockStatusChanged', status);
         return status;
     } catch (error) {
-        braveAdblock.setOptions(previous);
+        braveAdblock.setOptions({ ads: adBlockEnabled && previous.ads, trackers: adBlockEnabled && previous.trackers });
         throw error;
     }
 }
