@@ -197,6 +197,8 @@ async function setAdblockEnabled(enabled) {
     const previous = adBlockEnabled;
     if (next === previous) return getAdblockStatus();
     adBlockEnabled = next;
+    const currentOptions = getProtectionOptions();
+    braveAdblock.setOptions({ ads: next && currentOptions.ads, trackers: next && currentOptions.trackers });
 
     try {
         if (next) await ensureBraveAdblock();
@@ -238,7 +240,7 @@ async function setAdblockOption(key, enabled, previousValue) {
                     );
                 }
             }
-            braveAdblock.setOptions(next);
+            braveAdblock.setOptions({ ads: adBlockEnabled && next.ads, trackers: adBlockEnabled && next.trackers });
         }
 
         const currentUrl = activeUrl;
@@ -449,6 +451,10 @@ async function open(value) {
     registerListeners();
 
     const protectionOptions = getProtectionOptions();
+    braveAdblock.setOptions({
+        ads: adBlockEnabled && protectionOptions.ads,
+        trackers: adBlockEnabled && protectionOptions.trackers
+    });
     let useBraveNativeFilter = false;
     if (adBlockEnabled && (protectionOptions.ads || protectionOptions.trackers)) {
         const engineStatus = await ensureBraveAdblock();
