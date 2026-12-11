@@ -407,126 +407,35 @@ const inAppBrowserAndroid = path.join(root, 'node_modules', '@capgo', 'capacitor
 const inAppBrowserJavaRoot = path.join(inAppBrowserAndroid, 'src', 'main', 'java', 'ee', 'forgr', 'capacitor_inappbrowser');
 const inAppBrowserDialogPath = path.join(inAppBrowserJavaRoot, 'WebViewDialog.java');
 const inAppBrowserGradlePath = path.join(inAppBrowserAndroid, 'build.gradle');
-const dnsResolverTemplatePath = path.join(root, 'scripts', 'android', 'WarisatDnsResolver.java');
-
-if (!fs.existsSync(inAppBrowserDialogPath) || !fs.existsSync(inAppBrowserGradlePath)) {
-    throw new Error('Sources Android de @capgo/capacitor-inappbrowser introuvables : impossible d’installer le résolveur DNS natif.');
+if (!fs.existsSync(inAppBrowserDialogPath)) {
+    throw new Error('Sources Android de @capgo/capacitor-inappbrowser introuvables.');
 }
-
-let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
-const okhttpDependencies = [
-    "implementation 'com.squareup.okhttp3:okhttp:4.12.0'",
-    "implementation 'com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0'"
-];
-const missingOkhttpDependencies = okhttpDependencies.filter(dependency => {
-    const artifact = dependency.match(/com\.squareup\.okhttp3:([^:]+):/)[1];
-    return !inAppBrowserGradle.includes('com.squareup.okhttp3:' + artifact + ':');
-});
-if (missingOkhttpDependencies.length > 0) {
-    // Select the module dependency block after the Android library plugin,
-    // never the buildscript.dependencies block above it.
-    const modulePluginIndex = inAppBrowserGradle.indexOf("apply plugin: 'com.android.library'");
-    const moduleDependenciesIndex = inAppBrowserGradle.indexOf('dependencies {', modulePluginIndex);
-    if (modulePluginIndex < 0 || moduleDependenciesIndex < 0) {
-        throw new Error('Bloc dependencies du module Android introuvable dans InAppBrowser.');
-    }
-    const insertionPoint = moduleDependenciesIndex + 'dependencies {'.length;
-    inAppBrowserGradle = inAppBrowserGradle.slice(0, insertionPoint) +
-        "\n    " + missingOkhttpDependencies.join("\n    ") +
-        inAppBrowserGradle.slice(insertionPoint);
-    fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
-}
-
-if (!fs.existsSync(dnsResolverTemplatePath)) {
-    throw new Error('scripts/android/WarisatDnsResolver.java introuvable.');
-}
-fs.copyFileSync(dnsResolverTemplatePath, path.join(inAppBrowserJavaRoot, 'WarisatDnsResolver.java'));
 
 let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
-if (!inAppBrowserDialog.includes('WARISAT_DNS_V1')) {
-    const methodStart = inAppBrowserDialog.indexOf('    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {');
-    if (methodStart < 0) throw new Error('Méthode performNativeRequest introuvable dans InAppBrowser.');
-    const methodEnd = inAppBrowserDialog.indexOf('\n    private ', methodStart + 20);
-    if (methodEnd < 0) throw new Error('Fin de performNativeRequest introuvable dans InAppBrowser.');
-
-    const dnsAwareMethod = `    private NativeResponseData performNativeRequest(NativeRequestContext requestContext) throws IOException {
-        URL url = new URL(requestContext.url);
-        if (!ProxyRequestSupport.supportsNativeHttpRequest(url)) {
-            throw new IOException("Unsupported proxy URL: " + requestContext.url);
-        }
-
-        String method = requestContext.method != null ? requestContext.method : "GET";
-        okhttp3.Request.Builder requestBuilder = new okhttp3.Request.Builder().url(requestContext.url);
-        Map<String, String> wireHeaders = ProxyRequestSupport.stripCacheValidatorHeaders(requestContext.headers);
-        for (Map.Entry<String, String> entry : wireHeaders.entrySet()) {
-            String name = entry.getKey();
-            String value = entry.getValue();
-            if (name == null || value == null || name.equalsIgnoreCase("Host") ||
-                name.equalsIgnoreCase("Content-Length") || name.equalsIgnoreCase("Connection") ||
-                name.equalsIgnoreCase("Transfer-Encoding") || name.equalsIgnoreCase("Proxy-Connection")) {
-                continue;
-            }
-            requestBuilder.header(name, value);
-        }
-
-        final int MAX_PROXY_BODY_BYTES = 8 * 1024 * 1024;
-        byte[] bodyBytes = requestContext.base64Body != null && !requestContext.base64Body.isEmpty()
-            ? ProxyRequestSupport.decodeBase64Body(requestContext.base64Body)
-            : new byte[0];
-        if (bodyBytes.length > MAX_PROXY_BODY_BYTES) {
-            throw new IOException("WariSat proxy request body exceeds the 8 MiB safety limit.");
-        }
-        boolean methodNeedsBody = !(method.equalsIgnoreCase("GET") || method.equalsIgnoreCase("HEAD"));
-        okhttp3.RequestBody requestBody = methodNeedsBody
-            ? okhttp3.RequestBody.create(bodyBytes, (okhttp3.MediaType) null)
-            : null;
-        requestBuilder.method(method, requestBody);
-
-        try (okhttp3.Response response = WarisatDnsResolver.httpClient().newCall(requestBuilder.build()).execute()) {
-            int status = response.code();
-            byte[] responseBody = new byte[0];
-            if (response.body() != null) {
-                okhttp3.ResponseBody body = response.body();
-                long declaredLength = body.contentLength();
-                if (declaredLength > MAX_PROXY_BODY_BYTES) {
-                    throw new IOException("WariSat proxy response exceeds the 8 MiB safety limit; large/media responses must bypass the proxy.");
-                }
-                java.io.InputStream input = body.byteStream();
-                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream(
-                    declaredLength > 0 ? (int) Math.min(declaredLength, MAX_PROXY_BODY_BYTES) : 16384
-                );
-                byte[] chunk = new byte[16384];
-                int read;
-                int total = 0;
-                while ((read = input.read(chunk)) != -1) {
-                    total += read;
-                    if (total > MAX_PROXY_BODY_BYTES) {
-                        throw new IOException("WariSat proxy response exceeded the 8 MiB safety limit.");
-                    }
-                    output.write(chunk, 0, read);
-                }
-                responseBody = output.toByteArray();
-            }
-            ProxyRequestSupport.ParsedResponseHeaders parsedHeaders =
-                ProxyRequestSupport.splitResponseHeaders(response.headers().toMultimap());
-            applyResponseCookies(requestContext.url, parsedHeaders.cookieHeaders());
-            Map<String, String> responseHeaders = parsedHeaders.responseHeaders();
-
-            String contentType = responseHeaders.get("Content-Type");
-            if (contentType == null) contentType = responseHeaders.get("content-type");
-
-            ProxyRequestSupport.ProxiedResponseMetadata normalizedResponse =
-                ProxyRequestSupport.normalizeProxiedResponseMetadata(contentType, responseHeaders, requestContext.url);
-
-            return new NativeResponseData(status, normalizedResponse.contentType(), normalizedResponse.headers(), responseBody);
-        }
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V1')) {
+    const packageLine = inAppBrowserDialog.match(/^package [^;]+;/m);
+    if (!packageLine) throw new Error('Déclaration package introuvable dans WebViewDialog.java.');
+    if (!inAppBrowserDialog.includes('import com.warisat.android.WarisatNativeAdblock;')) {
+        inAppBrowserDialog = inAppBrowserDialog.replace(
+            packageLine[0],
+            packageLine[0] + '\\n\\nimport com.warisat.android.WarisatNativeAdblock;'
+        );
     }
-    // WARISAT_DNS_V1
-`;
-    inAppBrowserDialog = inAppBrowserDialog.slice(0, methodStart) + dnsAwareMethod + inAppBrowserDialog.slice(methodEnd);
+
+    const requestAnchor = '                    if (shouldUseNativeProxy()) {';
+    if (!inAppBrowserDialog.includes(requestAnchor)) {
+        throw new Error('Point d’insertion du filtrage Brave natif introuvable dans shouldInterceptRequest.');
+    }
+    const directFilter = [
+        '                    // Brave vérifie la requête directement en JNI : le WebView conserve son réseau,',
+        '                    // son DNS Android, ses cookies, son cache, TLS et ses redirections natifs.',
+        '                    if (WarisatNativeAdblock.shouldBlockRequest(request)) return createCanceledResponse();',
+        '                    // WARISAT_BRAVE_DIRECT_FILTER_V1',
+        ''
+    ].join('\\n');
+    inAppBrowserDialog = inAppBrowserDialog.replace(requestAnchor, directFilter + requestAnchor);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
-
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
 if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
