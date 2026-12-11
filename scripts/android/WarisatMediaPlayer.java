@@ -35,7 +35,6 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
-import ee.forgr.capacitor_inappbrowser.WarisatDnsResolver;
 import okhttp3.Request;
 import okhttp3.Response;
 
@@ -251,7 +250,6 @@ public final class WarisatMediaPlayer {
         final String requestUserAgent = detectedUserAgent;
 
         OkHttpClient networkClient = new OkHttpClient.Builder()
-            .dns(new WarisatDnsResolver())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
