@@ -8,6 +8,7 @@ const templatePath = path.join(root, 'scripts', 'android', 'WarisatNativeAdblock
 const nativeLibraries = path.join(root, 'dist-mobile', 'jniLibs');
 const outputLibraries = path.join(androidRoot, 'app', 'src', 'main', 'jniLibs');
 const EXPECTED_PACKAGE = 'com.warisat.android';
+const PLUGIN_PACKAGE = 'ee.forgr.capacitor_inappbrowser';
 
 function findFiles(directory, filename, results = []) {
     if (!fs.existsSync(directory)) return results;
@@ -60,7 +61,7 @@ function main() {
         }
         source = source.replace(mediaBridge, mediaBridge + `
 
-            warisatNativeAdblock = new WarisatNativeAdblock();
+            warisatNativeAdblock = new ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock();
             getBridge().getWebView().addJavascriptInterface(
                 warisatNativeAdblock,
                 "WarisatNativeAdblock"
@@ -76,12 +77,24 @@ function main() {
         fs.writeFileSync(activityPath, source, 'utf8');
     }
 
-    const packageDirectory = path.join(javaRoot, ...packageName.split('.'));
-    fs.mkdirSync(packageDirectory, { recursive: true });
+    // The JNI bridge lives in the InAppBrowser Android library module so
+    // WebViewDialog can call it directly without a circular app-module dependency.
+    const pluginJavaRoot = path.join(
+        root,
+        'node_modules',
+        '@capgo',
+        'capacitor-inappbrowser',
+        'android',
+        'src',
+        'main',
+        'java',
+        ...PLUGIN_PACKAGE.split('.')
+    );
+    fs.mkdirSync(pluginJavaRoot, { recursive: true });
     const javaTemplate = fs.readFileSync(templatePath, 'utf8');
     fs.writeFileSync(
-        path.join(packageDirectory, 'WarisatNativeAdblock.java'),
-        javaTemplate.replace('__PACKAGE_NAME__', packageName),
+        path.join(pluginJavaRoot, 'WarisatNativeAdblock.java'),
+        javaTemplate.replace('__PACKAGE_NAME__', PLUGIN_PACKAGE),
         'utf8'
     );
 
