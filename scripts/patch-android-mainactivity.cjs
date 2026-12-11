@@ -413,14 +413,7 @@ if (!fs.existsSync(inAppBrowserDialogPath)) {
 
 let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
 if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V1')) {
-    const packageLine = inAppBrowserDialog.match(/^package [^;]+;/m);
-    if (!packageLine) throw new Error('Déclaration package introuvable dans WebViewDialog.java.');
-    if (!inAppBrowserDialog.includes('import com.warisat.android.WarisatNativeAdblock;')) {
-        inAppBrowserDialog = inAppBrowserDialog.replace(
-            packageLine[0],
-            packageLine[0] + '\\n\\nimport com.warisat.android.WarisatNativeAdblock;'
-        );
-    }
+    // WarisatNativeAdblock is installed in this same plugin package by install-brave-native-android.cjs.
 
     const requestAnchor = '                    if (shouldUseNativeProxy()) {';
     if (!inAppBrowserDialog.includes(requestAnchor)) {
