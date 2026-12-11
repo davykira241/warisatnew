@@ -266,4 +266,5 @@ test("Android CI installs the committed npm dependency lockfile", () => {
   assert.ok(lock.packages && lock.packages[""]);
   assert.ok(workflow.includes("npm install --package-lock-only"));
   assert.ok(workflow.includes("npm ci --no-audit --no-fund"));
+  assert.ok(workflow.indexOf("Synchronize Capacitor") < workflow.indexOf("Configure Android TV remote keys and media"));
 });
