@@ -147,19 +147,16 @@ test("Android protection controls persist their state and call the native bridge
   assert.ok(!html.includes("checkbox.disabled = isAndroid ||"));
 });
 
-test("Android media requests bypass the buffered native proxy while ad rules stay in front", () => {
+test("Android pages and media stay on WebView native HTTP while Brave filters requests in JNI", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
-  assert.ok(patcher.includes("WARISAT_MEDIA_PROXY_BYPASS_V1"));
-  assert.ok(patcher.includes("shouldBypassWarisatMediaProxy(request)"));
-  assert.ok(patcher.includes('name.equalsIgnoreCase("Range")'));
-  assert.ok(patcher.includes('accept.contains("video/")'));
-  assert.ok(patcher.includes('".m3u8 .mpd .mp4'));
-  assert.ok(patcher.indexOf("NativeProxyRule.Action.CANCEL") < patcher.indexOf("shouldBypassWarisatMediaProxy(request)"));
-  assert.ok(patcher.includes("return null;"));
-  assert.ok(patcher.includes("MAX_PROXY_BODY_BYTES = 8 * 1024 * 1024"));
-  assert.ok(patcher.includes("body.byteStream()"));
-  assert.ok(patcher.includes("total > MAX_PROXY_BODY_BYTES"));
-  assert.ok(!patcher.includes("response.body().bytes()"));
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  assert.ok(browser.includes("outboundProxyRules: []"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
+  assert.ok(!browser.includes("addProxyHandler"));
+  assert.ok(!patcher.includes("WarisatDnsResolver"));
+  assert.ok(!player.includes("WarisatDnsResolver"));
+  assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
 });
 
 test("Android phone UI and remote pages use fitted viewport sizing", () => {
