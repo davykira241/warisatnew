@@ -136,15 +136,26 @@ test("Android native adblock category options are wired to separate Brave engine
   assert.ok(workflow.includes("cargo-ndk"));
   assert.ok(workflow.includes("aarch64-linux-android"));
   assert.ok(policy.includes("options.enabled !== false"));
-  assert.ok(policy.includes("settings?.popups !== false"));
+  assert.ok(policy.includes("options.enabled !== false"));
+  assert.ok(bridge.includes("enabled: adBlockEnabled && getProtectionOptions().popups"));
 });
 
 test("Android protection controls persist their state and call the native bridge", () => {
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   assert.ok(html.includes("window.getTVSettings = getTVSettings"));
+  assert.ok(html.includes("adBlock: typeof parsed.adBlock === 'boolean' ? parsed.adBlock : true"));
+  assert.ok(html.includes("adBlock: true,"));
+  assert.ok(html.includes("ads: typeof protectionOptions.ads === 'boolean' ? protectionOptions.ads : true"));
+  assert.ok(html.includes("trackers: typeof protectionOptions.trackers === 'boolean' ? protectionOptions.trackers : true"));
+  assert.ok(browser.includes("let adBlockEnabled = true;"));
+  assert.ok(html.includes("function isAndroidProtectionRuntime()"));
   assert.ok(html.includes("window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled), previous)"));
-  assert.ok(html.includes("const categoryCanRun = key === 'popups' || (engineReady && categoryReady[key] === true)"));
+  assert.ok(html.includes("master.disabled = false;"));
+  assert.ok(html.includes("checkbox.disabled = !settings.enabled;"));
+  assert.ok(html.includes("if (!isAndroid && !window.warisatDesktop)"));
+  assert.ok(html.includes("Aperçu Web : préférences mémorisées"));
+  assert.ok(!html.includes("La protection native est disponible dans WariSat Desktop."));
   assert.ok(html.includes("protectionOptions: {"));
-  assert.ok(!html.includes("checkbox.disabled = isAndroid ||"));
 });
 
 test("Android pages and media stay on WebView native HTTP while Brave filters requests in JNI", () => {
@@ -167,7 +178,6 @@ test("Android phone UI and remote pages use fitted viewport sizing", () => {
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(12px,\s*min\(3\.4vw,\s*1\.75vh\),\s*14px\)/);
   assert.ok(html.includes("--warisat-menu-height: clamp(54px, 7.2vh, 64px);"));
   assert.ok(html.includes("width: min(calc(100vw - 32px), 1420px);"));
-  assert.ok(html.includes("top:calc(var(--warisat-menu-top) + var(--warisat-menu-height) + 8px) !important;"));
   assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
 });
 
@@ -218,7 +228,7 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   assert.ok(html.includes("function isAndroidTVDevice()"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroidTVDevice())"));
   assert.ok(html.includes('id="tv-menu-reveal"'));
-  assert.ok(html.includes("revealButton?.classList.remove('hidden')"));
+  assert.ok(html.includes("revealButton.classList.remove('hidden', 'menu-reveal-idle')"));
   assert.ok(html.includes("revealButton?.classList.add('hidden')"));
   assert.ok(html.includes("if (key === 'ArrowUp' && menuHidden)"));
   assert.ok(!html.includes("Authentification TV : la carte doit tenir"));
@@ -227,8 +237,14 @@ test("Android TV keeps system bars hidden before login and has an accessible men
 });
 
 test("authentication landscape layout stays contained and gives the WariSat logo real size", () => {
-  assert.ok(html.includes("width: min(88vw, 940px);"));
-  assert.ok(html.includes("width: clamp(160px, 15vw, 196px);"));
+  assert.ok(html.includes("width: min(82vw, 820px);"));
+  assert.ok(html.includes("width: clamp(160px, 20vw, 240px);"));
+  assert.ok(html.includes("width: min(100%, 400px);"));
+  assert.ok(html.includes("background: rgba(18, 20, 27, 0.52);"));
+  assert.ok(html.includes("backdrop-filter: blur(24px) saturate(145%);"));
+  assert.ok(html.includes("animation: authCardEntrance 650ms"));
+  assert.ok(html.includes("animation: logoFloatGlow 5.2s ease-in-out infinite;"));
+  assert.ok(html.includes("@media (prefers-reduced-motion: reduce)"));
   assert.ok(html.includes('"brand footer"'));
   assert.ok(html.includes("border-right: 1px solid rgba(255, 255, 255, 0.11);"));
   assert.ok(html.includes("display: none !important;"));
@@ -244,7 +260,7 @@ test("authentication landscape layout stays contained and gives the WariSat logo
 test("TV navigation is redesigned as a floating grouped toolbar while preserving all actions", () => {
   for (const id of [
     "tv-top-bar", "tv-menu-reveal", "srv-btn-KO", "srv-btn-VA", "srv-btn-HU", "srv-btn-FILMS",
-    "tv-video-player-open", "tv-vpn-btn", "tv-settings-open", "tv-admin-btn", "tv-logout-button"
+    "tv-vpn-btn", "tv-settings-open", "tv-admin-btn", "tv-logout-button"
   ]) assert.ok(html.includes('id="' + id + '"'), "Missing toolbar control: " + id);
   for (const group of ["tv-bar-shell", "tv-bar-brand", "tv-bar-navigation", "tv-server-group", "tv-bar-actions", "tv-bar-utilities"]) {
     assert.ok(html.includes(group), "Missing toolbar section: " + group);
@@ -257,6 +273,41 @@ test("TV navigation is redesigned as a floating grouped toolbar while preserving
   for (const action of ["minimize", "toggle-maximize", "close"]) {
     assert.ok(html.includes('data-window-action="' + action + '"'));
   }
+  assert.ok(html.includes('<div class="desktop-window-controls" hidden>'));
+  assert.ok(html.includes('#tv-top-bar .desktop-window-controls[hidden] { display:none !important; }'));
+  assert.ok(html.includes("document.querySelector('.desktop-window-controls')?.removeAttribute('hidden')"));
+  const toolbarMarkup = html.match(/<header id="tv-top-bar"[\s\S]*?<\/header>/)?.[0] || "";
+  assert.ok(!toolbarMarkup.includes('id="tv-video-player-open"'));
+  assert.ok(html.includes('onclick="closeTVSettingsDrawer(); openVideoPlayer()"'));
+});
+
+test("TV menu reveal handle hides after inactivity and wakes on touch or D-pad", () => {
+  assert.ok(html.includes("const TV_MENU_REVEAL_IDLE_MS = 4000;"));
+  assert.ok(html.includes("function showTVMenuReveal()"));
+  assert.ok(html.includes('class="tv-menu-reveal-button fixed'));
+  assert.ok(html.includes("revealButton.classList.add('menu-reveal-idle')"));
+  assert.ok(html.includes("#tv-menu-reveal.menu-reveal-idle"));
+  assert.ok(html.includes("#tv-menu-reveal.tv-menu-reveal-button::before"));
+  assert.ok(html.includes("#tv-menu-reveal.tv-menu-reveal-button.hidden { display:none !important; }"));
+  assert.ok(html.includes("background:linear-gradient(180deg,rgba(34,35,41,.96),rgba(12,13,17,.94))"));
+  assert.ok(html.includes("'pointerdown', 'pointermove'"));
+  assert.ok(html.includes("evtName === 'pointermove'"));
+  assert.ok(html.includes("evtName === 'mousemove' || evtName === 'mousedown'"));
+  assert.ok(html.includes("tvFrame?.addEventListener('pointerenter', wakeMenuRevealFromFrame)"));
+  assert.ok(html.includes("tvFrame?.addEventListener('focus', wakeMenuRevealFromFrame)"));
+  assert.ok(html.includes("evtName === 'keydown' && isTVNavigationKey(event.key)"));
+  assert.ok(html.includes("if (menuHidden && isTVNavigationKey(key)) showTVMenuReveal();"));
+});
+
+test("TV toolbar overlays a full-window dark background instead of reserving vertical space", () => {
+  const desktopMain = fs.readFileSync(path.join(repositoryRoot, "desktop/main.cjs"), "utf8");
+  assert.ok(html.includes('id="browser-viewport"'));
+  assert.ok(html.includes('class="fixed inset-0 bg-black"'));
+  assert.ok(html.includes("#browser-viewport { top: 0 !important; }"));
+  assert.ok(!html.includes("top:calc(var(--warisat-menu-top) + var(--warisat-menu-height) + 8px)"));
+  assert.ok(html.includes("background-color: #050507;"));
+  assert.ok(html.includes("background: linear-gradient(180deg, rgba(24,25,30,.82), rgba(10,11,15,.74));"));
+  assert.ok(desktopMain.includes("backgroundColor: '#050507'"));
 });
 
 test("Android CI installs the committed npm dependency lockfile", () => {

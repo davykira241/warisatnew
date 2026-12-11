@@ -7,7 +7,7 @@ import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './and
 let activeWebViewId = null;
 let activeUrl = null;
 let rootWebViewId = null;
-let adBlockEnabled = false;
+let adBlockEnabled = true;
 const popupParents = new Map();
 const webViewUrls = new Map();
 const genericCosmeticSelectors = new Map();
