@@ -457,10 +457,10 @@ async function open(value) {
             (protectionOptions.trackers && engineStatus.categoryReady?.trackers);
         // Le filtrage Brave est exécuté directement dans shouldInterceptRequest via JNI.
         // Ne jamais déléguer toutes les requêtes HTTP(S) au pont JavaScript/proxy.
-        useBraveProxy = Boolean(engineStatus.ready && selectedCategoryReady);
+        useBraveNativeFilter = Boolean(engineStatus.ready && selectedCategoryReady);
     }
 
-    const requestedProxyMode = useBraveProxy
+    const requestedProxyMode = useBraveNativeFilter
         ? 'brave-native'
         : (adBlockEnabled && protectionOptions.popups ? 'fallback' : 'off');
 
