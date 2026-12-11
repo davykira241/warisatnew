@@ -1,6 +1,9 @@
 package __PACKAGE_NAME__;
 
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import java.util.Locale;
+import java.util.Map;
 import org.json.JSONObject;
 
 public final class WarisatNativeAdblock {
@@ -17,6 +20,10 @@ public final class WarisatNativeAdblock {
         LIBRARY_LOADED = loaded;
     }
 
+    private static volatile WarisatNativeAdblock activeInstance;
+
+    private volatile boolean adsEnabled = true;
+    private volatile boolean trackersEnabled = true;
     private long adsHandle;
     private long trackersHandle;
     private String lastError;
@@ -27,6 +34,74 @@ public final class WarisatNativeAdblock {
     private static native String nativeHiddenClassIdSelectors(long handle, String classesJson, String idsJson, String exceptionsJson);
     private static native void nativeDestroyEngine(long handle);
     private static native boolean nativeLibraryAvailable();
+
+    public WarisatNativeAdblock() {
+        activeInstance = this;
+    }
+
+    @JavascriptInterface
+    public void setProtectionOptions(boolean ads, boolean trackers) {
+        adsEnabled = ads;
+        trackersEnabled = trackers;
+    }
+
+    /** Direct WebView request filtering: no JS round-trip and no HTTP proxy. */
+    public static boolean shouldBlockRequest(WebResourceRequest request) {
+        WarisatNativeAdblock instance = activeInstance;
+        if (instance == null || request == null) return false;
+        synchronized (instance) {
+            if (instance.adsHandle == 0 && instance.trackersHandle == 0) return false;
+            Map<String, String> headers = request.getRequestHeaders();
+            String referer = header(headers, "referer");
+            String type = requestType(request, headers);
+            String url = request.getUrl() == null ? "" : request.getUrl().toString();
+            String method = request.getMethod() == null ? "GET" : request.getMethod();
+            return (instance.adsEnabled && instance.shouldBlock(instance.adsHandle, url, referer, type, method))
+                || (instance.trackersEnabled && instance.shouldBlock(instance.trackersHandle, url, referer, type, method));
+        }
+    }
+
+    private boolean shouldBlock(long handle, String url, String source, String type, String method) {
+        if (handle == 0 || !LIBRARY_LOADED) return false;
+        try {
+            JSONObject result = new JSONObject(nativeCheck(handle, url, source, type, method));
+            return result.optBoolean("shouldBlock", false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static String header(Map<String, String> headers, String name) {
+        if (headers == null) return "";
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) {
+                return entry.getValue() == null ? "" : entry.getValue();
+            }
+        }
+        return "";
+    }
+
+    private static String requestType(WebResourceRequest request, Map<String, String> headers) {
+        if (request.isForMainFrame()) return "document";
+        String destination = header(headers, "sec-fetch-dest").toLowerCase(Locale.ROOT);
+        switch (destination) {
+            case "iframe": case "frame": return "subdocument";
+            case "script": case "worker": case "sharedworker": return "script";
+            case "style": return "stylesheet";
+            case "image": return "image";
+            case "font": return "font";
+            case "audio": case "video": case "track": return "media";
+            case "object": case "embed": return "object";
+            default: break;
+        }
+        String accept = header(headers, "accept").toLowerCase(Locale.ROOT);
+        if (accept.contains("text/css")) return "stylesheet";
+        if (accept.startsWith("image/")) return "image";
+        if (accept.startsWith("font/")) return "font";
+        if (accept.startsWith("audio/") || accept.startsWith("video/")) return "media";
+        if (accept.contains("text/html")) return "document";
+        return "xmlhttprequest";
+    }
 
     @JavascriptInterface
     public synchronized String initialize(String adsFiltersJson, String trackerFiltersJson, String resourcesJson) {
@@ -126,5 +201,6 @@ public final class WarisatNativeAdblock {
 
     public synchronized void close() {
         if (LIBRARY_LOADED) closeHandles();
+        if (activeInstance == this) activeInstance = null;
     }
 }
