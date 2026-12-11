@@ -4,6 +4,7 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONObject;
 
 public final class WarisatNativeAdblock {
@@ -21,6 +22,7 @@ public final class WarisatNativeAdblock {
     }
 
     private static volatile WarisatNativeAdblock activeInstance;
+    private static final AtomicLong BLOCKED_REQUESTS = new AtomicLong(0);
 
     private volatile boolean adsEnabled = true;
     private volatile boolean trackersEnabled = true;
@@ -56,8 +58,10 @@ public final class WarisatNativeAdblock {
             String type = requestType(request, headers);
             String url = request.getUrl() == null ? "" : request.getUrl().toString();
             String method = request.getMethod() == null ? "GET" : request.getMethod();
-            return (instance.adsEnabled && instance.shouldBlock(instance.adsHandle, url, referer, type, method))
+            boolean blocked = (instance.adsEnabled && instance.shouldBlock(instance.adsHandle, url, referer, type, method))
                 || (instance.trackersEnabled && instance.shouldBlock(instance.trackersHandle, url, referer, type, method));
+            if (blocked) BLOCKED_REQUESTS.incrementAndGet();
+            return blocked;
         }
     }
 
@@ -168,6 +172,11 @@ public final class WarisatNativeAdblock {
         } catch (Throwable error) {
             return "[]";
         }
+    }
+
+    @JavascriptInterface
+    public long getBlockedRequests() {
+        return BLOCKED_REQUESTS.get();
     }
 
     @JavascriptInterface
