@@ -3,7 +3,7 @@
   "appName": "WariSat",
   "webDir": "dist-mobile",
   "android": {
-    "allowMixedContent": false,
+    "allowMixedContent": true,
     "webContentsDebuggingEnabled": false
   }
 }

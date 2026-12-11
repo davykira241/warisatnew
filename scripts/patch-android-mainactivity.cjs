@@ -60,6 +60,7 @@ public class MainActivity extends BridgeActivity {
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebSettings hostWebSettings = getBridge().getWebView().getSettings();
+            hostWebSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
             hostWebSettings.setUseWideViewPort(true);
             hostWebSettings.setLoadWithOverviewMode(false);
             hostWebSettings.setTextZoom(100);
@@ -504,9 +505,23 @@ if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
         _webView.getSettings().setSupportZoom(false);
         _webView.getSettings().setBuiltInZoomControls(false);
         _webView.getSettings().setDisplayZoomControls(false);
-        // Compatibility for legacy sites that mix HTTPS pages and HTTP media.
-        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        // Explicitly allow every mixed-content type (HTTP scripts, frames, images and media on HTTPS pages).
+        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         // WARISAT_VIEWPORT_MIXED_V1`);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+// Enforce ALWAYS_ALLOW even when this script is rerun over previously patched node_modules.
+const mixedContentSetting = '_webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);';
+if (!inAppBrowserDialog.includes(mixedContentSetting)) {
+    const mixedContentAnchor = '_webView.getSettings().setUseWideViewPort(true);';
+    if (!inAppBrowserDialog.includes(mixedContentAnchor)) {
+        throw new Error('Réglage mixed-content du WebView InAppBrowser introuvable.');
+    }
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        mixedContentAnchor,
+        mixedContentAnchor + '\\n        ' + mixedContentSetting
+    );
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
