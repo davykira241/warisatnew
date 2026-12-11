@@ -118,6 +118,33 @@ pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdbloc
 }
 
 #[no_mangle]
+pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeShouldBlock(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    url: JString,
+    source_url: JString,
+    request_type: JString,
+    method: JString,
+) -> jboolean {
+    let url = read_java_string(&mut env, &url);
+    let source_url = read_java_string(&mut env, &source_url);
+    let request_type = read_java_string(&mut env, &request_type);
+    let method = read_java_string(&mut env, &method).to_ascii_lowercase();
+
+    let blocked = unsafe { engine_from_handle(handle) }
+        .and_then(|native| native.engine.lock().ok())
+        .map(|engine| {
+            Request::new(&url, &source_url, &request_type, &method)
+                .map(|request| engine.check_network_request(&request).should_block())
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
+
+    if blocked { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeCosmeticResources(
     mut env: JNIEnv,
     _class: JClass,
