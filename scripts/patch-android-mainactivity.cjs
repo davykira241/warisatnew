@@ -520,7 +520,7 @@ if (!inAppBrowserDialog.includes(mixedContentSetting)) {
     }
     inAppBrowserDialog = inAppBrowserDialog.replace(
         mixedContentAnchor,
-        mixedContentAnchor + '\\n        ' + mixedContentSetting
+        mixedContentAnchor + String.fromCharCode(10) + '        ' + mixedContentSetting
     );
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
