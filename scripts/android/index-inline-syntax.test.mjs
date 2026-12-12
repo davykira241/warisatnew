@@ -268,10 +268,13 @@ test("Android TV video display preferences are exposed only in Android settings"
 
 test("Android TV keeps system bars hidden before login and has an accessible menu reveal handle", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
-  assert.ok(patcher.includes("setImmersiveMode(isAndroidTV())"));
+  assert.ok(patcher.includes("setImmersiveMode(true);"));
   assert.ok(patcher.includes("public boolean isAndroidTV()"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
   assert.ok(html.includes("function isAndroidTVDevice()"));
-  assert.ok(html.includes("setAndroidImmersiveMode(isAndroidTVDevice())"));
+  assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
+  assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
+  assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
   assert.ok(html.includes('id="tv-menu-reveal"'));
   assert.ok(html.includes("revealButton.classList.remove('hidden', 'menu-reveal-idle')"));
   assert.ok(html.includes("revealButton?.classList.add('hidden')"));
