@@ -41,6 +41,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okhttp3.Route;
+import org.json.JSONObject;
 
 /**
  * Loopback-only HTTP forward proxy used by WariSat Media3.
@@ -251,12 +252,12 @@ public final class WarisatStreamProxy {
     public WebResourceResponse interceptDnsFallbackRequest(WebResourceRequest request) {
         if (request == null || request.getUrl() == null) return null;
         String method = request.getMethod() == null ? "GET" : request.getMethod().toUpperCase(Locale.ROOT);
-        String currentUrl = request.getUrl().toString();
+        String originalUrl = request.getUrl().toString();
 
         try {
-            URI uri = new URI(currentUrl);
-            String scheme = uri.getScheme() == null ? "" : uri.getScheme();
-            String host = uri.getHost();
+            URI originalUri = new URI(originalUrl);
+            String scheme = originalUri.getScheme() == null ? "" : originalUri.getScheme();
+            String host = originalUri.getHost();
             boolean mainFrame = request.isForMainFrame();
             // Main frames are always routed through WariSat DNS; only resources
             // need a system-resolver probe before deciding whether to intercept.
@@ -278,27 +279,93 @@ public final class WarisatStreamProxy {
                 }
             }
 
-            Request.Builder builder = new Request.Builder().url(currentUrl).method(method, null);
-            for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
-                builder.header(entry.getKey(), entry.getValue());
+            String currentUrl = originalUrl;
+            String originalHost = originalUri.getHost();
+            int originalPort = originalUri.getPort() >= 0 ? originalUri.getPort()
+                : ("https".equalsIgnoreCase(scheme) ? 443 : 80);
+
+            for (int redirect = 0; redirect <= 5; redirect++) {
+                Request.Builder builder = new Request.Builder().url(currentUrl).method(method, null);
+                for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
+                    builder.header(entry.getKey(), entry.getValue());
+                }
+                builder.header("Accept-Encoding", "identity");
+
+                String cookies = CookieManager.getInstance().getCookie(currentUrl);
+                if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
+                else builder.removeHeader("Cookie");
+
+                Response response = upstreamClient.newCall(builder.build()).execute();
+                saveResponseCookies(currentUrl, response);
+                int code = response.code();
+                String location = response.header("Location");
+
+                if (isRedirect(code) && location != null) {
+                    final String nextUrl;
+                    try {
+                        nextUrl = new URL(new URL(currentUrl), location).toExternalForm();
+                        URI nextUri = new URI(nextUrl);
+                        if (!"http".equalsIgnoreCase(nextUri.getScheme())
+                            && !"https".equalsIgnoreCase(nextUri.getScheme())) {
+                            response.close();
+                            return createFailureResponse(502, "Redirection vers un protocole interdit.");
+                        }
+                        if (mainFrame) {
+                            response.close();
+                            // WebResourceResponse rejects HTTP 3xx status codes. A tiny
+                            // replace-navigation page makes WebView issue a fresh request
+                            // for the redirect target, which re-enters this DNS hook.
+                            return createNavigationRedirectResponse(nextUrl);
+                        }
+
+                        int nextPort = nextUri.getPort() >= 0 ? nextUri.getPort()
+                            : ("https".equalsIgnoreCase(nextUri.getScheme()) ? 443 : 80);
+                        boolean sameOrigin = originalHost != null && nextUri.getHost() != null
+                            && originalHost.equalsIgnoreCase(nextUri.getHost())
+                            && originalPort == nextPort
+                            && scheme.equalsIgnoreCase(nextUri.getScheme());
+                        if (!sameOrigin) {
+                            removeHeaderIgnoreCase(forwardedHeaders, "Authorization");
+                            removeHeaderIgnoreCase(forwardedHeaders, "Cookie");
+                        }
+                    } catch (Exception invalidRedirect) {
+                        response.close();
+                        return createFailureResponse(502, "Adresse de redirection invalide.");
+                    }
+
+                    response.close();
+                    if (redirect == 5) return createFailureResponse(502, "Trop de redirections.");
+                    currentUrl = nextUrl;
+                    continue;
+                }
+
+                android.util.Log.i("WariSat-DNS",
+                    "DNS WariSat appliqué à " + (mainFrame ? "la navigation" : "une ressource") + " : " + host);
+                return toWebResourceResponse(response, method);
             }
-            builder.header("Accept-Encoding", "identity");
-
-            String cookies = CookieManager.getInstance().getCookie(currentUrl);
-            if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
-            else builder.removeHeader("Cookie");
-
-            Response response = upstreamClient.newCall(builder.build()).execute();
-            saveResponseCookies(currentUrl, response);
-            android.util.Log.i("WariSat-DNS",
-                "DNS WariSat appliqué à " + (mainFrame ? "la navigation" : "une ressource") + " : " + host);
-            return toWebResourceResponse(response, method);
+            return createFailureResponse(502, "Trop de redirections.");
         } catch (Exception error) {
             android.util.Log.w("WariSat-DNS",
-                "Secours DNS indisponible pour " + currentUrl + " : " + error.getMessage());
+                "Secours DNS indisponible pour " + originalUrl + " : " + error.getMessage());
             // Fail open: allow Chromium to retry using its native network path.
             return null;
         }
+    }
+
+    private static WebResourceResponse createNavigationRedirectResponse(String targetUrl) {
+        String htmlTarget = targetUrl.replace("&", "&amp;").replace("\"", "&quot;")
+            .replace("<", "&lt;").replace(">", "&gt;");
+        String html = "<!doctype html><html><head><meta charset=\"utf-8\">"
+            + "<meta http-equiv=\"refresh\" content=\"0;url=" + htmlTarget + "\">"
+            + "<script>window.location.replace(" + JSONObject.quote(targetUrl) + ");</script>"
+            + "</head><body></body></html>";
+        byte[] body = html.getBytes(StandardCharsets.UTF_8);
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Content-Type", "text/html; charset=utf-8");
+        headers.put("Cache-Control", "no-store");
+        headers.put("Content-Length", String.valueOf(body.length));
+        return new WebResourceResponse("text/html", "UTF-8", 200, "OK",
+            headers, new ByteArrayInputStream(body));
     }
 
     static boolean shouldAttemptDnsFallback(String scheme, String method,
