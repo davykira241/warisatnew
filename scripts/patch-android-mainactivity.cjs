@@ -459,17 +459,24 @@ fs.copyFileSync(dnsTestTemplate, path.join(pluginTestRoot, 'WarisatDnsResolverTe
 // The plugin module needs the same OkHttp API used by Media3 for its scoped media interception.
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
 const okhttpDependency = "    implementation 'com.squareup.okhttp3:okhttp:4.12.0'";
+
+// Remove a misplaced copy left by the previous patcher, which could insert the
+// Android library dependency inside buildscript.dependencies (where implementation is invalid).
+inAppBrowserGradle = inAppBrowserGradle.replace(
+    /^[ \\t]*implementation\\s+['"]com\\.squareup\\.okhttp3:okhttp:[^'"]+['"][ \\t]*\\r?\\n/gm,
+    ''
+);
+
+// Select the unindented, module-level dependencies block. The first dependencies
+// block in this Gradle file belongs to buildscript and accepts classpath entries only.
+const pluginDependenciesMatch = [...inAppBrowserGradle.matchAll(/^dependencies\\s*\\{/gm)].pop();
+if (!pluginDependenciesMatch) {
+    throw new Error('Bloc dependencies principal introuvable dans le module InAppBrowser.');
+}
 if (!inAppBrowserGradle.includes("com.squareup.okhttp3:okhttp:")) {
-    // Insert into the Gradle dependency block instead of relying on a specific
-    // androidx.webkit version used by the published Capgo package.
-    const dependenciesAnchor = /dependencies\s*\{/;
-    if (!dependenciesAnchor.test(inAppBrowserGradle)) {
-        throw new Error('Bloc dependencies introuvable dans le module InAppBrowser.');
-    }
-    inAppBrowserGradle = inAppBrowserGradle.replace(
-        dependenciesAnchor,
-        match => match + '\n' + okhttpDependency
-    );
+    const dependencyInsertionPoint = pluginDependenciesMatch.index + pluginDependenciesMatch[0].length;
+    inAppBrowserGradle = inAppBrowserGradle.slice(0, dependencyInsertionPoint)
+        + '\\n' + okhttpDependency + inAppBrowserGradle.slice(dependencyInsertionPoint);
     fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
 }
 

@@ -193,6 +193,7 @@ test("Android WebView keeps pages native and sends only identified media request
   assert.ok(streamProxy.includes("Access-Control-Allow-Origin"));
   assert.ok(streamProxy.includes("Access-Control-Allow-Credentials"));
   assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
+  assert.ok(patcher.includes("matchAll(/^dependencies"), "OkHttp must be added to the plugin-level Gradle dependencies block.");
 });
 test("Android phone UI and remote pages use fitted viewport sizing", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
