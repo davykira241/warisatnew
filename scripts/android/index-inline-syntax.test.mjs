@@ -48,7 +48,7 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(patcher.includes("WarisatDnsResolverTest.java"));
   assert.ok(patcher.includes("com.squareup.okhttp3:okhttp:4.12.0"));
   assert.ok(resolver.includes("8, 8, 8, 8"));
-  assert.ok(resolver.includes("192, 168, 1, 254"));
+  assert.ok(resolver.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
   assert.ok(resolver.includes("Dns.SYSTEM.lookup(asciiHost)"));
   assert.ok(resolver.includes("route.isDefaultRoute() && router.equals(route.getGateway())"));
   assert.ok(resolver.includes("isPublicAddress"));
