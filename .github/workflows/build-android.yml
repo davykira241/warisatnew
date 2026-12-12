@@ -106,6 +106,13 @@ jobs:
       - name: Install Brave JNI bridge and native libraries
         run: node scripts/install-brave-native-android.cjs
 
+      - name: Test native Android DNS and anti-SSRF policy
+        shell: bash
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest
+
       - name: Build debug APK
         shell: bash
         run: |

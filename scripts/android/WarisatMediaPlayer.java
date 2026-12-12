@@ -28,6 +28,7 @@ import androidx.media3.ui.PlayerView;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSObject;
+import ee.forgr.capacitor_inappbrowser.WarisatStreamProxy;
 
 import java.io.IOException;
 import java.util.List;
@@ -65,10 +66,12 @@ public final class WarisatMediaPlayer {
     private volatile boolean allowHttpForActivePlayback = false;
     private boolean playerAllowsHttp = false;
     private boolean visible = false;
+    private final WarisatStreamProxy streamProxy;
 
     public WarisatMediaPlayer(Activity activity, Bridge bridge) {
         this.activity = activity;
         this.bridge = bridge;
+        this.streamProxy = WarisatStreamProxy.getInstance(activity.getApplicationContext());
     }
 
     public void play(String rawUrl, String title, boolean allowHttp, String referer) {
@@ -237,8 +240,12 @@ public final class WarisatMediaPlayer {
         }
     }
 
-    private void ensurePlayer() {
+    private void ensurePlayer() throws IOException {
         if (player != null) return;
+
+        // The proxy is scoped to direct Media3 playback. Browser WebViews keep
+        // their native Android networking path and are not globally redirected.
+        streamProxy.start();
 
         final String userAgent;
         String detectedUserAgent;
@@ -250,6 +257,8 @@ public final class WarisatMediaPlayer {
         final String requestUserAgent = detectedUserAgent;
 
         OkHttpClient networkClient = new OkHttpClient.Builder()
+            .proxy(streamProxy.createProxy())
+            .proxyAuthenticator(streamProxy.createProxyAuthenticator())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -507,6 +516,7 @@ public final class WarisatMediaPlayer {
                 player = null;
             }
             trackSelector = null;
+            WarisatStreamProxy.releaseShared();
             if (overlay != null) {
                 ViewGroup parent = (ViewGroup) overlay.getParent();
                 if (parent != null) parent.removeView(overlay);

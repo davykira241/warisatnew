@@ -28,13 +28,21 @@ Ne pas tenter d'extraire ou de contourner un flux DRM. Ne pas annoncer une compa
 
 **Premier lot Media3 implémenté dans la branche :** ExoPlayer avec les modules HLS, DASH, `media3-datasource-okhttp` et UI en version stable **1.11.1**. Le lecteur natif est un overlay Android `PlayerView` qui reçoit les URL directes saisies par l'utilisateur. Les commandes natives, l'état de lecture et les erreurs remontent à l'interface WariSat ; la télécommande D-pad et le bouton Retour sont routés vers le lecteur quand il est visible. Le lecteur du site reste le chemin de compatibilité pour les pages qui exigent leur session, leur DRM ou leur lecteur propriétaire.
 
-La couche réseau OkHttp applique le User-Agent et le Referer du site source. Elle récupère les cookies pour l'URL réelle de chaque requête, y compris après une redirection vers un CDN, puis enregistre les cookies de réponse dans le magasin partagé avec WebView. Les cookies ne sont donc pas recopiés en bloc vers un hôte tiers. Le lecteur accepte HTTPS par défaut. L'utilisateur peut activer explicitement « Autoriser les flux HTTP non chiffrés » pour les serveurs qui ne proposent que HTTP ; l'intercepteur vérifie également les requêtes de segments et les redirections. Cette option a un risque réseau : le flux peut être intercepté ou modifié. Le manifeste autorise le cleartext au niveau applicatif pour les sources legacy, mais WariSat n'envoie une requête HTTP au Media3 qu'après ce consentement. Ce paramètre doit rester désactivé par défaut.
+La couche réseau OkHttp applique le User-Agent, le Referer et l'Origin du site source. Elle récupère les cookies pour l'URL réelle de chaque requête, y compris après une redirection vers un CDN, puis enregistre les cookies de réponse dans le magasin partagé avec WebView. Les cookies ne sont donc pas recopiés en bloc vers un hôte tiers.
+
+Les requêtes de Media3 passent par le serveur HTTP local **streamProxy**, lié exclusivement à 127.0.0.1 sur un port éphémère. Le proxy exige un jeton aléatoire conservé en mémoire. Les requêtes HTTP sont relayées par OkHttp ; les connexions HTTPS utilisent la méthode CONNECT et conservent le chiffrement TLS de bout en bout. Le proxy ne déchiffre pas le HTTPS et ne modifie donc pas les en-têtes à l'intérieur d'une session TLS : ceux-ci sont injectés côté client Media3 avant le tunnel.
+
+Pour les WebView Capgo, seul le trafic reconnu comme média (manifestes, extensions audio/vidéo, demandes Range et types Accept audio/vidéo) est intercepté et transmis au même streamProxy. La réponse est remise à WebView à l'adresse d'origine ; les références relatives des manifestes HLS/DASH continuent ainsi à fonctionner et chaque segment repasse par la même protection. Les pages, formulaires, appels API et autres ressources gardent le réseau natif Android : aucun proxy global n'est appliqué à la navigation.
+
+Chaque destination est résolue et contrôlée avant la connexion. Les adresses loopback, privées, link-local, uniques locales IPv6, multicast et plages réservées sont refusées ; cette validation est répétée à chaque nouvelle connexion et redirection. Le DNS fournit les adresses vérifiées directement au transport pour éviter une seconde résolution non contrôlée. Le proxy n'accepte que les connexions entrantes provenant de loopback et refuse les méthodes autres que GET/HEAD pour les flux.
+
+Le lecteur accepte HTTPS par défaut. L'utilisateur peut activer explicitement « Autoriser les flux HTTP non chiffrés » pour les serveurs qui ne proposent que HTTP. Cette option a un risque réseau : le flux peut être intercepté ou modifié. Le manifeste autorise le cleartext au niveau applicatif pour les sources legacy, mais WariSat n'envoie une requête HTTP au Media3 qu'après ce consentement. Ce paramètre doit rester désactivé par défaut.
 
 **À valider sur appareils physiques :** HLS, DASH, MP4, pistes audio, sous-titres, télécommande TV, fermeture et retour au serveur. Cette intégration est un premier lecteur direct, pas une extraction automatique des flux depuis les pages Web. Ne pas utiliser de version RC en production.
 
 ### Adblock Engine
 Responsabilités : filtrage réseau des domaines publicitaires/trackers connus, protection anti-pop-up, listes actualisables, liste blanche par site, statistiques et mode de compatibilité.
-Le moteur Electron/Brave de Desktop n'est pas réutilisable tel quel dans Android. Le premier lot Android utilise les règles natives de requêtes sortantes `outboundProxyRules` d'InAppBrowser 8.28+ avec une liste conservatrice de 19 domaines publicitaires connus. L'activation/désactivation recrée la WebView afin que les règles soient appliquées au démarrage de la session. Cette protection est volontairement partielle : elle ne remplace pas encore les listes EasyList/Brave, les filtres cosmétiques ni la protection contre les trackers non répertoriés.
+Le moteur Electron/Brave de Desktop n'est pas réutilisable tel quel dans Android. Le filtrage Android utilise un moteur natif Brave JNI appelé depuis l'interception des requêtes WebView ; le chemin outboundProxyRules reste vide afin de préserver le réseau normal de WebView. La protection média streamProxy est indépendante du bloqueur : elle ne décide pas si une requête est publicitaire, elle contrôle le transport des seules ressources média identifiées. Cette protection reste volontairement partielle et ne remplace pas l'ensemble des listes EasyList/Brave, les filtres cosmétiques ou la détection de tous les trackers.
 Règles de sécurité :
 - filtrer par correspondance connue et vérifiable, jamais par blocage global d'un domaine inconnu ;
 - ne pas bloquer les hôtes first-party, CDN vidéo, API ou manifestes médias sans preuve ;
@@ -48,9 +56,11 @@ Le VPN doit obtenir l'autorisation explicite du système, gérer la révocation 
 
 ### DNS natif Android
 
-Le navigateur natif utilise un transport HTTP natif pour appliquer les règles de filtrage sortant. Ce transport ne doit pas dépendre uniquement du résolveur DNS système : le module WariSat embarque un résolveur DNS UDP qui tente **Google Public DNS (8.8.8.8)**, puis le DNS local **192.168.1.254**, puis le résolveur Android configuré sur l'appareil. Le même résolveur est utilisé par le client HTTP du navigateur natif et par Media3/OkHttp, afin que les pages, redirections, manifestes et segments vidéo suivent une politique cohérente.
+Le résolveur WarisatDnsResolver est utilisé par streamProxy pour les requêtes sortantes du proxy. Sa politique est explicite : **DNS 1 : 8.8.8.8**, puis **DNS 2 : 192.168.1.254**, puis le résolveur Android configuré sur l'appareil. Le DNS local 192.168.1.254 n'est interrogé que lorsque le réseau actif est Wi-Fi et que la table de routage Android confirme une route vers cette adresse. Il n'est jamais essayé sur le réseau mobile par défaut. Le résolveur Android reste le dernier recours et conserve donc Private DNS ou le DNS du VPN selon la configuration du système.
 
-Cette résolution est limitée aux requêtes réseau de WariSat ; elle ne modifie pas le DNS global du téléphone et ne crée pas de VPN local. Le DNS du routeur 192.168.1.254 n'est joignable que lorsque l'appareil se trouve sur un réseau qui expose cette adresse. Si le réseau bloque les requêtes DNS UDP externes, le résolveur tente le routeur puis le DNS Android. La résolution personnalisée ne contourne ni un blocage IP, ni un filtrage opérateur, ni une indisponibilité du serveur distant.
+Cette résolution est limitée au trafic média WariSat ; elle ne modifie pas le DNS global du téléphone et ne crée pas de VPN local. Les réponses DNS sont contrôlées avant utilisation. Une réponse contenant une adresse privée ou réservée est rejetée au lieu d'être transmise au réseau. La connexion utilise l'adresse déjà validée, ce qui réduit le risque de DNS rebinding. La résolution personnalisée ne contourne ni un blocage IP, ni un filtrage opérateur, ni une indisponibilité du serveur distant.
+
+Le DNS n'est pas appliqué à toute la navigation : les pages et API non média de WebView continuent d'utiliser le résolveur Android natif. Cette limitation est volontaire pour conserver la compatibilité et éviter de ralentir ou de casser les connexions Web ordinaires.
 
 ## 3. Règles de routage des contenus
 
@@ -131,11 +141,13 @@ Ce découpage est une cible progressive. Ne pas déplacer massivement les fichie
 - **Lecteur natif Media3 initial intégré** : ExoPlayer, HLS, DASH, UI native, commandes, télécommande et retour au navigateur.
 - **Saisie d'URL directe intégrée** au lecteur WariSat. L'intégration automatique avec la détection des flux des pages sera un lot séparé.
 - **Consentement HTTP explicite** dans le lecteur ; HTTPS reste le choix par défaut.
-- À réaliser : journal structuré DNS/TLS/HTTP/codec/DRM, matrice de test des serveurs, pistes audio/sous-titres, reprise et tests sur matériel réel.
+- **streamProxy natif intégré** à Media3 et aux sous-requêtes média identifiées des WebView ; les pages et API ordinaires ne sont pas proxifiées.
+- À valider par tests automatisés et sur appareils physiques : ordre DNS, refus SSRF, redirections, cookies, en-têtes, requêtes Range, HLS/DASH, MP4, navigation non média, pistes audio/sous-titres, reprise et stabilité mémoire.
+- À réaliser : journal structuré DNS/TLS/HTTP/codec/DRM et matrice de diagnostic des serveurs.
 - Le lecteur du site reste le repli en cas d'incompatibilité ou de DRM.
 
 ### Phase C — Protection Android
-- **Lot initial implémenté** : 19 domaines publicitaires connus transmis à la WebView par règles natives sortantes ; politique popup cohérente ; activation/désactivation depuis les paramètres Android.
+- **Lot initial implémenté** : filtrage des requêtes avec le moteur Brave natif JNI ; politique popup cohérente ; activation/désactivation depuis les paramètres Android.
 - Les sous-options Publicités/Trackers/Pop-ups restent désactivées sur Android jusqu'à l'intégration de leurs moteurs dédiés.
 - À réaliser : listes versionnées et actualisables, whitelist native, filtres cosmétiques, compteurs réels et tests non-régression catalogue/lecteur/connexion.
 - L'interface annonce une protection partielle et ne promet pas un blocage complet.

@@ -368,6 +368,17 @@ if (manifest.includes('android:usesCleartextTraffic="false"')) {
     if (applicationTag < 0) throw new Error('Balise application introuvable dans AndroidManifest.xml.');
     manifest = manifest.slice(0, applicationTag) + '<application android:usesCleartextTraffic="true"' + manifest.slice(applicationTag + '<application'.length);
 }
+const permissions = [
+    '<uses-permission android:name="android.permission.INTERNET" />',
+    '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
+];
+for (const permission of permissions) {
+    const permissionName = permission.match(/android:name="([^"]+)"/)[1];
+    if (!manifest.includes(permissionName)) {
+        manifest = manifest.replace(/<manifest\b[^>]*>/, match => match + '\n    ' + permission);
+    }
+}
+
 const features = [
     '<uses-feature android:name="android.software.leanback" android:required="false" />',
     '<uses-feature android:name="android.hardware.touchscreen" android:required="false" />'
@@ -418,7 +429,6 @@ fs.mkdirSync(mediaPlayerOutputDirectory, { recursive: true });
 const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8').replace('__PACKAGE_NAME__', packageName);
 fs.writeFileSync(path.join(mediaPlayerOutputDirectory, 'WarisatMediaPlayer.java'), mediaPlayerSource, 'utf8');
 
-
 const inAppBrowserAndroid = path.join(root, 'node_modules', '@capgo', 'capacitor-inappbrowser', 'android');
 const inAppBrowserJavaRoot = path.join(inAppBrowserAndroid, 'src', 'main', 'java', 'ee', 'forgr', 'capacitor_inappbrowser');
 const inAppBrowserDialogPath = path.join(inAppBrowserJavaRoot, 'WebViewDialog.java');
@@ -427,13 +437,63 @@ if (!fs.existsSync(inAppBrowserDialogPath)) {
     throw new Error('Sources Android de @capgo/capacitor-inappbrowser introuvables.');
 }
 
+const pluginJavaPackage = 'ee.forgr.capacitor_inappbrowser';
+fs.mkdirSync(inAppBrowserJavaRoot, { recursive: true });
+for (const templateName of ['WarisatDnsResolver.java', 'WarisatStreamProxy.java']) {
+    const templatePath = path.join(root, 'scripts', 'android', templateName);
+    if (!fs.existsSync(templatePath)) {
+        throw new Error('Template réseau Android introuvable : ' + templateName);
+    }
+    const source = fs.readFileSync(templatePath, 'utf8').replace('__PACKAGE_NAME__', pluginJavaPackage);
+    fs.writeFileSync(path.join(inAppBrowserJavaRoot, templateName), source, 'utf8');
+}
+
+const dnsTestTemplate = path.join(root, 'scripts', 'android', 'WarisatDnsResolverTest.java');
+if (!fs.existsSync(dnsTestTemplate)) {
+    throw new Error('Tests anti-SSRF Android introuvables.');
+}
+const pluginTestRoot = path.join(inAppBrowserAndroid, 'src', 'test', 'java', ...pluginJavaPackage.split('.'));
+fs.mkdirSync(pluginTestRoot, { recursive: true });
+fs.copyFileSync(dnsTestTemplate, path.join(pluginTestRoot, 'WarisatDnsResolverTest.java'));
+
+// The plugin module needs the same OkHttp API used by Media3 for its scoped media interception.
+let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
+const okhttpDependency = "    implementation 'com.squareup.okhttp3:okhttp:4.12.0'";
+if (!inAppBrowserGradle.includes("com.squareup.okhttp3:okhttp:")) {
+    const okhttpAnchor = '    implementation "androidx.webkit:webkit:1.15.0"';
+    if (!inAppBrowserGradle.includes(okhttpAnchor)) {
+        throw new Error('Point d’insertion OkHttp introuvable dans le module InAppBrowser.');
+    }
+    inAppBrowserGradle = inAppBrowserGradle.replace(okhttpAnchor, okhttpAnchor + '\n' + okhttpDependency);
+    fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
+}
+
 let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+
+if (!inAppBrowserDialog.includes('WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1')) {
+    const mediaHookAnchor = '                    if (shouldUseNativeProxy()) {';
+    if (!inAppBrowserDialog.includes(mediaHookAnchor)) {
+        throw new Error('Point d’insertion du proxy média WebView introuvable dans shouldInterceptRequest.');
+    }
+    const mediaHook = [
+        '                    // Only media requests use streamProxy; page navigation and APIs keep native WebView networking.',
+        '                    if (shouldBypassWarisatMediaProxy(request)) {',
+        '                        WebResourceResponse streamProxyResponse = WarisatStreamProxy.getInstance(view.getContext()).interceptMediaRequest(request);',
+        '                        if (streamProxyResponse != null) return streamProxyResponse;',
+        '                    }',
+        '                    // WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1',
+        ''
+    ].join('\n');
+    inAppBrowserDialog = inAppBrowserDialog.replace(mediaHookAnchor, mediaHook + mediaHookAnchor);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V1')) {
     // WarisatNativeAdblock is installed in this same plugin package by install-brave-native-android.cjs.
 
-    const requestAnchor = '                    if (shouldUseNativeProxy()) {';
+    const requestAnchor = '                    // Only media requests use streamProxy; page navigation and APIs keep native WebView networking.';
     if (!inAppBrowserDialog.includes(requestAnchor)) {
-        throw new Error('Point d’insertion du filtrage Brave natif introuvable dans shouldInterceptRequest.');
+        throw new Error('Point d’insertion du filtrage Brave natif introuvable avant le proxy média.');
     }
     const directFilter = [
         '                    // Brave vérifie la requête directement en JNI : le WebView conserve son réseau,',
@@ -478,7 +538,7 @@ if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
         '',
         '        Uri uri = request.getUrl();',
         '        String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);',
-        '        String mediaExtensions = ".m3u8 .mpd .mp4 .m4v .m4s .ts .mts .cmfv .cmfa .aac .m4a .mp3 .ogg .oga .wav .webm .mkv .mov .avi .flv .mpg .mpeg .vob";',
+        '        String mediaExtensions = ".m3u8 .mpd .mp4 .m4v .m4s .ts .mts .cmfv .cmfa .aac .m4a .mp3 .ogg .oga .wav .webm .mkv .mov .avi .flv .mpg .mpeg .vob .key .aes";',
         '        for (String extension : mediaExtensions.split(" ")) {',
         '            if (path.endsWith(extension)) return true;',
         '        }',
@@ -504,7 +564,7 @@ if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
         '    }',
         '    // WARISAT_MEDIA_PROXY_BYPASS_V1',
         ''
-    ].join('\n') + '\n';
+    ].join('\n');
     inAppBrowserDialog = inAppBrowserDialog.replace(nativeMethodAnchor, mediaPolicyMethod + nativeMethodAnchor);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
