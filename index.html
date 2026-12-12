@@ -10,6 +10,7 @@
             try {
                 isAndroidTV = window.WarisatNativeUI?.isAndroidTV?.() === true;
             } catch (_) {}
+            document.documentElement.classList.add('android-native-app');
             if (!isAndroidTV) document.documentElement.classList.add('android-native-shell');
         })();
     </script>
@@ -598,6 +599,96 @@
             #auth-screen #auth-submit-btn {
                 min-height: 40px;
                 padding-block: 8px;
+            }
+        }
+
+        /* Android natif : écran de connexion compact, centré et bord à bord. */
+        html.android-native-app #auth-screen {
+            padding:
+                max(10px, env(safe-area-inset-top))
+                max(12px, env(safe-area-inset-right))
+                max(10px, env(safe-area-inset-bottom))
+                max(12px, env(safe-area-inset-left));
+            min-height: 100dvh;
+            height: 100dvh;
+        }
+        html.android-native-app #auth-screen .auth-content {
+            width: min(100%, 380px);
+            max-height: calc(100dvh - 24px);
+        }
+        html.android-native-app #auth-screen #auth-card {
+            max-height: calc(100dvh - 24px);
+            gap: clamp(7px, 1.1dvh, 11px);
+            padding: clamp(10px, 1.7dvh, 17px) clamp(14px, 4vw, 22px);
+        }
+        html.android-native-app #auth-brand-block { gap: 4px; }
+        html.android-native-app #auth-brand-logo {
+            max-width: min(190px, 52vw);
+            max-height: clamp(46px, 7.5dvh, 72px);
+        }
+        html.android-native-app #auth-screen #auth-tabs button {
+            min-height: 38px;
+            padding: 7px 10px;
+        }
+        html.android-native-app #auth-screen #auth-form {
+            gap: clamp(7px, 1.1dvh, 10px);
+        }
+        html.android-native-app #auth-screen #auth-form input.auth-field {
+            min-height: clamp(42px, 5.6dvh, 48px);
+            padding-block: 8px;
+        }
+        html.android-native-app #auth-screen #auth-submit-btn {
+            min-height: 44px;
+            padding-block: 9px;
+        }
+        html.android-native-app #auth-screen #auth-footer { padding-top: 0; }
+
+        /* Téléphones en paysage et petites tablettes : formulaire vertical, non étiré. */
+        @media (max-width: 899px) {
+            html.android-native-app #auth-screen .auth-content { width: min(100%, 380px); }
+            html.android-native-app #auth-screen #auth-card {
+                display: flex;
+                flex-direction: column;
+                grid-template-columns: none;
+                grid-template-rows: none;
+                grid-template-areas: none;
+                width: 100%;
+                max-height: calc(100dvh - 20px);
+            }
+            html.android-native-app #auth-brand-block {
+                grid-area: auto;
+                padding-right: 0;
+                border-right: 0;
+            }
+            html.android-native-app #auth-brand-logo {
+                width: auto;
+                max-width: min(190px, 52vw);
+                max-height: clamp(42px, 7dvh, 66px);
+            }
+            html.android-native-app #auth-screen #auth-tabs,
+            html.android-native-app #auth-screen #auth-alert,
+            html.android-native-app #auth-screen #auth-form,
+            html.android-native-app #auth-screen #auth-footer {
+                grid-area: auto;
+                width: 100%;
+            }
+        }
+
+        /* TV et grands écrans : panneau en deux colonnes, avec une largeur plafonnée. */
+        @media (orientation: landscape) and (min-width: 900px) {
+            html.android-native-app #auth-screen .auth-content {
+                width: min(56vw, 720px);
+                max-height: calc(100dvh - 32px);
+            }
+            html.android-native-app #auth-screen #auth-card {
+                width: 100%;
+                max-height: calc(100dvh - 32px);
+                gap: clamp(8px, 1.3dvh, 13px);
+                padding: clamp(16px, 2.2dvh, 24px) clamp(20px, 2.4vw, 30px);
+            }
+            html.android-native-app #auth-brand-logo {
+                width: clamp(140px, 15vw, 190px);
+                max-height: clamp(76px, 15dvh, 150px);
             }
         }
 
@@ -2134,7 +2225,7 @@
 
         async function logoutSession() {
             currentSession = null;
-            setAndroidImmersiveMode(isAndroidTVDevice());
+            setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');
             clearTimeout(inactivityTimer);
             clearInterval(subscriptionCheckTimer);
             subscriptionCheckTimer = null;
@@ -3883,7 +3974,7 @@
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
-            setAndroidImmersiveMode(isAndroidTVDevice());
+            setAndroidImmersiveMode(isAndroid);
             setAuthMode('login');
 
             closeVypnDrawer();

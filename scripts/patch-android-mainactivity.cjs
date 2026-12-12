@@ -80,9 +80,9 @@ public class MainActivity extends BridgeActivity {
         }
 
         installSystemBarsRevealListener();
-        // Android TV reste en plein écran même avant la connexion ; les téléphones
-        // gardent leurs barres système visibles sur l'écran d'identification.
-        setImmersiveMode(isAndroidTV());
+        // Téléphone, tablette et Android TV démarrent tous en plein écran bord à bord.
+        // L'orientation reste libre sur mobile ; seule Android TV est forcée en paysage.
+        setImmersiveMode(true);
     }
 
     private boolean isAndroidTV() {
@@ -151,11 +151,8 @@ public class MainActivity extends BridgeActivity {
         if (isAndroidTV()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         } else {
-            setRequestedOrientation(
-                enabled
-                    ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR
-            );
+            // Le plein écran ne doit jamais verrouiller un téléphone en paysage.
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         }
 
         applySystemBarsMode();
@@ -590,6 +587,7 @@ if (!inAppBrowserDialog.includes('WARISAT_VIEWPORT_MIXED_V1')) {
     }
     inAppBrowserDialog = inAppBrowserDialog.replace(viewportAnchor, `${viewportAnchor}
         _webView.getSettings().setLoadWithOverviewMode(true);
+        _webView.setInitialScale(0);
         _webView.getSettings().setTextZoom(100);
         _webView.getSettings().setSupportZoom(false);
         _webView.getSettings().setBuiltInZoomControls(false);
@@ -645,4 +643,4 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-console.log('MainActivity configurée : écran immersif paysage à la connexion, exception pour l’écran de connexion, et télécommandes Android TV.');
+console.log('MainActivity configurée : affichage plein écran bord à bord sur Android, orientation mobile libre et Android TV en paysage.');

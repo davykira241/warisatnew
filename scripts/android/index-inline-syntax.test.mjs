@@ -197,19 +197,33 @@ test("Android WebView keeps pages native and sends only identified media request
   assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
   assert.ok(patcher.includes("matchAll(/^dependencies"), "OkHttp must be added to the plugin-level Gradle dependencies block.");
 });
-test("Android phone UI and remote pages use fitted viewport sizing", () => {
+test("Android app uses a fitted viewport and a compact full-bleed login card", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.match(html, /-webkit-text-size-adjust:\s*100%/);
+  assert.ok(html.includes("html.android-native-app"));
   assert.ok(html.includes("html.android-native-shell {"));
   assert.ok(html.includes("font-size: calc(var(--warisat-ui-font-size) * 0.9);"));
   assert.ok(html.includes("window.WarisatNativeUI?.isAndroidTV?.() === true"));
   assert.ok(html.includes("if (!isAndroidTV) document.documentElement.classList.add('android-native-shell')"));
+  assert.ok(html.includes("width: min(56vw, 720px);"));
+  assert.ok(html.includes("max-height: calc(100dvh - 20px);"));
   assert.match(html, /text-size-adjust:\s*100%/);
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(13px,\s*min\(1\.05vw,\s*1\.7vh\),\s*18px\)/);
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(12px,\s*min\(3\.4vw,\s*1\.75vh\),\s*14px\)/);
   assert.ok(html.includes("--warisat-menu-height: clamp(54px, 7.2vh, 64px);"));
   assert.ok(html.includes("width: min(calc(100vw - 32px), 1420px);"));
   assert.ok(patcher.includes("setLoadWithOverviewMode(true)"));
+  assert.ok(patcher.includes("_webView.setInitialScale(0);"));
+});
+
+test("Android phone and TV stay immersive without forcing phone landscape", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("setImmersiveMode(true);"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(!patcher.includes("enabled\n                    ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE"));
+  assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
+  assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
+  assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
 });
 
 test("Android player exposes selectable aspect ratios and maximum stream resolutions", () => {
