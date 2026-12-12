@@ -24,8 +24,16 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.Dns;
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * WariSat-scoped DNS policy for the native streaming proxy.
@@ -43,11 +51,127 @@ public final class WarisatDnsResolver implements Dns {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] GOOGLE_DNS = new byte[] { 8, 8, 8, 8 };
     private static final byte[] LAN_DNS = new byte[] { (byte) 192, (byte) 168, 1, (byte) 254 };
+    private static final long SYSTEM_DNS_SUCCESS_TTL_MS = 20000L;
+    private static final long SYSTEM_DNS_FAILURE_TTL_MS = 4000L;
+
+    // Fixed-IP bootstrap keeps DoH usable even when the mobile carrier DNS fails.
+    private static final OkHttpClient GOOGLE_DOH_CLIENT = createDohClient(
+        "dns.google",
+        new byte[][] {
+            new byte[] { 8, 8, 8, 8 },
+            new byte[] { 8, 8, 4, 4 }
+        }
+    );
+    private static final OkHttpClient CLOUDFLARE_DOH_CLIENT = createDohClient(
+        "cloudflare-dns.com",
+        new byte[][] {
+            new byte[] { 1, 1, 1, 1 },
+            new byte[] { 1, 0, 0, 1 }
+        }
+    );
 
     private final Context context;
+    private final ConcurrentHashMap<String, SystemDnsProbe> systemDnsProbeCache =
+        new ConcurrentHashMap<>();
 
     public WarisatDnsResolver(Context context) {
         this.context = context == null ? null : context.getApplicationContext();
+    }
+
+    private static OkHttpClient createDohClient(String resolverHost, byte[][] bootstrapAddresses) {
+        final List<InetAddress> bootstrap = new ArrayList<>();
+        for (byte[] bytes : bootstrapAddresses) {
+            try {
+                bootstrap.add(InetAddress.getByAddress(bytes));
+            } catch (UnknownHostException impossible) {
+                throw new ExceptionInInitializerError(impossible);
+            }
+        }
+        final List<InetAddress> fixedAddresses = java.util.Collections.unmodifiableList(bootstrap);
+        return new OkHttpClient.Builder()
+            .dns(host -> resolverHost.equalsIgnoreCase(host)
+                ? fixedAddresses
+                : Dns.SYSTEM.lookup(host))
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .callTimeout(4000, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .build();
+    }
+
+    private List<InetAddress> queryDoh(String hostname, String resolverHost,
+        String path, OkHttpClient client) {
+        for (int recordType : new int[] { 1, 28 }) {
+            try {
+                HttpUrl url = new HttpUrl.Builder()
+                    .scheme("https")
+                    .host(resolverHost)
+                    .addPathSegment(path)
+                    .addQueryParameter("name", hostname)
+                    .addQueryParameter("type", recordType == 1 ? "A" : "AAAA")
+                    .build();
+                Request request = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/dns-json")
+                    .build();
+
+                try (Response response = client.newCall(request).execute()) {
+                    if (!response.isSuccessful() || response.body() == null) continue;
+                    JSONObject json = new JSONObject(response.body().string());
+                    if (json.optInt("Status", 2) != 0) continue;
+                    JSONArray answers = json.optJSONArray("Answer");
+                    if (answers == null) continue;
+
+                    List<InetAddress> addresses = new ArrayList<>();
+                    for (int i = 0; i < answers.length(); i++) {
+                        JSONObject answer = answers.optJSONObject(i);
+                        if (answer == null || answer.optInt("type", -1) != recordType) continue;
+                        String raw = answer.optString("data", "").trim();
+                        if (raw.isEmpty()) continue;
+                        try {
+                            InetAddress address = recordType == 1
+                                ? parseIpv4Literal(raw)
+                                : (raw.indexOf(':') >= 0 ? InetAddress.getByName(raw) : null);
+                            if (address != null) addresses.add(address);
+                        } catch (Exception ignored) {
+                            // Ignore malformed records and keep any valid answer.
+                        }
+                    }
+                    if (!addresses.isEmpty()) return addresses;
+                }
+            } catch (Exception ignored) {
+                // Try AAAA or the next secure resolver.
+            }
+        }
+        return new ArrayList<>();
+    }
+
+    /** Checks Android's resolver with a short cache to avoid probing each WebView resource. */
+    public boolean isSystemResolvable(String hostname) {
+        if (hostname == null || hostname.trim().isEmpty()) return false;
+        final String asciiHost;
+        try {
+            asciiHost = IDN.toASCII(hostname.trim(), IDN.USE_STD3_ASCII_RULES);
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
+
+        String key = asciiHost.toLowerCase(java.util.Locale.ROOT);
+        long now = System.currentTimeMillis();
+        SystemDnsProbe cached = systemDnsProbeCache.get(key);
+        if (cached != null && cached.expiresAt > now) return cached.resolved;
+
+        boolean resolved;
+        try {
+            List<InetAddress> addresses = Dns.SYSTEM.lookup(asciiHost);
+            resolved = addresses != null && !addresses.isEmpty();
+        } catch (Exception error) {
+            resolved = false;
+        }
+        long ttl = resolved ? SYSTEM_DNS_SUCCESS_TTL_MS : SYSTEM_DNS_FAILURE_TTL_MS;
+        systemDnsProbeCache.put(key, new SystemDnsProbe(resolved, now + ttl));
+        return resolved;
     }
 
     @Override
@@ -75,13 +199,25 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
 
+        // Primary: Google Public DNS over HTTPS, which avoids carrier UDP/53 blocking.
+        List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
+        if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
+
+        // Legacy UDP/53 to Google remains a transport fallback.
         List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
         if (!google.isEmpty()) return validateAnswers(google, host);
 
+        // Secondary: local LAN DNS, but only when this Wi-Fi route reaches it.
         if (isLanDnsReachable()) {
             List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
             if (!lan.isEmpty()) return validateAnswers(lan, host);
         }
+
+        // Tertiary: independent Cloudflare DoH for carrier or resolver failures.
+        List<InetAddress> cloudflareDoh = queryDoh(
+            asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
+        );
+        if (!cloudflareDoh.isEmpty()) return validateAnswers(cloudflareDoh, host);
 
         try {
             List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
@@ -91,7 +227,16 @@ public final class WarisatDnsResolver implements Dns {
         }
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
-            + " (Google DNS, DNS local si disponible, puis DNS Android).");
+            + " (Google DoH/UDP, DNS local Wi-Fi, Cloudflare DoH, puis DNS Android).");
+    }
+
+    private static final class SystemDnsProbe {
+        final boolean resolved;
+        final long expiresAt;
+        SystemDnsProbe(boolean resolved, long expiresAt) {
+            this.resolved = resolved;
+            this.expiresAt = expiresAt;
+        }
     }
 
     private List<InetAddress> queryServer(InetAddress server, String hostname) {

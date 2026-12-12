@@ -27,6 +27,16 @@ public final class WarisatDnsResolverTest {
     }
 
     @Test
+    public void routesOnlyEligibleWebViewRequestsThroughDnsFallback() {
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, false));
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "HEAD", false, false));
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", false, true));
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "POST", true, false));
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("file", "GET", true, false));
+    }
+
+    @Test
     public void acceptsKnownPublicIpv4AndIpv6Ranges() throws Exception {
         String[] allowed = {
             "8.8.8.8", "1.1.1.1", "9.9.9.9",

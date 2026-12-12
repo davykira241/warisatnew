@@ -487,7 +487,7 @@ if (!inAppBrowserDialog.includes('WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1')) {
         throw new Error('Point d’insertion du proxy média WebView introuvable dans shouldInterceptRequest.');
     }
     const mediaHook = [
-        '                    // Only media requests use streamProxy; page navigation and APIs keep native WebView networking.',
+        '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.',
         '                    if (shouldBypassWarisatMediaProxy(request)) {',
         '                        WebResourceResponse streamProxyResponse = WarisatStreamProxy.getInstance(view.getContext()).interceptMediaRequest(request);',
         '                        if (streamProxyResponse != null) return streamProxyResponse;',
@@ -502,7 +502,7 @@ if (!inAppBrowserDialog.includes('WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1')) {
 if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V1')) {
     // WarisatNativeAdblock is installed in this same plugin package by install-brave-native-android.cjs.
 
-    const requestAnchor = '                    // Only media requests use streamProxy; page navigation and APIs keep native WebView networking.';
+    const requestAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
     if (!inAppBrowserDialog.includes(requestAnchor)) {
         throw new Error('Point d’insertion du filtrage Brave natif introuvable avant le proxy média.');
     }
@@ -518,6 +518,24 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V1')) {
 }
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1')) {
+    const dnsFallbackAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
+    if (!inAppBrowserDialog.includes(dnsFallbackAnchor)) {
+        throw new Error('Point d’insertion du secours DNS WebView introuvable.');
+    }
+    const dnsFallbackHook = [
+        '                    // Main-frame GET/HEAD and unresolved resources use WariSat DNS.',
+        '                    if (!shouldBypassWarisatMediaProxy(request)) {',
+        '                        WebResourceResponse dnsFallbackResponse = WarisatStreamProxy.getInstance(view.getContext()).interceptDnsFallbackRequest(request);',
+        '                        if (dnsFallbackResponse != null) return dnsFallbackResponse;',
+        '                    }',
+        '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1',
+        ''
+    ].join('\\n');
+    inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor, dnsFallbackHook + dnsFallbackAnchor);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
     const cancelAnchor = [
         'if (outboundRule != null && outboundRule.getAction() == NativeProxyRule.Action.CANCEL) {',

@@ -176,24 +176,32 @@ test("Android protection controls persist their state and call the native bridge
   assert.ok(html.includes("protectionOptions: {"));
 });
 
-test("Android WebView keeps pages native and sends only identified media requests to streamProxy", () => {
+test("Android WebView keeps native networking and applies WariSat DNS only when required", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
   const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
+  const dnsResolver = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
 
   assert.ok(browser.includes("outboundProxyRules: []"));
-  assert.ok(patcher.includes("Only media requests use streamProxy"));
+  assert.ok(patcher.includes("Media playback uses streamProxy"));
   assert.ok(patcher.includes("shouldBypassWarisatMediaProxy(request)"));
   assert.ok(patcher.includes("interceptMediaRequest(request)"));
-  assert.ok(patcher.includes("WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1"));
+  assert.ok(patcher.includes("interceptDnsFallbackRequest(request)"));
+  assert.ok(patcher.includes("WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1"));
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(!browser.includes("addProxyHandler"));
   assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
   assert.ok(streamProxy.includes("public WebResourceResponse interceptMediaRequest(WebResourceRequest request)"));
-  assert.ok(streamProxy.includes("WebResourceResponse toWebResourceResponse(Response response, String method)"));
+  assert.ok(streamProxy.includes("public WebResourceResponse interceptDnsFallbackRequest(WebResourceRequest request)"));
+  assert.ok(streamProxy.includes("request.isForMainFrame()"));
+  assert.ok(streamProxy.includes("shouldAttemptDnsFallback"));
   assert.ok(streamProxy.includes("Access-Control-Allow-Origin"));
   assert.ok(streamProxy.includes("Access-Control-Allow-Credentials"));
+  assert.ok(dnsResolver.includes("dns.google"));
+  assert.ok(dnsResolver.includes("cloudflare-dns.com"));
+  assert.ok(dnsResolver.includes("queryDoh"));
+  assert.ok(dnsResolver.includes("isSystemResolvable"));
   assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
   assert.ok(patcher.includes("matchAll(/^dependencies"), "OkHttp must be added to the plugin-level Gradle dependencies block.");
 });

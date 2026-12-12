@@ -243,6 +243,72 @@ public final class WarisatStreamProxy {
         }
     }
 
+    /**
+     * Uses WariSat DNS for main-frame GET/HEAD navigations and for subresources
+     * only when Android's configured resolver cannot resolve their host.
+     * Other traffic stays on WebView's native networking path.
+     */
+    public WebResourceResponse interceptDnsFallbackRequest(WebResourceRequest request) {
+        if (request == null || request.getUrl() == null) return null;
+        String method = request.getMethod() == null ? "GET" : request.getMethod().toUpperCase(Locale.ROOT);
+        String currentUrl = request.getUrl().toString();
+
+        try {
+            URI uri = new URI(currentUrl);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme();
+            String host = uri.getHost();
+            boolean mainFrame = request.isForMainFrame();
+            boolean systemResolved = host != null && dnsResolver.isSystemResolvable(host);
+            if (!shouldAttemptDnsFallback(scheme, method, mainFrame, systemResolved)) return null;
+
+            Map<String, String> forwardedHeaders = new LinkedHashMap<>();
+            Map<String, String> requestHeaders = request.getRequestHeaders();
+            if (requestHeaders != null) {
+                for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+                    String name = entry.getKey();
+                    String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+                    if (name == null || entry.getValue() == null || HOP_BY_HOP_HEADERS.contains(lower)
+                        || "cookie".equals(lower) || "accept-encoding".equals(lower)
+                        || "content-length".equals(lower) || "proxy-authorization".equals(lower)) {
+                        continue;
+                    }
+                    forwardedHeaders.put(name, entry.getValue());
+                }
+            }
+
+            Request.Builder builder = new Request.Builder().url(currentUrl).method(method, null);
+            for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
+                builder.header(entry.getKey(), entry.getValue());
+            }
+            builder.header("Accept-Encoding", "identity");
+
+            String cookies = CookieManager.getInstance().getCookie(currentUrl);
+            if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
+            else builder.removeHeader("Cookie");
+
+            Response response = upstreamClient.newCall(builder.build()).execute();
+            saveResponseCookies(currentUrl, response);
+            android.util.Log.i("WariSat-DNS",
+                "DNS WariSat appliqué à " + (mainFrame ? "la navigation" : "une ressource") + " : " + host);
+            return toWebResourceResponse(response, method);
+        } catch (Exception error) {
+            android.util.Log.w("WariSat-DNS",
+                "Secours DNS indisponible pour " + currentUrl + " : " + error.getMessage());
+            // Fail open: allow Chromium to retry using its native network path.
+            return null;
+        }
+    }
+
+    static boolean shouldAttemptDnsFallback(String scheme, String method,
+        boolean mainFrame, boolean systemDnsResolved) {
+        if (scheme == null || method == null) return false;
+        String normalizedScheme = scheme.toLowerCase(Locale.ROOT);
+        String normalizedMethod = method.toUpperCase(Locale.ROOT);
+        if (!"http".equals(normalizedScheme) && !"https".equals(normalizedScheme)) return false;
+        if (!"GET".equals(normalizedMethod) && !"HEAD".equals(normalizedMethod)) return false;
+        return mainFrame || !systemDnsResolved;
+    }
+
     private synchronized OkHttpClient getWebViewProxyClient() throws IOException {
         if (webViewProxyClient != null) return webViewProxyClient;
         start();
@@ -305,7 +371,11 @@ public final class WarisatStreamProxy {
             "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials",
             "Access-Control-Allow-Headers", "Access-Control-Allow-Methods",
             "Access-Control-Max-Age", "Access-Control-Allow-Private-Network",
-            "Access-Control-Expose-Headers", "Timing-Allow-Origin"
+            "Access-Control-Expose-Headers", "Timing-Allow-Origin", "Location", "Refresh",
+            "Content-Security-Policy", "Content-Security-Policy-Report-Only",
+            "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
+            "Cross-Origin-Resource-Policy", "Cross-Origin-Opener-Policy",
+            "Cross-Origin-Embedder-Policy", "Permissions-Policy"
         };
         for (String name : allowed) {
             String value = response.header(name);
