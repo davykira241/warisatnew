@@ -460,11 +460,16 @@ fs.copyFileSync(dnsTestTemplate, path.join(pluginTestRoot, 'WarisatDnsResolverTe
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
 const okhttpDependency = "    implementation 'com.squareup.okhttp3:okhttp:4.12.0'";
 if (!inAppBrowserGradle.includes("com.squareup.okhttp3:okhttp:")) {
-    const okhttpAnchor = '    implementation "androidx.webkit:webkit:1.15.0"';
-    if (!inAppBrowserGradle.includes(okhttpAnchor)) {
-        throw new Error('Point d’insertion OkHttp introuvable dans le module InAppBrowser.');
+    // Insert into the Gradle dependency block instead of relying on a specific
+    // androidx.webkit version used by the published Capgo package.
+    const dependenciesAnchor = /dependencies\s*\{/;
+    if (!dependenciesAnchor.test(inAppBrowserGradle)) {
+        throw new Error('Bloc dependencies introuvable dans le module InAppBrowser.');
     }
-    inAppBrowserGradle = inAppBrowserGradle.replace(okhttpAnchor, okhttpAnchor + '\n' + okhttpDependency);
+    inAppBrowserGradle = inAppBrowserGradle.replace(
+        dependenciesAnchor,
+        match => match + '\n' + okhttpDependency
+    );
     fs.writeFileSync(inAppBrowserGradlePath, inAppBrowserGradle, 'utf8');
 }
 
