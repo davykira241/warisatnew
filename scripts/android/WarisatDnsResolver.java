@@ -38,9 +38,9 @@ import org.json.JSONObject;
 /**
  * WariSat-scoped DNS policy for the native streaming proxy.
  *
- * Order: Google Public DNS (8.8.8.8), the configured LAN DNS (192.168.1.254)
- * only when the active Android network is Wi-Fi and has a matching route,
- * then Android's configured resolver (including Private DNS/VPN policy).
+ * Order: Google Public DNS over HTTPS (8.8.8.8), Google UDP fallback, the
+ * configured LAN DNS (192.168.1.254) only on a reachable Wi-Fi route,
+ * Cloudflare DoH as an independent fallback, then Android's configured resolver.
  *
  * Every answer is checked before it can be used for an outbound connection.
  */

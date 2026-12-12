@@ -258,7 +258,9 @@ public final class WarisatStreamProxy {
             String scheme = uri.getScheme() == null ? "" : uri.getScheme();
             String host = uri.getHost();
             boolean mainFrame = request.isForMainFrame();
-            boolean systemResolved = host != null && dnsResolver.isSystemResolvable(host);
+            // Main frames are always routed through WariSat DNS; only resources
+            // need a system-resolver probe before deciding whether to intercept.
+            boolean systemResolved = !mainFrame && host != null && dnsResolver.isSystemResolvable(host);
             if (!shouldAttemptDnsFallback(scheme, method, mainFrame, systemResolved)) return null;
 
             Map<String, String> forwardedHeaders = new LinkedHashMap<>();
