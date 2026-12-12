@@ -36,16 +36,31 @@ test("Android touch layout keeps native browser gestures separate from horizonta
   assert.match(html, /-webkit-overflow-scrolling:\s*touch/);
 });
 
-test("Android browsing and media playback retain the native Android DNS and HTTP stacks", () => {
+test("Android browsing keeps native DNS for ordinary pages while media uses streamProxy DNS", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
-  assert.ok(!patcher.includes("WARISAT_DNS_V1"));
-  assert.ok(!patcher.includes("okhttp-dnsoverhttps:4.12.0"));
-  assert.ok(!patcher.includes("WarisatDnsResolver.java"));
-  assert.ok(!player.includes("WarisatDnsResolver"));
-  assert.ok(!player.includes(".dns("));
+  const resolver = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
+  const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
+
+  assert.ok(patcher.includes("WarisatDnsResolver.java"));
+  assert.ok(patcher.includes("WarisatStreamProxy.java"));
+  assert.ok(patcher.includes("WarisatDnsResolverTest.java"));
+  assert.ok(patcher.includes("com.squareup.okhttp3:okhttp:4.12.0"));
+  assert.ok(resolver.includes("8, 8, 8, 8"));
+  assert.ok(resolver.includes("192, 168, 1, 254"));
+  assert.ok(resolver.includes("Dns.SYSTEM.lookup(asciiHost)"));
+  assert.ok(resolver.includes("route.isDefaultRoute() && router.equals(route.getGateway())"));
+  assert.ok(resolver.includes("isPublicAddress"));
+  assert.ok(streamProxy.includes("new InetSocketAddress(LOOPBACK, 0)"));
+  assert.ok(streamProxy.includes("Proxy.Type.HTTP"));
+  assert.ok(streamProxy.includes("handleConnect"));
+  assert.ok(streamProxy.includes("isAuthorized"));
+  assert.ok(streamProxy.includes("isPublicAddress(address)"));
+  assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
+  assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
   assert.ok(browser.includes("outboundProxyRules: []"));
+
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V1"));
   assert.ok(patcher.includes("].join('\\n');"));
@@ -56,7 +71,6 @@ test("Android browsing and media playback retain the native Android DNS and HTTP
   assert.ok(patcher.includes("setLoadWithOverviewMode(false)"));
   assert.ok(patcher.includes("setTextZoom(100)"));
 });
-
 test("Brave Android filtering is native JNI and does not delegate every request to JavaScript", () => {
   const native = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatNativeAdblock.java"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
@@ -160,18 +174,25 @@ test("Android protection controls persist their state and call the native bridge
   assert.ok(html.includes("protectionOptions: {"));
 });
 
-test("Android pages and media stay on WebView native HTTP while Brave filters requests in JNI", () => {
+test("Android WebView keeps pages native and sends only identified media requests to streamProxy", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
+
   assert.ok(browser.includes("outboundProxyRules: []"));
+  assert.ok(patcher.includes("Only media requests use streamProxy"));
+  assert.ok(patcher.includes("shouldBypassWarisatMediaProxy(request)"));
+  assert.ok(patcher.includes("interceptMediaRequest(request)"));
+  assert.ok(patcher.includes("WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1"));
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(!browser.includes("addProxyHandler"));
-  assert.ok(!patcher.includes("WarisatDnsResolver"));
-  assert.ok(!player.includes("WarisatDnsResolver"));
+  assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
+  assert.ok(streamProxy.includes("public WebResourceResponse interceptMediaRequest(WebResourceRequest request)"));
+  assert.ok(streamProxy.includes("WebResourceResponse toWebResourceResponse(Response response, String method)"));
+  assert.ok(streamProxy.includes("Access-Control-Allow-Origin"));
   assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
 });
-
 test("Android phone UI and remote pages use fitted viewport sizing", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.match(html, /-webkit-text-size-adjust:\s*100%/);
