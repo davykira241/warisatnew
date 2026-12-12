@@ -448,13 +448,15 @@ for (const templateName of ['WarisatDnsResolver.java', 'WarisatStreamProxy.java'
     fs.writeFileSync(path.join(inAppBrowserJavaRoot, templateName), source, 'utf8');
 }
 
-const dnsTestTemplate = path.join(root, 'scripts', 'android', 'WarisatDnsResolverTest.java');
-if (!fs.existsSync(dnsTestTemplate)) {
-    throw new Error('Tests anti-SSRF Android introuvables.');
-}
 const pluginTestRoot = path.join(inAppBrowserAndroid, 'src', 'test', 'java', ...pluginJavaPackage.split('.'));
 fs.mkdirSync(pluginTestRoot, { recursive: true });
-fs.copyFileSync(dnsTestTemplate, path.join(pluginTestRoot, 'WarisatDnsResolverTest.java'));
+for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest.java']) {
+    const testTemplate = path.join(root, 'scripts', 'android', testName);
+    if (!fs.existsSync(testTemplate)) {
+        throw new Error('Test Android introuvable : ' + testName);
+    }
+    fs.copyFileSync(testTemplate, path.join(pluginTestRoot, testName));
+}
 
 // The plugin module needs the same OkHttp API used by Media3 for its scoped media interception.
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');

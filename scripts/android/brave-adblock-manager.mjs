@@ -168,8 +168,12 @@ export class BraveAdblockManager {
 
   getStatus() {
     let blockedRequests = this.blockedRequests;
+    let inspectedRequests = 0;
     try {
       const native = this.bridge();
+      if (native && typeof native.getInspectedRequests === "function") {
+        inspectedRequests = Number(native.getInspectedRequests()) || 0;
+      }
       if (native && typeof native.getBlockedRequests === "function") {
         blockedRequests = Number(native.getBlockedRequests()) || 0;
       }
@@ -183,6 +187,7 @@ export class BraveAdblockManager {
       totalLists: BRAVE_FILTER_LISTS.length,
       failedLists: this.failedLists,
       updatedAt: this.updatedAt,
+      inspectedRequests,
       blockedRequests,
       categoryReady: { ...this.categoryReady },
       resourcesReady: this.resourcesReady,

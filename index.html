@@ -3430,7 +3430,7 @@
             const statistics = document.getElementById('adblock-statistics');
             if (statistics) {
                 if (isAndroid) {
-                    statistics.textContent = (status?.blockedRequests || 0) + ' requêtes bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · catégories : ' +
+                    statistics.textContent = (status?.inspectedRequests || 0) + ' requêtes analysées · ' + (status?.blockedRequests || 0) + ' bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · catégories : '
                         (settings.ads ? 'publicités ' : '') + (settings.trackers ? 'trackers ' : '') + (settings.popups ? 'pop-ups' : '');
                 } else {
                     const counts = status?.statistics;

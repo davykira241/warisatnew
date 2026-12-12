@@ -80,6 +80,8 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(native.includes("public static boolean shouldBlockRequest(WebResourceRequest request)"));
   assert.ok(native.includes("nativeShouldBlock(handle, url, source, type, method)"));
+  assert.ok(native.includes("activeInstance = this;\\n        if (!LIBRARY_LOADED)")); 
+  assert.ok(native.includes("INSPECTED_REQUESTS.incrementAndGet()"));
   assert.ok(browser.includes("brave-native"));
   assert.ok(browser.includes("outboundProxyRules: []"));
   assert.ok(!browser.includes("addProxyHandler"));

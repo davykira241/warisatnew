@@ -22,6 +22,7 @@ public final class WarisatNativeAdblock {
     }
 
     private static volatile WarisatNativeAdblock activeInstance;
+    private static final AtomicLong INSPECTED_REQUESTS = new AtomicLong(0);
     private static final AtomicLong BLOCKED_REQUESTS = new AtomicLong(0);
 
     private volatile boolean adsEnabled = true;
@@ -50,6 +51,7 @@ public final class WarisatNativeAdblock {
 
     /** Direct WebView request filtering: no JS round-trip and no HTTP proxy. */
     public static boolean shouldBlockRequest(WebResourceRequest request) {
+        INSPECTED_REQUESTS.incrementAndGet();
         WarisatNativeAdblock instance = activeInstance;
         if (instance == null || request == null) return false;
         synchronized (instance) {
@@ -111,7 +113,11 @@ public final class WarisatNativeAdblock {
 
     @JavascriptInterface
     public synchronized String initialize(String adsFiltersJson, String trackerFiltersJson, String resourcesJson) {
+        // close() releases the old handles and clears activeInstance. Re-publish
+        // this instance before returning so WebView request interception can use
+        // the freshly built engines (and so a failed load remains diagnosable).
         close();
+        activeInstance = this;
         if (!LIBRARY_LOADED) {
             lastError = "La bibliothèque native Brave n'a pas été chargée.";
             return status(false);
@@ -177,8 +183,17 @@ public final class WarisatNativeAdblock {
     }
 
     @JavascriptInterface
+    public long getInspectedRequests() {
+        return INSPECTED_REQUESTS.get();
+    }
+
+    @JavascriptInterface
     public long getBlockedRequests() {
         return BLOCKED_REQUESTS.get();
+    }
+
+    static boolean isActiveInstanceForTesting(WarisatNativeAdblock candidate) {
+        return activeInstance == candidate;
     }
 
     @JavascriptInterface
