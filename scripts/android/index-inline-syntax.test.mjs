@@ -80,7 +80,7 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(native.includes("public static boolean shouldBlockRequest(WebResourceRequest request)"));
   assert.ok(native.includes("nativeShouldBlock(handle, url, source, type, method)"));
-  assert.ok(native.includes("activeInstance = this;\\n        if (!LIBRARY_LOADED)")); 
+  assert.match(native, /close\(\);\s*activeInstance = this;\s*if \(!LIBRARY_LOADED\)/);
   assert.ok(native.includes("INSPECTED_REQUESTS.incrementAndGet()"));
   assert.ok(browser.includes("brave-native"));
   assert.ok(browser.includes("outboundProxyRules: []"));
@@ -200,6 +200,10 @@ test("Android WebView keeps pages native and sends only identified media request
 test("Android phone UI and remote pages use fitted viewport sizing", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.match(html, /-webkit-text-size-adjust:\s*100%/);
+  assert.ok(html.includes("html.android-native-shell {"));
+  assert.ok(html.includes("font-size: calc(var(--warisat-ui-font-size) * 0.9);"));
+  assert.ok(html.includes("window.WarisatNativeUI?.isAndroidTV?.() === true"));
+  assert.ok(html.includes("if (!isAndroidTV) document.documentElement.classList.add('android-native-shell')"));
   assert.match(html, /text-size-adjust:\s*100%/);
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(13px,\s*min\(1\.05vw,\s*1\.7vh\),\s*18px\)/);
   assert.match(html, /--warisat-ui-font-size:\s*clamp\(12px,\s*min\(3\.4vw,\s*1\.75vh\),\s*14px\)/);
