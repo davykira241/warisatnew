@@ -302,8 +302,10 @@ public final class WarisatStreamProxy {
         String[] allowed = new String[] {
             "Accept-Ranges", "Cache-Control", "Content-Disposition", "Content-Length",
             "Content-Range", "ETag", "Expires", "Last-Modified", "Vary",
-            "Access-Control-Allow-Origin", "Access-Control-Allow-Headers",
-            "Access-Control-Allow-Methods", "Access-Control-Expose-Headers"
+            "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials",
+            "Access-Control-Allow-Headers", "Access-Control-Allow-Methods",
+            "Access-Control-Max-Age", "Access-Control-Allow-Private-Network",
+            "Access-Control-Expose-Headers", "Timing-Allow-Origin"
         };
         for (String name : allowed) {
             String value = response.header(name);

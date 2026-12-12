@@ -191,6 +191,7 @@ test("Android WebView keeps pages native and sends only identified media request
   assert.ok(streamProxy.includes("public WebResourceResponse interceptMediaRequest(WebResourceRequest request)"));
   assert.ok(streamProxy.includes("WebResourceResponse toWebResourceResponse(Response response, String method)"));
   assert.ok(streamProxy.includes("Access-Control-Allow-Origin"));
+  assert.ok(streamProxy.includes("Access-Control-Allow-Credentials"));
   assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
 });
 test("Android phone UI and remote pages use fitted viewport sizing", () => {
