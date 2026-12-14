@@ -481,6 +481,26 @@ if (!inAppBrowserGradle.includes("com.squareup.okhttp3:okhttp:")) {
 
 let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
 
+// shouldInterceptRequest runs on a WebView background thread. Calling view.getUrl()
+// from that callback terminates the whole Android process on strict WebView builds.
+// Migrate both old Brave hooks to the thread-safe request-only API.
+const unsafeWebViewUrlLookup = 'WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())';
+if (inAppBrowserDialog.includes(unsafeWebViewUrlLookup)) {
+    inAppBrowserDialog = inAppBrowserDialog.replaceAll(
+        unsafeWebViewUrlLookup,
+        'WarisatNativeAdblock.shouldBlockRequest(request)'
+    );
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        'WARISAT_BRAVE_DIRECT_FILTER_V2',
+        'WARISAT_BRAVE_DIRECT_FILTER_V3'
+    );
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        'WARISAT_BRAVE_NAVIGATION_FILTER_V1',
+        'WARISAT_BRAVE_NAVIGATION_FILTER_V2'
+    );
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_STREAMPROXY_WEBVIEW_HOOK_V1')) {
     const mediaHookAnchor = '                    if (shouldUseNativeProxy()) {';
     if (!inAppBrowserDialog.includes(mediaHookAnchor)) {
@@ -512,18 +532,18 @@ if (inAppBrowserDialog.includes(legacyDirectFilter)) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V2')) {
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V3')) {
     const requestAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
     if (!inAppBrowserDialog.includes(requestAnchor)) {
         throw new Error('Point d’insertion du filtrage Brave natif introuvable avant le proxy média.');
     }
     const directFilter = [
         '                    // Brave analyse toutes les requêtes du WebView, indépendamment du proxy natif global.',
-        '                    if (WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())) {',
+        '                    if (WarisatNativeAdblock.shouldBlockRequest(request)) {',
         '                        Log.i("WarisatAdblock", "Requête bloquée : " + request.getUrl());',
         '                        return createCanceledResponse();',
         '                    }',
-        '                    // WARISAT_BRAVE_DIRECT_FILTER_V2',
+        '                    // WARISAT_BRAVE_DIRECT_FILTER_V3',
         ''
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.replace(requestAnchor, directFilter + requestAnchor);
@@ -531,7 +551,7 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V2')) {
 }
 
 // Also check top-level navigations so script- and redirect-driven ad landings are stopped before display.
-if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V1')) {
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V2')) {
     const navigationMethod = 'public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {';
     const methodStart = inAppBrowserDialog.indexOf(navigationMethod);
     const urlStatement = 'String url = request.getUrl().toString();';
@@ -543,12 +563,12 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V1')) {
     const insertionPoint = lineEnd < 0 ? urlIndex + urlStatement.length : lineEnd;
     const navigationFilter = [
         '',
-        '                     if (request.isForMainFrame() && WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())) {',
+        '                     if (request.isForMainFrame() && WarisatNativeAdblock.shouldBlockRequest(request)) {',
         '                         Log.i("WarisatAdblock", "Navigation publicitaire bloquée : " + url);',
         '                         stopReloadGesture();',
         '                         return true;',
         '                     }',
-        '                     // WARISAT_BRAVE_NAVIGATION_FILTER_V1'
+        '                     // WARISAT_BRAVE_NAVIGATION_FILTER_V2'
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.slice(0, insertionPoint) + navigationFilter + inAppBrowserDialog.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
