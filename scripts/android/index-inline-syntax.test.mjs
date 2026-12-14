@@ -61,8 +61,9 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
   assert.ok(browser.includes("outboundProxyRules: []"));
 
-  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
-  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V1"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V2"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_NAVIGATION_FILTER_V1"));
   assert.ok(patcher.includes("].join('" + String.fromCharCode(92) + "n');"));
   assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
   assert.ok(patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
@@ -79,6 +80,9 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   const rust = fs.readFileSync(path.join(repositoryRoot, "brave-adblock-android/src/lib.rs"), "utf8");
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(native.includes("public static boolean shouldBlockRequest(WebResourceRequest request)"));
+  assert.ok(native.includes("shouldBlockRequest(request, null)"));
+  assert.ok(native.includes("resolveRequestSource(headers, fallbackSourceUrl)"));
+  assert.ok(native.includes('return mainFrame ? "document" : "subdocument";'));
   assert.ok(native.includes("nativeShouldBlock(handle, url, source, type, method)"));
   assert.match(native, /close\(\);\s*activeInstance = this;\s*if \(!LIBRARY_LOADED\)/);
   assert.ok(native.includes("INSPECTED_REQUESTS.incrementAndGet()"));
@@ -89,7 +93,10 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   assert.ok(installer.includes("ee.forgr.capacitor_inappbrowser"));
   assert.ok(installer.includes("private ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock"));
   assert.ok(rust.includes("Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeShouldBlock"));
-  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())"));
+  assert.ok(browser.includes("inspectedRequests: engineStatus.inspectedRequests"));
+  assert.ok(browser.includes("classifyAndroidPopup(event.url, parentUrl"));
+  assert.ok(browser.includes("Redirection publicitaire de pop-up bloquée"));
 });
 
 test("Media3 native player is wired into the generated Android activity", () => {
