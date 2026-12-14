@@ -51,6 +51,15 @@ public final class WarisatNativeAdblock {
 
     /** Direct WebView request filtering: no JS round-trip and no HTTP proxy. */
     public static boolean shouldBlockRequest(WebResourceRequest request) {
+        return shouldBlockRequest(request, null);
+    }
+
+    /**
+     * Filters a WebView request and falls back to the page URL when WebView omits
+     * the Referer header. This keeps third-party rules effective under restrictive
+     * Referrer-Policy settings.
+     */
+    public static boolean shouldBlockRequest(WebResourceRequest request, String fallbackSourceUrl) {
         INSPECTED_REQUESTS.incrementAndGet();
         WarisatNativeAdblock instance = activeInstance;
         if (instance == null || request == null) return false;
@@ -59,12 +68,12 @@ public final class WarisatNativeAdblock {
             String scheme = request.getUrl() == null ? "" : request.getUrl().getScheme();
             if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
             Map<String, String> headers = request.getRequestHeaders();
-            String referer = header(headers, "referer");
+            String sourceUrl = resolveRequestSource(headers, fallbackSourceUrl);
             String type = requestType(request, headers);
             String url = request.getUrl() == null ? "" : request.getUrl().toString();
             String method = request.getMethod() == null ? "GET" : request.getMethod();
-            boolean blocked = (instance.adsEnabled && instance.shouldBlock(instance.adsHandle, url, referer, type, method))
-                || (instance.trackersEnabled && instance.shouldBlock(instance.trackersHandle, url, referer, type, method));
+            boolean blocked = (instance.adsEnabled && instance.shouldBlock(instance.adsHandle, url, sourceUrl, type, method))
+                || (instance.trackersEnabled && instance.shouldBlock(instance.trackersHandle, url, sourceUrl, type, method));
             if (blocked) BLOCKED_REQUESTS.incrementAndGet();
             return blocked;
         }
@@ -90,10 +99,14 @@ public final class WarisatNativeAdblock {
     }
 
     private static String requestType(WebResourceRequest request, Map<String, String> headers) {
-        if (request.isForMainFrame()) return "document";
+        return resolveRequestTypeForTesting(request.isForMainFrame(), headers);
+    }
+
+    static String resolveRequestTypeForTesting(boolean mainFrame, Map<String, String> headers) {
         String destination = header(headers, "sec-fetch-dest").toLowerCase(Locale.ROOT);
         switch (destination) {
-            case "iframe": case "frame": return "subdocument";
+            case "iframe": case "frame": case "fencedframe": return "subdocument";
+            case "document": return mainFrame ? "document" : "subdocument";
             case "script": case "worker": case "sharedworker": return "script";
             case "style": return "stylesheet";
             case "image": return "image";
@@ -107,8 +120,22 @@ public final class WarisatNativeAdblock {
         if (accept.startsWith("image/")) return "image";
         if (accept.startsWith("font/")) return "font";
         if (accept.startsWith("audio/") || accept.startsWith("video/")) return "media";
-        if (accept.contains("text/html")) return "document";
+        if (accept.contains("text/html")) return mainFrame ? "document" : "subdocument";
         return "xmlhttprequest";
+    }
+
+    private static String resolveRequestSource(Map<String, String> headers, String fallbackSourceUrl) {
+        String referer = header(headers, "referer");
+        if (!referer.isEmpty()) return referer;
+        if (fallbackSourceUrl != null
+            && (fallbackSourceUrl.startsWith("https://") || fallbackSourceUrl.startsWith("http://"))) {
+            return fallbackSourceUrl;
+        }
+        return "";
+    }
+
+    static String resolveRequestSourceForTesting(Map<String, String> headers, String fallbackSourceUrl) {
+        return resolveRequestSource(headers, fallbackSourceUrl);
     }
 
     @JavascriptInterface
