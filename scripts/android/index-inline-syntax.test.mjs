@@ -75,9 +75,19 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
   assert.ok(browser.includes("outboundProxyRules: []"));
 
-  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())"));
-  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V2"));
-  assert.ok(patcher.includes("WARISAT_BRAVE_NAVIGATION_FILTER_V1"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V3"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_NAVIGATION_FILTER_V2"));
+  const directFilterStart = patcher.indexOf("const directFilter = [");
+  const directFilterEnd = patcher.indexOf("].join(String.fromCharCode(10));", directFilterStart);
+  assert.ok(directFilterStart >= 0 && directFilterEnd > directFilterStart);
+  assert.ok(!patcher.slice(directFilterStart, directFilterEnd).includes("view.getUrl()"));
+  const navigationFilterStart = patcher.indexOf("const navigationFilter = [");
+  const navigationFilterEnd = patcher.indexOf("].join(String.fromCharCode(10));", navigationFilterStart);
+  assert.ok(navigationFilterStart >= 0 && navigationFilterEnd > navigationFilterStart);
+  assert.ok(!patcher.slice(navigationFilterStart, navigationFilterEnd).includes("view.getUrl()"));
+  assert.ok(patcher.includes("replaceAll(unsafeWebViewUrlLookup,"));
+
   assert.ok(patcher.includes("].join('" + String.fromCharCode(92) + "n');"));
   assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
   assert.ok(patcher.includes("MIXED_CONTENT_ALWAYS_ALLOW"));
@@ -107,7 +117,8 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   assert.ok(installer.includes("ee.forgr.capacitor_inappbrowser"));
   assert.ok(installer.includes("private ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock"));
   assert.ok(rust.includes("Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeShouldBlock"));
-  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
+  assert.ok(patcher.includes("unsafeWebViewUrlLookup"));
   assert.ok(browser.includes("inspectedRequests: engineStatus.inspectedRequests"));
   assert.ok(browser.includes("classifyAndroidPopup(event.url, parentUrl"));
   assert.ok(browser.includes("Redirection publicitaire de pop-up bloquée"));
