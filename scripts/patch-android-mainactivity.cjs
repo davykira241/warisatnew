@@ -480,6 +480,81 @@ if (!inAppBrowserGradle.includes("com.squareup.okhttp3:okhttp:")) {
 }
 
 let inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+ 
+// The WebView's shouldInterceptRequest callback runs on a worker thread.
+// Keep the current document URL in a volatile field updated by UI-thread
+// WebViewClient callbacks; never call view.getUrl() from request interception.
+if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_CACHE_V1')) {
+    const fieldAnchor = '    private static final long HOST_WEBVIEW_INSET_RETRY_DELAY_MS = 160L;';
+    if (!inAppBrowserDialog.includes(fieldAnchor)) {
+        throw new Error('Point d’insertion du contexte de page WebView introuvable.');
+    }
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        fieldAnchor,
+        fieldAnchor + '\\n\\n    private volatile String warisatRequestInitiatorUrl = "";\\n    // WARISAT_REQUEST_INITIATOR_CACHE_V1'
+    );
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+// Capture cross-document navigations on the WebView main thread.
+if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_PAGE_START_V1')) {
+    const pageStartedMethod = 'public void onPageStarted(WebView view, String url, Bitmap favicon) {';
+    const pageStartedIndex = inAppBrowserDialog.indexOf(pageStartedMethod);
+    const superPageStarted = 'super.onPageStarted(view, url, favicon);';
+    const superPageStartedIndex = pageStartedIndex < 0 ? -1 : inAppBrowserDialog.indexOf(superPageStarted, pageStartedIndex);
+    if (pageStartedIndex < 0 || superPageStartedIndex < 0) {
+        throw new Error('Callback onPageStarted introuvable pour mémoriser la page initiatrice.');
+    }
+    const insertAt = superPageStartedIndex + superPageStarted.length;
+    const capture = [
+        '',
+        '                    if (view == _webView && url != null && (url.startsWith("http://") || url.startsWith("https://"))) {',
+        '                        warisatRequestInitiatorUrl = url;',
+        '                    }',
+        '                    // WARISAT_REQUEST_INITIATOR_PAGE_START_V1'
+    ].join(String.fromCharCode(10));
+    inAppBrowserDialog = inAppBrowserDialog.slice(0, insertAt) + capture + inAppBrowserDialog.slice(insertAt);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+// Keep the context current for SPA history changes as well.
+if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_HISTORY_V1')) {
+    const historyMethod = 'public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {';
+    const historyIndex = inAppBrowserDialog.indexOf(historyMethod);
+    if (historyIndex < 0) {
+        throw new Error('Callback doUpdateVisitedHistory introuvable pour actualiser la page initiatrice.');
+    }
+    const insertAt = historyIndex + historyMethod.length;
+    const capture = [
+        '',
+        '                    if (view == _webView && url != null && (url.startsWith("http://") || url.startsWith("https://"))) {',
+        '                        warisatRequestInitiatorUrl = url;',
+        '                    }',
+        '                    // WARISAT_REQUEST_INITIATOR_HISTORY_V1'
+    ].join(String.fromCharCode(10));
+    inAppBrowserDialog = inAppBrowserDialog.slice(0, insertAt) + capture + inAppBrowserDialog.slice(insertAt);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+// Upgrade previously injected source-less Brave calls to use the cached page
+// initiator. WebView methods are still never called on the interceptor thread.
+const sourceLessBraveCall = 'WarisatNativeAdblock.shouldBlockRequest(request)';
+if (inAppBrowserDialog.includes(sourceLessBraveCall)) {
+    inAppBrowserDialog = inAppBrowserDialog.replaceAll(
+        sourceLessBraveCall,
+        'WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)'
+    );
+}
+inAppBrowserDialog = inAppBrowserDialog.replace(
+    'WARISAT_BRAVE_DIRECT_FILTER_V3',
+    'WARISAT_BRAVE_DIRECT_FILTER_V4'
+);
+inAppBrowserDialog = inAppBrowserDialog.replace(
+    'WARISAT_BRAVE_NAVIGATION_FILTER_V2',
+    'WARISAT_BRAVE_NAVIGATION_FILTER_V3'
+);
+fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+
 
 // shouldInterceptRequest runs on a WebView background thread. Calling view.getUrl()
 // from that callback terminates the whole Android process on strict WebView builds.
@@ -532,18 +607,18 @@ if (inAppBrowserDialog.includes(legacyDirectFilter)) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V3')) {
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V4')) {
     const requestAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
     if (!inAppBrowserDialog.includes(requestAnchor)) {
         throw new Error('Point d’insertion du filtrage Brave natif introuvable avant le proxy média.');
     }
     const directFilter = [
         '                    // Brave analyse toutes les requêtes du WebView, indépendamment du proxy natif global.',
-        '                    if (WarisatNativeAdblock.shouldBlockRequest(request)) {',
+        '                    if (WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)) {',
         '                        Log.i("WarisatAdblock", "Requête bloquée : " + request.getUrl());',
         '                        return createCanceledResponse();',
         '                    }',
-        '                    // WARISAT_BRAVE_DIRECT_FILTER_V3',
+        '                    // WARISAT_BRAVE_DIRECT_FILTER_V4',
         ''
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.replace(requestAnchor, directFilter + requestAnchor);
@@ -551,7 +626,7 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V3')) {
 }
 
 // Also check top-level navigations so script- and redirect-driven ad landings are stopped before display.
-if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V2')) {
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V3')) {
     const navigationMethod = 'public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {';
     const methodStart = inAppBrowserDialog.indexOf(navigationMethod);
     const urlStatement = 'String url = request.getUrl().toString();';
@@ -563,12 +638,12 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V2')) {
     const insertionPoint = lineEnd < 0 ? urlIndex + urlStatement.length : lineEnd;
     const navigationFilter = [
         '',
-        '                     if (request.isForMainFrame() && WarisatNativeAdblock.shouldBlockRequest(request)) {',
+        '                     if (request.isForMainFrame() && WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)) {',
         '                         Log.i("WarisatAdblock", "Navigation publicitaire bloquée : " + url);',
         '                         stopReloadGesture();',
         '                         return true;',
         '                     }',
-        '                     // WARISAT_BRAVE_NAVIGATION_FILTER_V2'
+        '                     // WARISAT_BRAVE_NAVIGATION_FILTER_V3'
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.slice(0, insertionPoint) + navigationFilter + inAppBrowserDialog.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
