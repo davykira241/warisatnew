@@ -491,7 +491,9 @@ if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_CACHE_V1')) {
     }
     inAppBrowserDialog = inAppBrowserDialog.replace(
         fieldAnchor,
-        fieldAnchor + '\\n\\n    private volatile String warisatRequestInitiatorUrl = "";\\n    // WARISAT_REQUEST_INITIATOR_CACHE_V1'
+        fieldAnchor + String.fromCharCode(10, 10)
+            + '    private volatile String warisatRequestInitiatorUrl = "";'
+            + String.fromCharCode(10) + '    // WARISAT_REQUEST_INITIATOR_CACHE_V1'
     );
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
@@ -535,25 +537,6 @@ if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_HISTORY_V1')) {
     inAppBrowserDialog = inAppBrowserDialog.slice(0, insertAt) + capture + inAppBrowserDialog.slice(insertAt);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
-
-// Upgrade previously injected source-less Brave calls to use the cached page
-// initiator. WebView methods are still never called on the interceptor thread.
-const sourceLessBraveCall = 'WarisatNativeAdblock.shouldBlockRequest(request)';
-if (inAppBrowserDialog.includes(sourceLessBraveCall)) {
-    inAppBrowserDialog = inAppBrowserDialog.replaceAll(
-        sourceLessBraveCall,
-        'WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)'
-    );
-}
-inAppBrowserDialog = inAppBrowserDialog.replace(
-    'WARISAT_BRAVE_DIRECT_FILTER_V3',
-    'WARISAT_BRAVE_DIRECT_FILTER_V4'
-);
-inAppBrowserDialog = inAppBrowserDialog.replace(
-    'WARISAT_BRAVE_NAVIGATION_FILTER_V2',
-    'WARISAT_BRAVE_NAVIGATION_FILTER_V3'
-);
-fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 
 
 // shouldInterceptRequest runs on a WebView background thread. Calling view.getUrl()
@@ -606,6 +589,26 @@ if (inAppBrowserDialog.includes(legacyDirectFilter)) {
     inAppBrowserDialog = inAppBrowserDialog.replace(legacyDirectFilter, '');
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
+
+// Upgrade previously injected source-less Brave calls to use the cached page
+// initiator. This preserves third-party rule context without touching WebView
+// methods from the shouldInterceptRequest worker thread.
+const sourceLessBraveCall = 'WarisatNativeAdblock.shouldBlockRequest(request)';
+if (inAppBrowserDialog.includes(sourceLessBraveCall)) {
+    inAppBrowserDialog = inAppBrowserDialog.replaceAll(
+        sourceLessBraveCall,
+        'WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)'
+    );
+}
+inAppBrowserDialog = inAppBrowserDialog.replace(
+    'WARISAT_BRAVE_DIRECT_FILTER_V3',
+    'WARISAT_BRAVE_DIRECT_FILTER_V4'
+);
+inAppBrowserDialog = inAppBrowserDialog.replace(
+    'WARISAT_BRAVE_NAVIGATION_FILTER_V2',
+    'WARISAT_BRAVE_NAVIGATION_FILTER_V3'
+);
+fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 
 if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V4')) {
     const requestAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
