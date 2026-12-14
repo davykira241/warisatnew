@@ -24,6 +24,15 @@ public final class WarisatNativeAdblockTest {
         assertFalse(WarisatNativeAdblock.isActiveInstanceForTesting(filter));
     }
     @Test
+    public void blocksKnownAdvertisingHostsAndTheirSubdomains() {
+        assertTrue(WarisatNativeAdblock.isKnownAdHostForTesting("doubleclick.net"));
+        assertTrue(WarisatNativeAdblock.isKnownAdHostForTesting("secure.adsrvr.org"));
+        assertTrue(WarisatNativeAdblock.isKnownAdHostForTesting("pagead2.googlesyndication.com"));
+        assertFalse(WarisatNativeAdblock.isKnownAdHostForTesting("google.com"));
+        assertFalse(WarisatNativeAdblock.isKnownAdHostForTesting("french-stream.net"));
+    }
+
+    @Test
     public void classifiesHtmlSubframesAsSubdocuments() {
         Map<String, String> headers = new HashMap<>();
         headers.put("Accept", "text/html,application/xhtml+xml");
