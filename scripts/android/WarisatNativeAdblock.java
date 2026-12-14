@@ -25,6 +25,71 @@ public final class WarisatNativeAdblock {
     private static final AtomicLong INSPECTED_REQUESTS = new AtomicLong(0);
     private static final AtomicLong BLOCKED_REQUESTS = new AtomicLong(0);
 
+    // Network-level fallback synchronized with popup-policy.mjs. The Brave
+    // engine remains the primary ruleset; these known ad hosts are blocked even
+    // when a provider list is temporarily unavailable or has no page context.
+    private static final String[] KNOWN_AD_HOSTS = {
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "adnxs.com",
+        "pubmatic.com",
+        "openx.net",
+        "rubiconproject.com",
+        "criteo.com",
+        "taboola.com",
+        "outbrain.com",
+        "popads.net",
+        "popcash.net",
+        "propellerads.com",
+        "exoclick.com",
+        "trafficjunky.com",
+        "adsterra.com",
+        "juicyads.com",
+        "onclickads.net",
+        "adcolony.com",
+        "adsrvr.org",
+        "appnexus.com",
+        "bidswitch.net",
+        "casalemedia.com",
+        "demdex.net",
+        "flashtalking.com",
+        "moatads.com",
+        "smartadserver.com",
+        "teads.tv",
+        "yieldmo.com",
+        "zedo.com",
+        "mgid.com",
+        "revcontent.com",
+        "media.net",
+        "scorecardresearch.com",
+        "quantserve.com",
+        "adform.net",
+        "adroll.com",
+        "adskeeper.com",
+        "advertising.com",
+        "bidvertiser.com",
+        "clickadu.com",
+        "clickaine.com",
+        "exdynsrv.com",
+        "hilltopads.net",
+        "monetag.com",
+        "onclkds.com",
+        "onclickalgo.com",
+        "propellerclick.com",
+        "pushground.com",
+        "trafficstars.com",
+        "triplelift.com",
+        "undertone.com",
+        "vidoomy.com",
+        "sharethrough.com",
+        "springserve.com",
+        "spotx.tv",
+        "acp-ad.com",
+        "ad-maven.com"
+    };
+
     private volatile boolean adsEnabled = true;
     private volatile boolean trackersEnabled = true;
     private long adsHandle;
@@ -64,9 +129,16 @@ public final class WarisatNativeAdblock {
         WarisatNativeAdblock instance = activeInstance;
         if (instance == null || request == null) return false;
         synchronized (instance) {
-            if (instance.adsHandle == 0 && instance.trackersHandle == 0) return false;
             String scheme = request.getUrl() == null ? "" : request.getUrl().getScheme();
             if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
+
+            String host = request.getUrl() == null ? null : request.getUrl().getHost();
+            if (instance.adsEnabled && isKnownAdHost(host)) {
+                BLOCKED_REQUESTS.incrementAndGet();
+                return true;
+            }
+
+            if (instance.adsHandle == 0 && instance.trackersHandle == 0) return false;
             Map<String, String> headers = request.getRequestHeaders();
             String sourceUrl = resolveRequestSource(headers, fallbackSourceUrl);
             String type = requestType(request, headers);
@@ -86,6 +158,20 @@ public final class WarisatNativeAdblock {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean isKnownAdHost(String rawHost) {
+        if (rawHost == null || rawHost.trim().isEmpty()) return false;
+        String host = rawHost.trim().toLowerCase(Locale.ROOT);
+        while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        for (String domain : KNOWN_AD_HOSTS) {
+            if (host.equals(domain) || host.endsWith("." + domain)) return true;
+        }
+        return false;
+    }
+
+    static boolean isKnownAdHostForTesting(String host) {
+        return isKnownAdHost(host);
     }
 
     private static String header(Map<String, String> headers, String name) {
