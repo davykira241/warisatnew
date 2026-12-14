@@ -120,6 +120,9 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   assert.ok(native.includes("nativeShouldBlock(handle, url, source, type, method)"));
   assert.match(native, /close\(\);\s*activeInstance = this;\s*if \(!LIBRARY_LOADED\)/);
   assert.ok(native.includes("INSPECTED_REQUESTS.incrementAndGet()"));
+  assert.ok(native.includes("private static final String[] KNOWN_AD_HOSTS"));
+  assert.ok(native.includes("instance.adsEnabled && isKnownAdHost(host)"));
+  assert.ok(native.includes("BLOCKED_REQUESTS.incrementAndGet()"));
   assert.ok(browser.includes("brave-native"));
   assert.ok(browser.includes("outboundProxyRules: []"));
   assert.ok(!browser.includes("addProxyHandler"));
