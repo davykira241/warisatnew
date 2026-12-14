@@ -22,9 +22,10 @@ test("all inline application scripts compile without syntax errors", () => {
 });
 
 test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
-  const match = html.match(/async function toggleTVFullscreen\\(\\) \\{[\\s\\S]*?\\n        \\}/);
-  assert.ok(match, "toggleTVFullscreen function is present");
-  const fullscreenFunction = match[0];
+  const start = html.indexOf("async function toggleTVFullscreen()");
+  const end = html.indexOf("function updateFullscreenButton()", start);
+  assert.ok(start >= 0 && end > start, "toggleTVFullscreen function is present");
+  const fullscreenFunction = html.slice(start, end);
   const androidBranch = fullscreenFunction.indexOf("window.Capacitor?.getPlatform?.() === 'android'");
   const domFullscreen = fullscreenFunction.indexOf("requestFullscreen");
   assert.ok(androidBranch >= 0, "Android has a dedicated fullscreen branch");
