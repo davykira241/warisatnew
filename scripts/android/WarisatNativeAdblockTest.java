@@ -1,8 +1,11 @@
 package ee.forgr.capacitor_inappbrowser;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.Test;
 
 public final class WarisatNativeAdblockTest {
@@ -20,4 +23,26 @@ public final class WarisatNativeAdblockTest {
         filter.close();
         assertFalse(WarisatNativeAdblock.isActiveInstanceForTesting(filter));
     }
+    @Test
+    public void classifiesHtmlSubframesAsSubdocuments() {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Accept", "text/html,application/xhtml+xml");
+        assertEquals("document", WarisatNativeAdblock.resolveRequestTypeForTesting(true, headers));
+        assertEquals("subdocument", WarisatNativeAdblock.resolveRequestTypeForTesting(false, headers));
+    }
+
+    @Test
+    public void usesPageUrlWhenRefererHeaderIsMissing() {
+        Map<String, String> headers = new HashMap<>();
+        assertEquals(
+            "https://french-stream.net/watch",
+            WarisatNativeAdblock.resolveRequestSourceForTesting(headers, "https://french-stream.net/watch")
+        );
+        headers.put("Referer", "https://player.example/embed");
+        assertEquals(
+            "https://player.example/embed",
+            WarisatNativeAdblock.resolveRequestSourceForTesting(headers, "https://french-stream.net/watch")
+        );
+    }
+
 }
