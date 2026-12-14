@@ -71,6 +71,7 @@ function getAdblockStatus() {
         totalLists: engineStatus.totalLists,
         failedLists: engineStatus.failedLists,
         updatedAt: engineStatus.updatedAt,
+        inspectedRequests: engineStatus.inspectedRequests,
         blockedRequests: engineStatus.blockedRequests,
         scope: engineStatus.ready ? 'brave-network-and-cosmetic-filters' : 'known-ad-domain-fallback'
     };
@@ -297,6 +298,28 @@ function registerListeners() {
     });
 
     void InAppBrowser.addListener('urlChangeEvent', event => {
+        const changedWebViewId = event?.id;
+        if (changedWebViewId && event?.url && popupParents.has(changedWebViewId)) {
+            const parentId = popupParents.get(changedWebViewId);
+            const parentUrl = webViewUrls.get(parentId) || activeUrl;
+            const decision = classifyAndroidPopup(event.url, parentUrl, {
+                enabled: adBlockEnabled && getProtectionOptions().popups
+            });
+            if (decision.action === 'block') {
+                console.info('[WariSat] Redirection publicitaire de pop-up bloquée :', decision.reason, decision.hostname || event.url);
+                emit('warisatNativeBrowserPopupBlocked', {
+                    id: changedWebViewId,
+                    url: event.url,
+                    reason: decision.reason
+                });
+                // The existing closeEvent handler restores the parent WebView.
+                void InAppBrowser.close({ id: changedWebViewId }).catch(error => {
+                    console.warn('[WariSat] Fermeture du pop-up publicitaire impossible :', error);
+                });
+                return;
+            }
+        }
+
         if (event?.url && (event.id === activeWebViewId || !event.id)) {
             activeUrl = event.url;
             if (activeWebViewId) webViewUrls.set(activeWebViewId, event.url);
