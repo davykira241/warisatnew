@@ -86,7 +86,11 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   const navigationFilterEnd = patcher.indexOf("].join(String.fromCharCode(10));", navigationFilterStart);
   assert.ok(navigationFilterStart >= 0 && navigationFilterEnd > navigationFilterStart);
   assert.ok(!patcher.slice(navigationFilterStart, navigationFilterEnd).includes("view.getUrl()"));
-  assert.ok(patcher.includes("replaceAll(unsafeWebViewUrlLookup,"));
+  assert.ok(patcher.includes("const unsafeWebViewUrlLookup = 'WarisatNativeAdblock.shouldBlockRequest(request, view.getUrl())'"));
+  assert.match(
+    patcher,
+    /inAppBrowserDialog\\.replaceAll\\(\\s*unsafeWebViewUrlLookup,\\s*'WarisatNativeAdblock\\.shouldBlockRequest\\(request\\)'\\s*\\)/
+  );
 
   assert.ok(patcher.includes("].join('" + String.fromCharCode(92) + "n');"));
   assert.ok(patcher.includes("WARISAT_VIEWPORT_MIXED_V1"));
