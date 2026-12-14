@@ -2,7 +2,9 @@ const DATABASE_NAME = "warisat-brave-adblock";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "filter-lists";
 const MAX_CACHE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 18000;
+const FETCH_TIMEOUT_MS = 22000;
+const FETCH_RETRIES = 2;
+const FETCH_CONCURRENCY = 6;
 const PROTECTION_CATEGORIES = Object.freeze(["ads", "trackers"]);
 const DEFAULT_OPTIONS = Object.freeze({ ads: true, trackers: true });
 const UASSETS = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/";
@@ -139,6 +141,21 @@ async function fetchText(url) {
   }
 }
 
+async function fetchTextWithRetry(url) {
+  let lastError = null;
+  for (let attempt = 0; attempt <= FETCH_RETRIES; attempt += 1) {
+    try {
+      return await fetchText(url);
+    } catch (error) {
+      lastError = error;
+      if (attempt < FETCH_RETRIES) {
+        await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError || new Error("Téléchargement de la liste impossible.");
+}
+
 function mergeUnique(target, values) {
   for (const value of Array.isArray(values) ? values : []) {
     if (typeof value === "string" && value && !target.includes(value)) target.push(value);
@@ -154,6 +171,9 @@ export class BraveAdblockManager {
     this.error = null;
     this.loadedLists = 0;
     this.failedLists = 0;
+    this.missingLists = [];
+    this.refreshFailedLists = [];
+    this.resourcesError = null;
     this.updatedAt = null;
     this.blockedRequests = 0;
     this.options = { ...DEFAULT_OPTIONS };
@@ -186,6 +206,9 @@ export class BraveAdblockManager {
       loadedLists: this.loadedLists,
       totalLists: BRAVE_FILTER_LISTS.length,
       failedLists: this.failedLists,
+      missingLists: [...this.missingLists],
+      refreshFailedLists: [...this.refreshFailedLists],
+      resourcesError: this.resourcesError,
       updatedAt: this.updatedAt,
       inspectedRequests,
       blockedRequests,
@@ -246,27 +269,53 @@ export class BraveAdblockManager {
       return refresh || stale;
     });
 
-    let failed = 0;
-    await Promise.all(pending.map(async definition => {
-      try {
-        const downloaded = await fetchText(definition.url);
-        const entry = { url: definition.url, name: definition.name, ...downloaded };
-        if (definition.resources) {
-          const parsed = JSON.parse(entry.text);
-          if (!Array.isArray(parsed)) throw new Error("Le catalogue de ressources Brave doit être un tableau JSON.");
+    const failedFetches = [];
+    let pendingIndex = 0;
+    const workers = Array.from(
+      { length: Math.min(FETCH_CONCURRENCY, pending.length) },
+      async () => {
+        while (pendingIndex < pending.length) {
+          const definition = pending[pendingIndex];
+          pendingIndex += 1;
+          try {
+            const downloaded = await fetchTextWithRetry(definition.url);
+            const entry = { url: definition.url, name: definition.name, ...downloaded };
+            if (definition.resources) {
+              const parsed = JSON.parse(entry.text);
+              if (!Array.isArray(parsed)) throw new Error("Le catalogue de ressources Brave doit être un tableau JSON.");
+            }
+            cached.set(definition.url, entry);
+            await writeCachedList(entry);
+          } catch (error) {
+            failedFetches.push({
+              name: definition.name,
+              url: definition.url,
+              resources: Boolean(definition.resources),
+              message: error?.message || String(error)
+            });
+            console.warn("[WariSat] Ressource Brave indisponible après relances :", definition.name, error?.message || error);
+          }
         }
-        cached.set(definition.url, entry);
-        await writeCachedList(entry);
-      } catch (error) {
-        failed += 1;
-        console.warn("[WariSat] Ressource Brave indisponible :", definition.name, error?.message || error);
       }
-    }));
+    );
+    await Promise.all(workers);
 
     this.cachedLists = cached;
     const available = BRAVE_FILTER_LISTS
       .map(definition => cached.get(definition.url))
       .filter(entry => typeof entry?.text === "string" && entry.text.trim().length > 5);
+    this.missingLists = BRAVE_FILTER_LISTS
+      .filter(definition => {
+        const entry = cached.get(definition.url);
+        return typeof entry?.text !== "string" || entry.text.trim().length <= 5;
+      })
+      .map(definition => definition.name);
+    this.failedLists = this.missingLists.length;
+    this.refreshFailedLists = failedFetches
+      .filter(failure => !failure.resources && !this.missingLists.includes(failure.name))
+      .map(failure => failure.name);
+    const resourcesFailure = failedFetches.find(failure => failure.resources);
+    this.resourcesError = resourcesFailure?.message || null;
     const resourcesEntry = cached.get(BRAVE_RESOURCES_URL);
     const resourcesJson = resourcesEntry?.text || "[]";
 
@@ -305,7 +354,6 @@ export class BraveAdblockManager {
     this.ready = this.categoryReady.ads || this.categoryReady.trackers;
     if (!this.ready) throw new Error("Aucune catégorie du moteur Brave natif n'est prête.");
     this.loadedLists = available.length;
-    this.failedLists = failed;
     this.resourcesReady = Boolean(resourcesEntry);
     const timestamps = [...available, ...(resourcesEntry ? [resourcesEntry] : [])]
       .map(entry => Number(entry.updatedAt) || 0);
