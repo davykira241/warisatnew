@@ -21,6 +21,19 @@ test("all inline application scripts compile without syntax errors", () => {
   });
 });
 
+test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
+  const match = html.match(/async function toggleTVFullscreen\\(\\) \\{[\\s\\S]*?\\n        \\}/);
+  assert.ok(match, "toggleTVFullscreen function is present");
+  const fullscreenFunction = match[0];
+  const androidBranch = fullscreenFunction.indexOf("window.Capacitor?.getPlatform?.() === 'android'");
+  const domFullscreen = fullscreenFunction.indexOf("requestFullscreen");
+  assert.ok(androidBranch >= 0, "Android has a dedicated fullscreen branch");
+  assert.ok(domFullscreen > androidBranch, "Android exits before the DOM Fullscreen API fallback");
+  assert.ok(fullscreenFunction.includes("setAndroidImmersiveMode(!currentlyImmersive)"));
+  assert.ok(fullscreenFunction.includes("scheduleAndroidNativeBrowserBoundsSync()"));
+  assert.ok(html.includes("document.documentElement.classList.contains('android-immersive-active')"));
+});
+
 test("Android WebView touch forwarding coalesces touchmove without dropping gesture boundaries", () => {
   const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   assert.ok(bridge.includes("function pumpInputQueue()"));
