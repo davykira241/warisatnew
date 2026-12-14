@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { BRAVE_FILTER_LISTS, BraveAdblockManager } from "./brave-adblock-manager.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const html = fs.readFileSync(path.join(repositoryRoot, "index.html"), "utf8");
@@ -420,3 +421,55 @@ test("Android CI installs the committed npm dependency lockfile", () => {
   assert.ok(workflow.includes("npm ci --no-audit --no-fund"));
   assert.ok(workflow.indexOf("Synchronize Capacitor") < workflow.indexOf("Configure Android TV remote keys and media"));
 });
+
+
+test("Brave Android catalogue contains 31 unique filter lists", () => {
+  assert.equal(BRAVE_FILTER_LISTS.length, 31);
+  assert.equal(new Set(BRAVE_FILTER_LISTS.map(definition => definition.url)).size, 31);
+});
+
+test("Brave Android retries temporary list failures and identifies lists still missing", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalIndexedDB = globalThis.indexedDB;
+  const attempts = new Map();
+  globalThis.indexedDB = undefined;
+  globalThis.fetch = async rawUrl => {
+    const url = String(rawUrl);
+    const count = (attempts.get(url) || 0) + 1;
+    attempts.set(url, count);
+    if (url.includes("filters-2022.txt") && count < 3) {
+      return { ok: false, status: 503, text: async () => "" };
+    }
+    if (url.includes("filters-2023.txt")) {
+      return { ok: false, status: 503, text: async () => "" };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => url.includes("resources.json") ? "[]" : "||ads.example.test^"
+    };
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalIndexedDB === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = originalIndexedDB;
+  });
+
+  const bridge = {
+    initialize: () => ({
+      ready: true,
+      categoryReady: { ads: true, trackers: true }
+    }),
+    setProtectionOptions: () => {}
+  };
+  const manager = new BraveAdblockManager({ nativeBridge: bridge });
+  const status = await manager.initialize();
+
+  assert.equal(status.ready, true);
+  assert.equal(status.totalLists, 31);
+  assert.equal(status.loadedLists, 30);
+  assert.equal(status.failedLists, 1);
+  assert.deepEqual(status.missingLists, ["uAssets filters 2023"]);
+  assert.equal(attempts.get(BRAVE_FILTER_LISTS.find(item => item.url.includes("filters-2022.txt")).url), 3);
+});
+
