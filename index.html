@@ -3450,6 +3450,18 @@
         }
 
         async function toggleTVFullscreen() {
+            // Android already runs edge-to-edge in the native Activity. Do not ask
+            // the Capacitor host WebView to enter DOM fullscreen: the server browser
+            // is a separate WebView layered behind it, and the host fullscreen
+            // transition can cover that layer with a black surface.
+            if (window.Capacitor?.getPlatform?.() === 'android') {
+                const currentlyImmersive = document.documentElement.classList.contains('android-immersive-active');
+                setAndroidImmersiveMode(!currentlyImmersive);
+                updateFullscreenButton();
+                requestAnimationFrame(() => scheduleAndroidNativeBrowserBoundsSync());
+                return;
+            }
+
             try {
                 if (document.fullscreenElement) {
                     await document.exitFullscreen();
@@ -3464,11 +3476,13 @@
 
         function updateFullscreenButton() {
             const button = document.getElementById('tv-fullscreen-btn');
-            if (button) {
-                button.textContent = document.fullscreenElement
-                    ? 'Quitter le plein écran'
-                    : 'Passer en plein écran';
-            }
+            if (!button) return;
+            const fullscreenActive = window.Capacitor?.getPlatform?.() === 'android'
+                ? document.documentElement.classList.contains('android-immersive-active')
+                : Boolean(document.fullscreenElement);
+            button.textContent = fullscreenActive
+                ? 'Quitter le plein écran'
+                : 'Passer en plein écran';
         }
 
         function setVideoPlayerVolume(value, persist = true) {
