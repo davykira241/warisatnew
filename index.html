@@ -3537,7 +3537,15 @@
                         const adsState = settings.ads ? (categoryReady.ads ? 'publicités ON' : 'publicités indisponibles') : 'publicités OFF';
                         const trackerState = settings.trackers ? (categoryReady.trackers ? 'trackers ON' : 'trackers indisponibles') : 'trackers OFF';
                         const popupState = settings.popups ? 'pop-ups ON' : 'pop-ups OFF';
-                        statusElement.textContent = 'Brave prêt · ' + adsState + ' · ' + trackerState + ' · ' + popupState + ' · ' + (status.loadedLists || 0) + '/' + (status.totalLists || 0) + ' listes chargées.';
+                        const missingLists = Array.isArray(status.missingLists) ? status.missingLists : [];
+                        const missingSummary = missingLists.length
+                            ? ' · ' + missingLists.length + ' liste(s) absente(s) : ' + missingLists.join(', ')
+                            : '';
+                        const refreshFailures = Array.isArray(status.refreshFailedLists) ? status.refreshFailedLists : [];
+                        const refreshSummary = refreshFailures.length
+                            ? ' · actualisation impossible (cache conservé) : ' + refreshFailures.join(', ')
+                            : '';
+                        statusElement.textContent = 'Brave prêt · ' + adsState + ' · ' + trackerState + ' · ' + popupState + ' · ' + (status.loadedLists || 0) + '/' + (status.totalLists || 0) + ' listes chargées.' + missingSummary + refreshSummary;
                     } else {
                         statusElement.textContent = 'Moteur Brave indisponible · ' + (settings.popups ? 'filtrage de secours des domaines connu actif. ' : '') + (status.error || 'Vérifiez la connexion puis actualisez les listes.');
                     }
@@ -3552,8 +3560,10 @@
             const statistics = document.getElementById('adblock-statistics');
             if (statistics) {
                 if (isAndroid) {
+                    const missingLists = Array.isArray(status?.missingLists) ? status.missingLists : [];
+                    const missingSummary = missingLists.length ? ' · listes manquantes : ' + missingLists.join(', ') : '';
                     statistics.textContent = (status?.inspectedRequests || 0) + ' requêtes analysées · ' + (status?.blockedRequests || 0) + ' bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · catégories : ' +
-                        (settings.ads ? 'publicités ' : '') + (settings.trackers ? 'trackers ' : '') + (settings.popups ? 'pop-ups' : '');
+                        (settings.ads ? 'publicités ' : '') + (settings.trackers ? 'trackers ' : '') + (settings.popups ? 'pop-ups' : '') + missingSummary;
                 } else {
                     const counts = status?.statistics;
                     statistics.textContent = counts
