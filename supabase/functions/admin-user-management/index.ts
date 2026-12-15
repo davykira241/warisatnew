@@ -59,6 +59,22 @@ Deno.serve(async (request: Request) => {
     return respond(403, { error: "This session is not registered to a WariSat device." });
   }
 
+  // Re-check the caller's JWT session against auth.sessions and the device registry.
+  // This rejects signed-out/revoked Auth sessions even while an access JWT has not expired.
+  const sessionClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data: sessionIsActive, error: sessionCheckError } =
+    await sessionClient.rpc("is_warisat_device_session_active");
+  if (sessionCheckError) {
+    console.error("Failed to validate the Auth/device session:", sessionCheckError.message);
+    return respond(503, { error: "Session validation is temporarily unavailable." });
+  }
+  if (sessionIsActive !== true) {
+    return respond(403, { error: "This WariSat session is no longer active. Sign in again." });
+  }
+
   const activeSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: activeDevice, error: deviceError } = await adminClient
     .from("device_sessions")
