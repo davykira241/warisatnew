@@ -1,6 +1,6 @@
 {
   "name": "warisat",
-  "version": "4.7.0",
+  "version": "4.8.0",
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
@@ -74,7 +74,7 @@
   "dependencies": {
     "adblock-rs": "0.13.5"
   },
-  "description": "WariSat Desktop 4.7.0 : navigateur multimédia avec moteur Brave adblock-rust, lecture intégrée et protection des flux.",
+  "description": "WariSat Desktop 4.8.0 : navigateur multimédia avec gestion sécurisée de trois appareils par compte, protection réseau et lecture intégrée.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/davykira241/warisatnew.git"
