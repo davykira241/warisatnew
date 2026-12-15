@@ -1456,7 +1456,7 @@
                 const activeSince = new Date(Date.now() - DEVICE_INACTIVITY_MS).toISOString();
                 const { data, error } = await supabaseClient
                     .from('device_sessions')
-                    .select('device_id, device_name, platform, created_at, last_seen_at')
+                    .select('device_id, device_name, platform, created_at, last_seen_at, is_primary')
                     .is('revoked_at', null)
                     .gte('last_seen_at', activeSince)
                     .order('last_seen_at', { ascending: false });
@@ -1480,6 +1480,8 @@
 
                 const pending = Boolean(pendingDeviceLogin);
                 const currentDeviceId = getWarisatDeviceId();
+                const currentDeviceIsPrimary = !pending && currentDeviceSessionRegistered
+                    && devices.some(device => device.device_id === currentDeviceId && device.is_primary === true);
                 const platformNames = {
                     android: 'Android',
                     windows: 'PC Windows',
@@ -1509,9 +1511,14 @@
                     if (isCurrent && !pending) {
                         const current = document.createElement('span');
                         current.className = 'shrink-0 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300';
-                        current.textContent = 'Cet appareil';
+                        current.textContent = currentDeviceIsPrimary ? 'Appareil principal' : 'Cet appareil';
                         item.appendChild(current);
-                    } else {
+                    } else if (device.is_primary) {
+                        const primary = document.createElement('span');
+                        primary.className = 'shrink-0 rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300';
+                        primary.textContent = 'Appareil principal';
+                        item.appendChild(primary);
+                    } else if (currentDeviceIsPrimary) {
                         const button = document.createElement('button');
                         button.type = 'button';
                         button.className = 'shrink-0 rounded-lg border border-red-400/25 bg-red-500/10 px-2.5 py-2 text-[10px] font-semibold text-red-200 hover:bg-red-500/20';
@@ -1520,6 +1527,11 @@
                             void revokeWarisatDevice(device.device_id, device.device_name || 'cet appareil');
                         });
                         item.appendChild(button);
+                    } else {
+                        const restricted = document.createElement('span');
+                        restricted.className = 'shrink-0 text-[10px] text-neutral-500';
+                        restricted.textContent = 'Gestion réservée au principal';
+                        item.appendChild(restricted);
                     }
                     container.appendChild(item);
                 });
