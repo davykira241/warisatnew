@@ -103,3 +103,16 @@ Le workflow [build-windows.yml](./.github/workflows/build-windows.yml) exécute 
 ### Protocole de validation manuelle
 
 Suivre [`desktop/tests/manual-test-plan.md`](./desktop/tests/manual-test-plan.md) pour les flux HTTP/HTTPS, HLS/DASH, redirections, cookies, navigation, Supabase et l’installation Windows. Les tests unitaires Node.js ne remplacent pas un essai d’installation propre ni le test CDP sur une page intégrée réelle.
+
+
+## Release Android / Android TV 4.8.0
+
+La publication signée est déclenchée par le tag \`android-v4.8.0\`. Le workflow génère un APK signé pour distribution directe et un AAB signé pour Google Play. Les icônes et le splash Android sont générés à partir de \`image/logo.png\` avec \`@capacitor/assets\`.
+
+Configurer les secrets GitHub du dépôt avant de créer le tag :
+- \`ANDROID_KEYSTORE_BASE64\` : contenu base64 du keystore de signature Android privé.
+- \`ANDROID_KEYSTORE_PASSWORD\` : mot de passe du keystore.
+- \`ANDROID_KEY_ALIAS\` : alias de la clé.
+- \`ANDROID_KEY_PASSWORD\` : mot de passe de la clé.
+
+Le fichier keystore ne doit jamais être commité dans Git. Conserver une sauvegarde hors ligne sécurisée : la même clé sera nécessaire pour signer les mises à jour futures. Le build Android de Pull Request reste un APK debug non destiné à la distribution officielle.
