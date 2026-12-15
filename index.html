@@ -824,7 +824,34 @@
         }
         @media (pointer:coarse) {
             #tv-top-bar .desktop-window-controls { display:none !important; }
-            #tv-top-bar button { touch-action:manipulation; }
+            #tv-top-bar button {
+                touch-action:manipulation;
+                -webkit-tap-highlight-color:transparent;
+            }
+        }
+
+        /* Android touch browsers with MIUI/Redmi GPUs can leave sampling speckles
+           when a transformed translucent layer uses backdrop-filter during tap focus. */
+        @media (pointer:coarse) and (max-width:700px) {
+            #tv-top-bar {
+                -webkit-backdrop-filter:none !important;
+                backdrop-filter:none !important;
+                background:rgba(14,15,20,.94);
+                box-shadow:0 10px 28px rgba(0,0,0,.36), inset 0 1px 0 rgba(255,255,255,.055);
+                transform:translate3d(-50%,0,0);
+            }
+            #tv-top-bar.menu-hidden {
+                transform:translate3d(-50%,calc(-100% - 18px),0);
+            }
+            #tv-top-bar .tv-action-button,
+            #tv-top-bar .tv-action-button--admin {
+                -webkit-tap-highlight-color:transparent;
+                box-shadow:none;
+            }
+            #tv-top-bar .tv-action-button--admin:active {
+                background:rgba(195,139,32,.16);
+                border-color:rgba(232,176,55,.28);
+            }
         }
 
     </style>
@@ -1658,6 +1685,29 @@
         const SUBSCRIPTION_CHECK_INTERVAL_MS = 10 * 1000;
         let hlsPlayer = null;
         let adblockStatus = null;
+        let androidAdblockStatsRefreshTimer = null;
+
+        function stopAndroidAdblockStatsRefresh() {
+            if (androidAdblockStatsRefreshTimer !== null) {
+                window.clearInterval(androidAdblockStatsRefreshTimer);
+                androidAdblockStatsRefreshTimer = null;
+            }
+        }
+
+        function startAndroidAdblockStatsRefresh() {
+            if (!isAndroidProtectionRuntime() || androidAdblockStatsRefreshTimer !== null) return;
+            // Read the counters immediately, then keep them live while the drawer is visible.
+            void refreshAdblockStatus();
+            androidAdblockStatsRefreshTimer = window.setInterval(() => {
+                const drawer = document.getElementById('tv-settings-drawer');
+                if (!drawer || drawer.classList.contains('hidden')) {
+                    stopAndroidAdblockStatsRefresh();
+                    return;
+                }
+                adblockStatus = window.WarisatAndroidBrowser?.getAdblockStatus?.() || null;
+                renderAdblockStatus(adblockStatus);
+            }, 1000);
+        }
         window.addEventListener('warisatAndroidAdblockStatusChanged', event => {
             if (!isAndroidProtectionRuntime()) return;
             adblockStatus = event?.detail || window.WarisatAndroidBrowser?.getAdblockStatus?.() || null;
@@ -3442,11 +3492,17 @@
             const drawer = document.getElementById('tv-settings-drawer');
             if (!drawer) return;
             drawer.classList.toggle('hidden');
+            if (drawer.classList.contains('hidden')) {
+                stopAndroidAdblockStatsRefresh();
+            } else {
+                startAndroidAdblockStatsRefresh();
+            }
             resetInactivityTimer();
         }
 
         function closeTVSettingsDrawer() {
             document.getElementById('tv-settings-drawer')?.classList.add('hidden');
+            stopAndroidAdblockStatsRefresh();
         }
 
         async function toggleTVFullscreen() {
