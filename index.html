@@ -1432,7 +1432,6 @@
         }
 
         function showDeviceLimitScreen(result) {
-            pendingDeviceLogin = pendingDeviceLogin || null;
             document.getElementById('auth-screen')?.classList.add('hidden');
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
@@ -1648,10 +1647,30 @@
             }
             pendingDeviceLogin = null;
             currentDeviceSessionRegistered = true;
-            startWarisatDeviceHeartbeat();
             document.getElementById('device-limit-screen')?.classList.add('hidden');
-            const profile = await loadProfileForAuthUser(authUser);
-            if (!profile) throw new Error('Le profil d’abonnement est introuvable.');
+
+            let profile;
+            try {
+                profile = await loadProfileForAuthUser(authUser);
+                if (!profile) throw new Error('Le profil d’abonnement est introuvable.');
+            } catch (error) {
+                if (currentDeviceSessionRegistered) {
+                    try {
+                        await supabaseClient.rpc('release_warisat_device', {
+                            p_device_id: getWarisatDeviceId()
+                        });
+                    } catch (releaseError) {
+                        console.warn('Libération du créneau après erreur de profil impossible :', releaseError);
+                    }
+                }
+                currentDeviceSessionRegistered = false;
+                try { await supabaseClient.auth.signOut({ scope: 'local' }); } catch (signOutError) {
+                    console.warn('Fermeture de la session après erreur de profil impossible :', signOutError);
+                }
+                throw error;
+            }
+
+            startWarisatDeviceHeartbeat();
             const isAdmin = authUser.app_metadata?.role === 'admin';
             const cachedProfiles = getUsersDB().filter(user => user.id !== profile.id);
             saveUsersDB([...cachedProfiles, profile]);
