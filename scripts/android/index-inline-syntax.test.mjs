@@ -81,6 +81,8 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(patcher.includes("WARISAT_BRAVE_NAVIGATION_FILTER_V3"));
   assert.ok(patcher.includes('private volatile String warisatRequestInitiatorUrl = "";'));
   assert.ok(patcher.includes("WARISAT_REQUEST_INITIATOR_PAGE_START_V1"));
+  assert.ok(patcher.includes("view.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);"));
+  assert.ok(patcher.includes("Re-apply the mixed-content policy on the UI thread before page subresources start."));
   assert.ok(patcher.includes("WARISAT_REQUEST_INITIATOR_HISTORY_V1"));
   assert.ok(patcher.includes("super.onPageStarted(view, url, favicon);"));
   assert.ok(patcher.includes("public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {"));
@@ -202,6 +204,26 @@ test("Android native adblock category options are wired to separate Brave engine
   assert.ok(policy.includes("options.enabled !== false"));
   assert.ok(policy.includes("options.enabled !== false"));
   assert.ok(bridge.includes("enabled: adBlockEnabled && getProtectionOptions().popups"));
+});
+
+test("Android adblock counters refresh while the settings drawer is open", () => {
+  assert.ok(html.includes("let androidAdblockStatsRefreshTimer = null;"));
+  assert.ok(html.includes("function startAndroidAdblockStatsRefresh()"));
+  assert.ok(html.includes("function stopAndroidAdblockStatsRefresh()"));
+  assert.ok(html.includes("window.WarisatAndroidBrowser?.getAdblockStatus?.() || null"));
+  assert.ok(html.includes("}, 1000);"));
+  assert.ok(html.includes("startAndroidAdblockStatsRefresh();"));
+  assert.ok(html.includes("stopAndroidAdblockStatsRefresh();"));
+  assert.ok(html.includes("androidAdblockStatsRefreshTimer !== null"));
+});
+
+test("Android touch toolbar avoids MIUI translucent-layer tap artifacts", () => {
+  assert.ok(html.includes("@media (pointer:coarse) and (max-width:700px)"));
+  assert.ok(html.includes("-webkit-backdrop-filter:none !important;"));
+  assert.ok(html.includes("backdrop-filter:none !important;"));
+  assert.ok(html.includes("background:rgba(14,15,20,.94);"));
+  assert.ok(html.includes("-webkit-tap-highlight-color:transparent;"));
+  assert.ok(html.includes("transform:translate3d(-50%,0,0);"));
 });
 
 test("Android protection controls persist their state and call the native bridge", () => {
