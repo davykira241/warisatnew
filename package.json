@@ -1,8 +1,8 @@
 {
   "name": "warisat-android",
-  "version": "4.7.0",
+  "version": "4.8.0",
   "private": true,
-  "description": "Application Android WariSat pour smartphones, tablettes et Android TV avec télécommande D-pad.",
+  "description": "Application Android WariSat 4.8.0 pour smartphones, tablettes et Android TV, avec limite commune de trois appareils par compte.",
   "type": "commonjs",
   "scripts": {
     "build:android": "node scripts/build-android.cjs",

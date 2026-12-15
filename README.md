@@ -5,9 +5,9 @@
 Le site utilise Supabase Auth pour les comptes et `public.profiles` pour les abonnements. Les politiques RLS empêchent un utilisateur de modifier son échéance ou son statut. Les nouveaux comptes reçoivent un essai d’un jour.
 
 1. Créez un projet Supabase et gardez son mot de passe de base de données privé.
-2. Dans **SQL Editor**, exécutez [`supabase/schema.sql`](./supabase/schema.sql).
-3. Créez le compte administrateur dans **Authentication → Users** avec **Add user**.
-4. Dans le SQL Editor, promouvez ce compte administrateur. Remplacez l’adresse par la sienne :
+2. Dans **SQL Editor**, exécutez [`supabase/schema.sql`](./supabase/schema.sql), puis [`supabase/device-sessions.sql`](./supabase/device-sessions.sql). Ce second script active la limite commune de trois appareils Android/PC, la libération des sessions et la révocation à distance.
+4. Créez le compte administrateur dans **Authentication → Users** avec **Add user**.
+5. Dans le SQL Editor, promouvez ce compte administrateur. Remplacez l’adresse par la sienne :
 
    ```sql
    update auth.users
@@ -16,8 +16,8 @@ Le site utilise Supabase Auth pour les comptes et `public.profiles` pour les abo
    ```
 
    Déconnectez puis reconnectez le compte pour renouveler son jeton d’accès.
-5. Dans **Project Settings → API**, copiez l’URL du projet et la clé publique **anon/publishable** dans [`supabase-config.js`](./supabase-config.js). Ces deux valeurs sont destinées au navigateur. N’y mettez jamais une clé `service_role`.
-6. Dans le tableau de bord Supabase, ajoutez `SUPABASE_SERVICE_ROLE_KEY` aux secrets des fonctions Edge. Déployez ensuite la fonction qui liste, crée, bloque, renouvelle et supprime les comptes :
+6. Dans **Project Settings → API**, copiez l’URL du projet et la clé publique **anon/publishable** dans [`supabase-config.js`](./supabase-config.js). Ces deux valeurs sont destinées au navigateur. N’y mettez jamais une clé `service_role`.
+7. Dans le tableau de bord Supabase, ajoutez `SUPABASE_SERVICE_ROLE_KEY` aux secrets des fonctions Edge. Déployez ensuite la fonction qui liste, crée, bloque, renouvelle et supprime les comptes :
 
    ```sh
    supabase login
@@ -26,8 +26,8 @@ Le site utilise Supabase Auth pour les comptes et `public.profiles` pour les abo
    ```
 
    La clé `service_role` reste uniquement dans les secrets Supabase et n’est jamais publiée dans le dépôt ou le navigateur.
-7. Dans **Authentication → URL Configuration**, définissez l’URL publique Netlify comme **Site URL** pour les confirmations d’adresse e-mail.
-8. Publiez le site. Les utilisateurs se créent depuis l’onglet **Créer un compte**; l’administrateur gère ensuite les renouvellements dans le panneau d’administration.
+8. Dans **Authentication → URL Configuration**, définissez l’URL publique Netlify comme **Site URL** pour les confirmations d’adresse e-mail.
+9. Publiez l’application. Les utilisateurs se créent depuis l’onglet **Créer un compte**; l’administrateur gère ensuite les renouvellements dans le panneau d’administration.
 
 Les comptes de l’ancien système local ne sont pas importés : leurs mots de passe n’étaient pas stockés dans un format migrable vers Supabase Auth. Les utilisateurs devront créer un nouveau compte. Les paramètres et images d’apparence restent locaux au navigateur.
 
@@ -103,3 +103,53 @@ Le workflow [build-windows.yml](./.github/workflows/build-windows.yml) exécute 
 ### Protocole de validation manuelle
 
 Suivre [`desktop/tests/manual-test-plan.md`](./desktop/tests/manual-test-plan.md) pour les flux HTTP/HTTPS, HLS/DASH, redirections, cookies, navigation, Supabase et l’installation Windows. Les tests unitaires Node.js ne remplacent pas un essai d’installation propre ni le test CDP sur une page intégrée réelle.
+
+
+## Release Android / Android TV 4.8.0
+
+La publication signée est déclenchée par le tag `android-v4.8.0`. Le workflow génère un APK signé pour distribution directe et un AAB signé pour Google Play. Les icônes et le splash Android sont générés à partir de `image/logo.png` avec `@capacitor/assets`.
+
+Configurer les secrets GitHub du dépôt avant de créer le tag :
+- `ANDROID_KEYSTORE_BASE64` : contenu base64 du keystore de signature Android privé.
+- `ANDROID_KEYSTORE_PASSWORD` : mot de passe du keystore.
+- `ANDROID_KEY_ALIAS` : alias de la clé.
+- `ANDROID_KEY_PASSWORD` : mot de passe de la clé.
+
+Le fichier keystore ne doit jamais être commité dans Git. Conserver une sauvegarde hors ligne sécurisée : la même clé sera nécessaire pour signer les mises à jour futures. Le build Android de Pull Request reste un APK debug non destiné à la distribution officielle.
+
+
+## Préparer la signature officielle Android 4.8.0
+
+Le dépôt ne contient pas et ne doit jamais contenir le keystore privé. Générez-le une seule fois sur votre PC de confiance. Ne recréez pas cette clé pour les mises à jour ultérieures.
+
+Dans PowerShell, depuis un dossier privé (pas dans le dépôt Git), exécutez :
+
+```powershell
+keytool -genkeypair -v -keystore "$env:USERPROFILE\warisat-release.jks" -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias warisat-release
+```
+
+Java demande le mot de passe du keystore et les informations du certificat. Choisissez un mot de passe long et unique, puis gardez le fichier `warisat-release.jks` et les mots de passe dans une sauvegarde chiffrée hors du dépôt.
+
+Encodez ensuite le keystore pour le secret GitHub :
+
+```powershell
+$keystore = "$env:USERPROFILE\warisat-release.jks"
+[Convert]::ToBase64String([IO.File]::ReadAllBytes($keystore)) | Set-Clipboard
+```
+
+Dans GitHub → dépôt `warisatnew` → **Settings → Secrets and variables → Actions**, créez ces quatre *Repository secrets* :
+
+| Secret | Valeur |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | La valeur Base64 copiée dans le presse-papiers |
+| `ANDROID_KEYSTORE_PASSWORD` | Mot de passe du keystore |
+| `ANDROID_KEY_ALIAS` | `warisat-release` |
+| `ANDROID_KEY_PASSWORD` | Mot de passe de la clé (il peut être identique) |
+
+Ne collez jamais le keystore, le Base64 ou les mots de passe dans une discussion, un commit, un fichier de configuration ou un journal GitHub.
+
+Après la configuration des secrets et la fusion du changement Android, le tag `android-v4.8.0` déclenchera la génération et la vérification de l’APK signé et de l’AAB signé. Le workflow bloque la publication si les secrets ou la signature manquent.
+
+**Attention aux mises à jour :** les builds précédents produits par le workflow étaient des APK de débogage. Une installation 4.7 debug ne peut généralement pas être mise à jour directement avec la nouvelle signature de production ; il faudra la désinstaller avant d’installer le premier APK officiel (les données locales de l’application peuvent être perdues). Une fois cette clé de production établie, il faudra la réutiliser pour chaque mise à jour.
+
+Pour Google Play, l’AAB est signé avec cette clé comme clé d’importation. Google Play App Signing peut ensuite gérer la clé de distribution. Si l’APK distribué hors Play doit pouvoir être mis à jour par la version distribuée par Play, il faudra configurer Play App Signing avec la même clé de signature d’application, plutôt que laisser Google en générer une différente. Voir la documentation Android officielle.
