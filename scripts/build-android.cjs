@@ -28,6 +28,12 @@ async function main() {
     fs.copyFileSync(requireFile('supabase-config.js'), path.join(output, 'supabase-config.js'));
     copyDirectory(path.join(root, 'image'), path.join(output, 'image'));
 
+    // Reuse the actual WariSat mark for generated native launcher and splash resources.
+    const assetSource = requireFile('image/logo.png');
+    const assetDirectory = path.join(root, 'assets');
+    fs.mkdirSync(assetDirectory, { recursive: true });
+    fs.copyFileSync(assetSource, path.join(assetDirectory, 'logo.png'));
+
     await esbuild.build({
         entryPoints: [requireFile('scripts/android-native-browser-entry.js')],
         outfile: path.join(output, 'android-bridge.js'),
