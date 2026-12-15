@@ -248,6 +248,8 @@ begin
         return pg_catalog.jsonb_build_object('released', false);
     end if;
 
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_user_id::text, 0));
+
     select coalesce(is_primary, false) into v_was_primary
       from public.device_sessions
      where user_id = v_user_id and device_id = p_device_id
@@ -293,6 +295,9 @@ begin
        ) then
         raise exception 'An active Supabase Auth session is required.' using errcode = '28000';
     end if;
+
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_user_id::text, 0));
+
     if p_device_id is null then
         raise exception 'A device identifier is required.' using errcode = '22023';
     end if;
