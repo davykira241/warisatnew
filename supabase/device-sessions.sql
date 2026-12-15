@@ -72,6 +72,28 @@ begin
        and revoked_at is null
        and last_seen_at < pg_catalog.now() - interval '30 days';
 
+    -- A remotely revoked Auth session cannot reclaim a device slot with the same still-unexpired JWT.
+    if exists (
+        select 1
+          from public.device_sessions as session_row
+         where session_row.user_id = v_user_id
+           and session_row.auth_session_id = v_auth_session_id
+           and session_row.revoked_at is not null
+    ) then
+        select count(*)::integer into v_active_count
+          from public.device_sessions as session_row
+         where session_row.user_id = v_user_id
+           and session_row.revoked_at is null
+           and session_row.last_seen_at >= pg_catalog.now() - interval '30 days';
+        return pg_catalog.jsonb_build_object(
+            'allowed', false,
+            'reason', 'session_revoked',
+            'active_count', v_active_count,
+            'max_devices', 3,
+            'message', 'Cette session a été révoquée. Déconnectez-vous, puis reconnectez-vous pour enregistrer un nouvel appareil.'
+        );
+    end if;
+
     -- A Supabase Auth session must never be presented as two separate devices.
     if exists (
         select 1
