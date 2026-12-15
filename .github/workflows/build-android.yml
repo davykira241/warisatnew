@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - android-smarttv
+    tags:
+      - 'android-v*'
   pull_request:
     branches:
       - android-smarttv
@@ -14,7 +16,10 @@ permissions:
 
 jobs:
   build-android:
-    name: Build WariSat Android APK
+    name: Build WariSat Android APK and AAB
+    outputs:
+      app_version: ${{ steps.package-info.outputs.app_version }}
+      artifact_name: ${{ steps.package-info.outputs.artifact_name }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -30,6 +35,21 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+
+      - name: Read Android version and artifact name
+        id: package-info
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+            EXPECTED_TAG="android-v$VERSION"
+            if [[ "$GITHUB_REF_NAME" != "$EXPECTED_TAG" ]]; then
+              echo "Tag Android incorrect : $GITHUB_REF_NAME (attendu : $EXPECTED_TAG)"
+              exit 1
+            fi
+          fi
+          echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=WariSat-Android-$VERSION-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
 
       - name: Install Android SDK components
         shell: bash
@@ -58,21 +78,96 @@ jobs:
       - name: Configure Android TV remote keys
         run: node scripts/patch-android-mainactivity.cjs
 
+      - name: Generate native Android launcher and splash assets from WariSat logo
+        run: npx --yes @capacitor/assets@4.0.0 generate --android --assetPath assets --iconBackgroundColor '#08090b' --iconBackgroundColorDark '#08090b' --splashBackgroundColor '#08090b' --splashBackgroundColorDark '#08090b'
+
       - name: Synchronize Capacitor
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Configure Android release signing
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "\${!name}" ]]; then
+              echo "Secret GitHub manquant : $name"
+              exit 1
+            fi
+          done
+          mkdir -p android/app
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/warisat-release.keystore
+          test -s android/app/warisat-release.keystore
+          node scripts/configure-android-release.cjs
+
+      - name: Build Android debug APK or signed release APK and AAB
         shell: bash
         run: |
+          set -euo pipefail
+          mkdir -p release-dist
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../WariSat-Android-4.7-debug.apk
+          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+            ./gradlew assembleRelease bundleRelease
+            APK="app/build/outputs/apk/release/app-release.apk"
+            AAB="app/build/outputs/bundle/release/app-release.aab"
+            test -s "$APK"
+            test -s "$AAB"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+            jarsigner -verify -verbose -certs "$AAB" >/dev/null
+            cp "$APK" "../release-dist/WariSat-Android-\${{ steps.package-info.outputs.app_version }}.apk"
+            cp "$AAB" "../release-dist/WariSat-Android-TV-\${{ steps.package-info.outputs.app_version }}.aab"
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../release-dist/WariSat-Android-\${{ steps.package-info.outputs.app_version }}-debug.apk"
+          fi
 
-      - name: Upload APK
+      - name: Upload Android build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: WariSat-Android-4.7-debug
-          path: WariSat-Android-4.7-debug.apk
+          name: \${{ steps.package-info.outputs.artifact_name }}
+          path: release-dist/*
           if-no-files-found: error
           retention-days: 30
+
+
+  publish-release:
+    name: Publish signed Android and Android TV release
+    if: startsWith(github.ref, 'refs/tags/android-v')
+    needs: build-android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed Android artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: \${{ needs.build-android.outputs.artifact_name }}
+          path: release-dist
+
+      - name: Publish Android and Android TV release
+        uses: softprops/action-gh-release@v3.0.5
+        with:
+          tag_name: \${{ github.ref_name }}
+          name: WariSat Android / Android TV — v\${{ needs.build-android.outputs.app_version }}
+          body: |
+            ## WariSat Android / Android TV \${{ needs.build-android.outputs.app_version }}
+
+            Version de production signée de WariSat pour smartphones, tablettes et Android TV.
+
+            ### Inclus
+            - APK Android signé pour installation directe.
+            - Android App Bundle (AAB) signé pour Google Play.
+            - Icônes natives et écran de démarrage générés à partir du logo WariSat.
+            - Limite commune de trois appareils par compte, partagée avec WariSat Desktop.
+            - Gestion et déconnexion à distance des appareils.
+
+            La migration Supabase \`supabase/device-sessions.sql\` doit être appliquée avant le déploiement de cette version.
+          files: release-dist/*
+          generate_release_notes: true
+          prerelease: false
