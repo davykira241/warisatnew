@@ -103,3 +103,14 @@ Le workflow [build-windows.yml](./.github/workflows/build-windows.yml) exécute 
 ### Protocole de validation manuelle
 
 Suivre [`desktop/tests/manual-test-plan.md`](./desktop/tests/manual-test-plan.md) pour les flux HTTP/HTTPS, HLS/DASH, redirections, cookies, navigation, Supabase et l’installation Windows. Les tests unitaires Node.js ne remplacent pas un essai d’installation propre ni le test CDP sur une page intégrée réelle.
+
+
+## Release Windows signée 4.8.0
+
+La publication officielle est déclenchée par le tag `v4.8.0`. Le workflow exige une signature Authenticode valide avant de joindre l’installateur à la GitHub Release.
+
+Configurer les secrets GitHub du dépôt avant de créer le tag :
+- `WIN_CSC_LINK` : certificat de signature Windows privé au format PFX/P12 (contenu base64 accepté).
+- `WIN_CSC_KEY_PASSWORD` : mot de passe du certificat.
+
+Ne jamais commiter le certificat ni son mot de passe. Sans certificat de signature de code reconnu et valide, le workflow refuse de publier une release officielle. Les builds de Pull Request restent des artefacts de test.
