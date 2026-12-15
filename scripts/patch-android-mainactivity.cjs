@@ -510,6 +510,10 @@ if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_PAGE_START_V1')) {
     const insertAt = superPageStartedIndex + superPageStarted.length;
     const capture = [
         '',
+        '                    // Re-apply the mixed-content policy on the UI thread before page subresources start.',
+        '                    if (view != null) {',
+        '                        view.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);',
+        '                    }',
         '                    if (view == _webView && url != null && (url.startsWith("http://") || url.startsWith("https://"))) {',
         '                        warisatRequestInitiatorUrl = url;',
         '                    }',
