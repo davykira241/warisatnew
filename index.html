@@ -289,6 +289,11 @@
         </div>
     </div>
 
+    <main id="device-limit-screen" class="hidden fixed inset-0 z-[70] overflow-y-auto bg-black text-white"><div class="min-h-full flex items-center justify-center px-5 py-10"><section class="w-full max-w-xl space-y-5">
+<p class="text-xs font-semibold uppercase tracking-[0.24em] text-neutral-500">WariSat · Sécurité du compte</p><h1 class="text-2xl font-semibold">Limite de trois appareils atteinte</h1>
+<p id="device-limit-message" class="text-sm text-neutral-300">Votre compte est déjà utilisé sur trois appareils.</p><p id="device-limit-count" class="text-xs font-semibold text-amber-300">3/3 appareils utilisés</p><div id="device-limit-list" class="space-y-2"></div>
+<button id="device-limit-retry" type="button" onclick="retryPendingDeviceSession()" class="w-full rounded-xl bg-white px-4 py-3 text-sm font-semibold text-black">Réessayer après déconnexion</button>
+<button type="button" onclick="cancelPendingDeviceLogin()" class="w-full rounded-xl border border-white/15 px-4 py-3 text-sm text-neutral-300">Retour à la connexion</button></section></div></main>
     <!-- ==================== ÉCRAN D'ABONNEMENT EXPIRÉ OU SUSPENDU ==================== -->
     <main id="subscription-screen" class="hidden fixed inset-0 z-[60] overflow-y-auto bg-black text-white">
         <div class="min-h-full flex items-center justify-center px-5 py-10">
@@ -832,7 +837,7 @@
             <p class="text-[11px] leading-relaxed text-neutral-500">
                 Les requêtes vidéo sont également examinées : seules celles correspondant à une règle publicitaire sont bloquées, afin de préserver les flux légitimes. Le tunnel VPN WireGuard reste indépendant du bloqueur.
             </p>
-        </aside>
+        <section class="space-y-3 border-t border-white/10 pt-4"><div class="flex items-center justify-between"><div><h4 class="text-xs font-bold text-white">Appareils connectés</h4><p id="device-sessions-count" class="text-[10px] text-neutral-400">Chargement…</p></div><button type="button" onclick="loadDeviceSessions('device-sessions-list')" class="text-[10px] font-semibold text-amber-300">Actualiser</button></div><div id="device-sessions-list" class="space-y-2"></div></section></aside>
 
         <!-- Zone hôte du navigateur Electron -->
         <div
@@ -1020,6 +1025,8 @@
         let cachedUsers = [];
         let currentAuthMode = 'login';
         let currentSession = null;
+        const DEVICE_INACTIVITY_MS=30*24*60*60*1000, DEVICE_HEARTBEAT_INTERVAL_MS=2*60*1000;
+        let pendingDeviceLogin=null, currentDeviceSessionRegistered=false, deviceHeartbeatTimer=null, deviceHeartbeatBusy=false;
         let activeServerKey = 'KO';
         let menuHidden = false;
         let inactivityTimer = null;
@@ -1320,6 +1327,15 @@
             }
         }
 
+        function getWarisatDeviceId(){const k='warisat_device_identity_v1',p=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;try{const v=localStorage.getItem(k);if(v&&p.test(v))return v;}catch(e){}const id=crypto.randomUUID();try{localStorage.setItem(k,id);}catch(e){}return id;}
+        async function registerWarisatDevice(){const {data,error}=await supabaseClient.rpc('register_warisat_device',{p_device_id:getWarisatDeviceId(),p_device_name:'WariSat PC Windows',p_platform:'windows'});if(error)throw new Error('Enregistrement de cet appareil impossible : '+error.message);if(!data||typeof data.allowed!=='boolean')throw new Error('Réponse invalide du contrôle des appareils.');currentDeviceSessionRegistered=!!data.allowed;return data;}
+        function showDeviceLimitScreen(r){for(const id of ['auth-screen','tv-interface','admin-panel','admin-choice-modal','subscription-screen'])document.getElementById(id)?.classList.add('hidden');document.getElementById('device-limit-screen')?.classList.remove('hidden');const m=document.getElementById('device-limit-message');if(m)m.textContent=r?.message||'Trois appareils sont déjà associés à ce compte.';const c=document.getElementById('device-limit-count');if(c)c.textContent=String(r?.active_count??3)+'/3 appareils utilisés';void loadDeviceSessions('device-limit-list');}
+        async function loadDeviceSessions(id){const box=document.getElementById(id);if(!box||!supabaseClient)return;box.textContent='Chargement des appareils…';try{const since=new Date(Date.now()-DEVICE_INACTIVITY_MS).toISOString();const {data,error}=await supabaseClient.from('device_sessions').select('device_id,device_name,platform,last_seen_at').is('revoked_at',null).gte('last_seen_at',since).order('last_seen_at',{ascending:false});if(error)throw error;const rows=Array.isArray(data)?data:[],txt=rows.length+'/3 appareils utilisés';for(const x of ['device-sessions-count','device-limit-count']){const n=document.getElementById(x);if(n)n.textContent=txt;}box.replaceChildren();if(!rows.length){box.textContent='Aucun appareil actif enregistré.';return;}const labels={android:'Android',windows:'PC Windows',macos:'Mac',linux:'Linux',web:'Navigateur web',other:'Autre appareil'};for(const d of rows){const row=document.createElement('div');row.className='flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5';const info=document.createElement('div');info.className='min-w-0 flex-1';const name=document.createElement('p');name.className='truncate text-xs font-semibold';name.textContent=d.device_name||'WariSat';const seen=document.createElement('p');seen.className='text-[10px] text-neutral-400';seen.textContent=(labels[d.platform]||'Appareil')+' · '+(d.last_seen_at?new Date(d.last_seen_at).toLocaleString('fr-FR'):'Inconnu');info.append(name,seen);row.append(info);if(currentDeviceSessionRegistered&&d.device_id===getWarisatDeviceId()){const tag=document.createElement('span');tag.className='text-[10px] text-emerald-300';tag.textContent='Cet appareil';row.append(tag);}else{const b=document.createElement('button');b.type='button';b.className='rounded-lg border border-red-400/25 px-2.5 py-2 text-[10px] text-red-200';b.textContent='Déconnecter';b.onclick=()=>void revokeWarisatDevice(d.device_id,d.device_name);row.append(b);}box.append(row);}}catch(e){box.textContent='Chargement impossible : '+e.message;}}
+        async function revokeWarisatDevice(id,name){if(!window.confirm('Déconnecter '+(name||'cet appareil')+' de votre compte WariSat ?'))return;try{const {data,error}=await supabaseClient.rpc('revoke_warisat_device',{p_device_id:id});if(error)throw error;if(!data?.revoked){showToast('Cet appareil ne peut pas être déconnecté depuis cette session.');return;}showToast('Appareil déconnecté du compte.');if(pendingDeviceLogin)await retryPendingDeviceSession();else{await loadDeviceSessions('device-sessions-list');await loadDeviceSessions('device-limit-list');}}catch(e){showToast('Déconnexion impossible : '+e.message);}}
+        async function retryPendingDeviceSession(){if(!pendingDeviceLogin)return;const b=document.getElementById('device-limit-retry');if(b)b.disabled=true;try{const r=await registerWarisatDevice();if(!r.allowed){const m=document.getElementById('device-limit-message');if(m)m.textContent=r.message||'La limite est toujours atteinte.';await loadDeviceSessions('device-limit-list');return;}const p=pendingDeviceLogin;pendingDeviceLogin=null;await enterAuthenticatedSession(p.user,p.session,true);}catch(e){const m=document.getElementById('device-limit-message');if(m)m.textContent=e.message;}finally{if(b)b.disabled=false;}}
+        async function cancelPendingDeviceLogin(){pendingDeviceLogin=null;currentDeviceSessionRegistered=false;document.getElementById('device-limit-screen')?.classList.add('hidden');await supabaseClient?.auth.signOut({scope:'local'});document.getElementById('auth-screen')?.classList.remove('hidden');}
+        function startWarisatDeviceHeartbeat(){clearInterval(deviceHeartbeatTimer);if(currentDeviceSessionRegistered)deviceHeartbeatTimer=setInterval(()=>void checkWarisatDeviceHeartbeat(),DEVICE_HEARTBEAT_INTERVAL_MS);}
+        async function checkWarisatDeviceHeartbeat(){if(!supabaseClient||!currentDeviceSessionRegistered||deviceHeartbeatBusy)return;deviceHeartbeatBusy=true;try{const {data,error}=await supabaseClient.rpc('heartbeat_warisat_device',{p_device_id:getWarisatDeviceId()});if(error){console.warn(error.message);return;}if(data?.active===false){currentDeviceSessionRegistered=false;clearInterval(deviceHeartbeatTimer);deviceHeartbeatTimer=null;await logoutSession({skipDeviceRelease:true});showAuthAlert('Cet appareil a été déconnecté de votre compte depuis un autre appareil. Veuillez vous reconnecter.');}}finally{deviceHeartbeatBusy=false;}}
         async function loadProfileForAuthUser(authUser) {
             const { data, error } = await supabaseClient
                 .from('profiles')
@@ -1330,9 +1346,12 @@
             return normalizeUserRecord(data);
         }
 
-        async function enterAuthenticatedSession(authUser, authSession) {
+        async function enterAuthenticatedSession(authUser, authSession, deviceAlreadyRegistered = false) {
+            if(!deviceAlreadyRegistered){let registration;try{registration=await registerWarisatDevice();}catch(error){currentDeviceSessionRegistered=false;try{await supabaseClient.auth.signOut({scope:'local'});}catch(_){}throw error;}if(!registration.allowed){if(registration.reason!=='device_limit'){try{await supabaseClient.auth.signOut({scope:'local'});}catch(_){}throw new Error(registration.message||'Session appareil refusée.');}pendingDeviceLogin={user:authUser,session:authSession};currentDeviceSessionRegistered=false;showDeviceLimitScreen(registration);return;}}
+            pendingDeviceLogin=null;
             const profile = await loadProfileForAuthUser(authUser);
             if (!profile) throw new Error('Le profil d’abonnement est introuvable.');
+            startWarisatDeviceHeartbeat();
             const isAdmin = authUser.app_metadata?.role === 'admin';
             const cachedProfiles = getUsersDB().filter(user => user.id !== profile.id);
             saveUsersDB([...cachedProfiles, profile]);
@@ -1482,7 +1501,8 @@
             }
         }
 
-        async function logoutSession() {
+        async function logoutSession(options = {}) {
+            const releaseDeviceSlot=currentDeviceSessionRegistered&&!options.skipDeviceRelease;currentDeviceSessionRegistered=false;pendingDeviceLogin=null;clearInterval(deviceHeartbeatTimer);deviceHeartbeatTimer=null;
             currentSession = null;
             clearTimeout(inactivityTimer);
             clearInterval(subscriptionCheckTimer);
@@ -1507,7 +1527,8 @@
             setAuthMode('login');
 
             if (supabaseClient) {
-                const { error } = await supabaseClient.auth.signOut();
+                if(releaseDeviceSlot){const {error:releaseError}=await supabaseClient.rpc('release_warisat_device',{p_device_id:getWarisatDeviceId()});if(releaseError)console.warn(releaseError.message);}
+                const { error } = await supabaseClient.auth.signOut({scope:'local'});
                 if (error) showToast(`Déconnexion Supabase impossible : ${error.message}`);
             }
         }
