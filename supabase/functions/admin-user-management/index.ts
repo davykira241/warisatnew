@@ -44,6 +44,38 @@ Deno.serve(async (request: Request) => {
     return respond(403, { error: "Administrator access required." });
   }
 
+  // Admin actions are also bound to one of the account's three registered devices.
+  let sessionId = "";
+  try {
+    const payloadPart = token.split(".")[1];
+    if (!payloadPart) throw new Error("Missing JWT payload.");
+    const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")));
+    sessionId = typeof claims.session_id === "string" ? claims.session_id : "";
+  } catch {
+    return respond(401, { error: "The authentication session is invalid." });
+  }
+  if (!sessionId) {
+    return respond(403, { error: "This session is not registered to a WariSat device." });
+  }
+
+  const activeSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: activeDevice, error: deviceError } = await adminClient
+    .from("device_sessions")
+    .select("device_id")
+    .eq("user_id", caller.id)
+    .eq("auth_session_id", sessionId)
+    .is("revoked_at", null)
+    .gte("last_seen_at", activeSince)
+    .maybeSingle();
+  if (deviceError) {
+    console.error("Failed to validate the administrator device session:", deviceError.message);
+    return respond(503, { error: "Device validation is temporarily unavailable." });
+  }
+  if (!activeDevice) {
+    return respond(403, { error: "This WariSat device session is no longer active. Sign in again." });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
