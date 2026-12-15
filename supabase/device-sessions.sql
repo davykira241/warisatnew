@@ -13,9 +13,15 @@ create table if not exists public.device_sessions (
     created_at timestamptz not null default pg_catalog.now(),
     last_seen_at timestamptz not null default pg_catalog.now(),
     revoked_at timestamptz,
+    is_primary boolean not null default false,
     primary key (user_id, device_id),
     constraint device_sessions_user_auth_session_unique unique (user_id, auth_session_id)
 );
+
+alter table public.device_sessions add column if not exists is_primary boolean not null default false;
+
+create unique index if not exists device_sessions_one_active_primary_per_user_idx
+    on public.device_sessions (user_id) where is_primary = true and revoked_at is null;
 
 create index if not exists device_sessions_active_by_user_idx
     on public.device_sessions (user_id, last_seen_at desc)
@@ -72,7 +78,7 @@ begin
 
     -- A device silent for 30 days no longer occupies a slot.
     update public.device_sessions
-       set revoked_at = pg_catalog.now()
+       set revoked_at = pg_catalog.now(), is_primary = false
      where user_id = v_user_id
        and revoked_at is null
        and last_seen_at < pg_catalog.now() - interval '30 days';
@@ -162,6 +168,17 @@ begin
            last_seen_at = pg_catalog.now(),
            revoked_at = null;
 
+    if not exists (
+        select 1 from public.device_sessions primary_row
+         where primary_row.user_id = v_user_id and primary_row.is_primary = true
+           and primary_row.revoked_at is null
+           and primary_row.last_seen_at >= pg_catalog.now() - interval '30 days'
+    ) then
+        update public.device_sessions set is_primary = true
+         where user_id = v_user_id and device_id = p_device_id
+           and auth_session_id = v_auth_session_id and revoked_at is null;
+    end if;
+
     select count(*)::integer into v_active_count
       from public.device_sessions as session_row
      where session_row.user_id = v_user_id
@@ -220,6 +237,7 @@ declare
     v_user_id uuid := auth.uid();
     v_auth_session_id uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
     v_updated integer := 0;
+    v_was_primary boolean := false;
 begin
     if v_user_id is null or v_auth_session_id is null or p_device_id is null
        or not exists (
@@ -230,14 +248,28 @@ begin
         return pg_catalog.jsonb_build_object('released', false);
     end if;
 
-    update public.device_sessions
-       set revoked_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
-     where user_id = v_user_id
-       and device_id = p_device_id
-       and auth_session_id = v_auth_session_id
-       and revoked_at is null;
+    select coalesce(is_primary, false) into v_was_primary
+      from public.device_sessions
+     where user_id = v_user_id and device_id = p_device_id
+       and auth_session_id = v_auth_session_id and revoked_at is null
+     for update;
 
+    update public.device_sessions
+       set revoked_at = pg_catalog.now(), last_seen_at = pg_catalog.now(), is_primary = false
+     where user_id = v_user_id and device_id = p_device_id
+       and auth_session_id = v_auth_session_id and revoked_at is null;
     get diagnostics v_updated = row_count;
+
+    if v_updated > 0 and v_was_primary then
+        update public.device_sessions set is_primary = true
+         where user_id = v_user_id
+           and device_id = (
+               select candidate.device_id from public.device_sessions candidate
+                where candidate.user_id = v_user_id and candidate.revoked_at is null
+                  and candidate.last_seen_at >= pg_catalog.now() - interval '30 days'
+                order by candidate.last_seen_at desc, candidate.created_at asc limit 1
+           );
+    end if;
     return pg_catalog.jsonb_build_object('released', v_updated > 0);
 end;
 $$;
@@ -265,7 +297,17 @@ begin
         raise exception 'A device identifier is required.' using errcode = '22023';
     end if;
 
-    -- The session currently making this request cannot revoke itself through the remote-device action.
+    if not exists (
+        select 1 from public.device_sessions primary_row
+         where primary_row.user_id = v_user_id and primary_row.auth_session_id = v_auth_session_id
+           and primary_row.is_primary = true and primary_row.revoked_at is null
+           and primary_row.last_seen_at >= pg_catalog.now() - interval '30 days'
+    ) then
+        raise exception 'Only the primary WariSat device can remotely disconnect other devices.'
+            using errcode = '42501';
+    end if;
+
+    -- The primary device cannot revoke itself through the remote-device action.
     update public.device_sessions
        set revoked_at = pg_catalog.now(), last_seen_at = pg_catalog.now()
      where user_id = v_user_id
@@ -299,7 +341,7 @@ as $$
                   and auth_session.user_id = session_row.user_id
            )
     );
-$;
+$$;
 
 revoke all on function public.register_warisat_device(uuid, text, text) from public, anon;
 revoke all on function public.heartbeat_warisat_device(uuid) from public, anon;
