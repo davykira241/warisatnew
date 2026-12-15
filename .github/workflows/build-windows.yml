@@ -77,8 +77,25 @@ jobs:
           Write-Host "Version du package : $version"
           Write-Host "Installateur attendu : dist-app/$artifactName"
 
+      - name: Verify Windows signing credentials for an official release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_LINK)) {
+            throw "Secret GitHub WIN_CSC_LINK manquant : le certificat Authenticode PFX/P12 doit être fourni."
+          }
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CSC_KEY_PASSWORD)) {
+            throw "Secret GitHub WIN_CSC_KEY_PASSWORD manquant."
+          }
+
       - name: Build Windows x64 installer
         run: npm run dist:win64
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
       - name: Verify installer
         shell: pwsh
@@ -92,7 +109,26 @@ jobs:
           if ((Get-Item $installer).Length -lt 1MB) {
             throw "L'installateur est trop petit pour être valide : $installer"
           }
-          Write-Host "Installateur vérifié : $installer"
+          Write-Host "Installateur généré : $installer"
+          $signature = Get-AuthenticodeSignature -FilePath $installer
+          if ($env:GITHUB_REF.StartsWith("refs/tags/v")) {
+            if ($signature.Status -ne "Valid") {
+              throw "Signature Authenticode invalide ou absente : $($signature.Status) — $($signature.StatusMessage)"
+            }
+            Write-Host "Signature Authenticode valide : $($signature.SignerCertificate.Subject)"
+
+            $appExecutable = Join-Path "dist-app/win-unpacked" "WariSat Desktop.exe"
+            if (-not (Test-Path $appExecutable)) {
+              throw "Exécutable principal absent : $appExecutable"
+            }
+            $appSignature = Get-AuthenticodeSignature -FilePath $appExecutable
+            if ($appSignature.Status -ne "Valid") {
+              throw "Signature de l'application invalide ou absente : $($appSignature.Status) — $($appSignature.StatusMessage)"
+            }
+            Write-Host "Signature de l'application valide : $($appSignature.SignerCertificate.Subject)"
+          } else {
+            Write-Host "Build de test : statut de signature $($signature.Status)"
+          }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
@@ -104,7 +140,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -125,9 +161,11 @@ jobs:
           body: |
             ## WariSat Desktop ${{ needs.build.outputs.package_version }}
 
-            Version officielle stable de WariSat Desktop 4.7.0.
+            Version officielle stable de WariSat Desktop 4.8.0.
 
             ### Évolutions
+            - Limitation centralisée à trois appareils simultanés par compte, commune aux versions Android et PC.
+            - Gestion des appareils connectés et déconnexion à distance.
             - Moteur natif Brave adblock-rust compilé en module Node N-API pour Windows.
             - Chargement du catalogue officiel Brave : listes uBlock Origin, EasyList, EasyPrivacy, Brave Specific, Brave Social, Brave First-Party et protections contre les ressources malveillantes.
             - Chargement des ressources de remplacement et scriptlets publiées par Brave.
