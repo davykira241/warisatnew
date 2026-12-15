@@ -50,8 +50,13 @@ declare
     v_device_is_active boolean := false;
     v_active_count integer := 0;
 begin
-    if v_user_id is null or v_auth_session_id is null then
-        raise exception 'An authenticated Supabase session is required.' using errcode = '28000';
+    if v_user_id is null or v_auth_session_id is null
+       or not exists (
+            select 1 from auth.sessions as auth_session
+             where auth_session.id = v_auth_session_id
+               and auth_session.user_id = v_user_id
+       ) then
+        raise exception 'An active Supabase Auth session is required.' using errcode = '28000';
     end if;
     if p_device_id is null then
         raise exception 'A device identifier is required.' using errcode = '22023';
@@ -183,7 +188,12 @@ declare
     v_auth_session_id uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
     v_updated integer := 0;
 begin
-    if v_user_id is null or v_auth_session_id is null or p_device_id is null then
+    if v_user_id is null or v_auth_session_id is null or p_device_id is null
+       or not exists (
+            select 1 from auth.sessions as auth_session
+             where auth_session.id = v_auth_session_id
+               and auth_session.user_id = v_user_id
+       ) then
         return pg_catalog.jsonb_build_object('active', false);
     end if;
 
@@ -211,7 +221,12 @@ declare
     v_auth_session_id uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
     v_updated integer := 0;
 begin
-    if v_user_id is null or v_auth_session_id is null or p_device_id is null then
+    if v_user_id is null or v_auth_session_id is null or p_device_id is null
+       or not exists (
+            select 1 from auth.sessions as auth_session
+             where auth_session.id = v_auth_session_id
+               and auth_session.user_id = v_user_id
+       ) then
         return pg_catalog.jsonb_build_object('released', false);
     end if;
 
@@ -238,8 +253,13 @@ declare
     v_auth_session_id uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
     v_updated integer := 0;
 begin
-    if v_user_id is null or v_auth_session_id is null then
-        raise exception 'An authenticated Supabase session is required.' using errcode = '28000';
+    if v_user_id is null or v_auth_session_id is null
+       or not exists (
+            select 1 from auth.sessions as auth_session
+             where auth_session.id = v_auth_session_id
+               and auth_session.user_id = v_user_id
+       ) then
+        raise exception 'An active Supabase Auth session is required.' using errcode = '28000';
     end if;
     if p_device_id is null then
         raise exception 'A device identifier is required.' using errcode = '22023';
@@ -272,8 +292,14 @@ as $$
            and session_row.auth_session_id = nullif(auth.jwt() ->> 'session_id', '')::uuid
            and session_row.revoked_at is null
            and session_row.last_seen_at >= pg_catalog.now() - interval '30 days'
+           and exists (
+               select 1
+                 from auth.sessions as auth_session
+                where auth_session.id = session_row.auth_session_id
+                  and auth_session.user_id = session_row.user_id
+           )
     );
-$$;
+$;
 
 revoke all on function public.register_warisat_device(uuid, text, text) from public, anon;
 revoke all on function public.heartbeat_warisat_device(uuid) from public, anon;
