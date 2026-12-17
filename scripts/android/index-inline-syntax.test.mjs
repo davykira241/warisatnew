@@ -284,6 +284,7 @@ test("Android protection controls persist their state and call the native bridge
   assert.ok(html.includes("ads: typeof protectionOptions.ads === 'boolean' ? protectionOptions.ads : true"));
   assert.ok(html.includes("trackers: typeof protectionOptions.trackers === 'boolean' ? protectionOptions.trackers : true"));
   assert.ok(browser.includes("let adBlockEnabled = true;"));
+  assert.ok(browser.includes("javascriptBridgeOrigins: [new URL(url).origin]"));
   assert.ok(html.includes("function isAndroidProtectionRuntime()"));
   assert.ok(html.includes("window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled), previous)"));
   assert.ok(html.includes("master.disabled = false;"));
