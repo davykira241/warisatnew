@@ -43,6 +43,22 @@ test("Android device identity is persisted natively across app updates", () => {
   assert.ok(patcher.includes("// WARISAT_DEVICE_ID_V1"));
 });
 
+test("Android can explicitly recover its primary slot after an identity change", () => {
+  const recoverySql = fs.readFileSync(path.join(repositoryRoot, "supabase/device-session-primary-recovery.sql"), "utf8");
+  assert.ok(html.includes("supabaseClient.rpc('recover_warisat_primary_device'"));
+  assert.ok(html.includes("device-primary-recovery-pending"));
+  assert.ok(html.includes("device-primary-recovery-settings"));
+  assert.ok(html.includes("retryPendingDeviceSession()"));
+  assert.ok(recoverySql.includes("auth.jwt() ->> 'auth_time'"));
+  assert.ok(recoverySql.includes("interval '15 minutes'"));
+  assert.ok(recoverySql.includes("interval '10 minutes'"));
+  assert.ok(recoverySql.includes("v_primary.platform <> 'android'"));
+  assert.ok(recoverySql.includes("v_current.platform <> 'android'"));
+  assert.ok(recoverySql.includes("re-key the old primary row instead of consuming a fourth device slot"));
+  assert.ok(recoverySql.includes("revoke all on function public.recover_warisat_primary_device(uuid) from public, anon"));
+  assert.ok(recoverySql.includes("grant execute on function public.recover_warisat_primary_device(uuid) to authenticated"));
+});
+
 test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
   const start = html.indexOf("async function toggleTVFullscreen()");
   const end = html.indexOf("function updateFullscreenButton()", start);
