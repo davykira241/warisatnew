@@ -1193,6 +1193,10 @@
                     <p id="device-limit-count" class="text-xs font-semibold text-amber-300">3/3 appareils utilisés</p>
                 </div>
                 <div id="device-limit-list" class="space-y-2 border-t border-white/10 pt-4"></div>
+                <button id="device-primary-recovery-pending" type="button" onclick="recoverWarisatPrimaryDevice()" class="hidden w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm font-semibold text-amber-100 hover:bg-amber-400/15">
+                    Récupérer le rôle principal sur cet Android
+                </button>
+                <p class="text-xs leading-relaxed text-neutral-500">Cette récupération est réservée à une réinstallation ou mise à jour ayant changé l’identifiant. Elle exige une reconnexion récente et que l’ancien appareil principal Android soit inactif depuis au moins 10 minutes.</p>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button id="device-limit-retry" type="button" onclick="retryPendingDeviceSession()" class="rounded-xl bg-white px-4 py-3 text-sm font-semibold text-black hover:bg-neutral-200">
                         Réessayer la connexion
@@ -2254,6 +2258,9 @@
             }
             const count = document.getElementById('device-limit-count');
             if (count) count.textContent = String(result?.active_count ?? 3) + '/3 appareils utilisés';
+            const recoveryButton = document.getElementById('device-primary-recovery-pending');
+            const isAndroidApp = window.Capacitor?.getPlatform?.() === 'android';
+            recoveryButton?.classList.toggle('hidden', !isAndroidApp);
             void loadDeviceSessions('device-limit-list');
         }
 
@@ -2291,6 +2298,24 @@
                 const currentDeviceId = getWarisatDeviceId();
                 const currentDeviceIsPrimary = !pending && currentDeviceSessionRegistered
                     && devices.some(device => device.device_id === currentDeviceId && device.is_primary === true);
+                const isAndroidApp = window.Capacitor?.getPlatform?.() === 'android';
+                if (!pending && currentDeviceSessionRegistered && isAndroidApp && !currentDeviceIsPrimary) {
+                    const recoveryPanel = document.createElement('div');
+                    recoveryPanel.className = 'rounded-xl border border-amber-400/20 bg-amber-400/5 p-3';
+                    const recoveryText = document.createElement('p');
+                    recoveryText.className = 'mb-2 text-xs leading-relaxed text-amber-100/80';
+                    recoveryText.textContent = 'Cet appareil n’est pas principal. Si vous avez réinstallé ou mis à jour WariSat et que l’ancien principal est hors ligne, vous pouvez récupérer ses droits.';
+                    const recoveryButton = document.createElement('button');
+                    recoveryButton.id = 'device-primary-recovery-settings';
+                    recoveryButton.type = 'button';
+                    recoveryButton.className = 'rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-400/15';
+                    recoveryButton.textContent = 'Récupérer le rôle principal';
+                    recoveryButton.addEventListener('click', () => {
+                        void recoverWarisatPrimaryDevice();
+                    });
+                    recoveryPanel.append(recoveryText, recoveryButton);
+                    container.appendChild(recoveryPanel);
+                }
                 const platformNames = {
                     android: 'Android',
                     windows: 'PC Windows',
@@ -2371,6 +2396,65 @@
             } catch (error) {
                 console.error('Révocation de l’appareil impossible :', error);
                 showToast('Déconnexion impossible : ' + (error.message || 'erreur serveur'));
+            }
+        }
+
+        async function recoverWarisatPrimaryDevice() {
+            if (!supabaseClient) return;
+            if (window.Capacitor?.getPlatform?.() !== 'android') {
+                showToast('La récupération du rôle principal est disponible uniquement sur Android.');
+                return;
+            }
+            if (!window.confirm(
+                'Transférer le rôle principal vers cet appareil Android ? L’ancien appareil principal doit être hors ligne depuis au moins 10 minutes. Une reconnexion récente au compte est obligatoire.'
+            )) return;
+
+            const buttons = [
+                document.getElementById('device-primary-recovery-pending'),
+                document.getElementById('device-primary-recovery-settings')
+            ].filter(Boolean);
+            const previousLabels = buttons.map(button => button.textContent);
+            buttons.forEach(button => {
+                button.disabled = true;
+                button.textContent = 'Récupération en cours…';
+            });
+
+            try {
+                const { data, error } = await supabaseClient.rpc('recover_warisat_primary_device', {
+                    p_device_id: getWarisatDeviceId()
+                });
+                if (error) {
+                    if (/recover_warisat_primary_device|schema cache|could not find the function/i.test(error.message || '')) {
+                        throw new Error('La fonction de récupération n’est pas encore installée dans Supabase. Appliquez supabase/device-session-primary-recovery.sql dans le SQL Editor.');
+                    }
+                    throw error;
+                }
+                if (!data?.recovered) {
+                    const message = data?.message || 'La récupération du rôle principal est impossible pour le moment.';
+                    const screenMessage = document.getElementById('device-limit-message');
+                    if (pendingDeviceLogin && screenMessage) screenMessage.textContent = message;
+                    showToast(message);
+                    return;
+                }
+
+                currentDeviceSessionRegistered = true;
+                showToast('Le rôle principal a été récupéré sur cet appareil Android.');
+                if (pendingDeviceLogin) {
+                    await retryPendingDeviceSession();
+                } else {
+                    await loadDeviceSessions('device-sessions-list');
+                }
+            } catch (error) {
+                console.error('Récupération du rôle principal impossible :', error);
+                const message = error.message || 'Impossible de récupérer le rôle principal.';
+                const screenMessage = document.getElementById('device-limit-message');
+                if (pendingDeviceLogin && screenMessage) screenMessage.textContent = message;
+                showToast(message);
+            } finally {
+                buttons.forEach((button, index) => {
+                    button.disabled = false;
+                    button.textContent = previousLabels[index];
+                });
             }
         }
 
