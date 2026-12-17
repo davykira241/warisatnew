@@ -342,11 +342,16 @@ test("Android app uses a fitted viewport and a compact full-bleed login card", (
   assert.ok(patcher.includes("_webView.setInitialScale(0);"));
 });
 
-test("Android phone and TV stay immersive without forcing phone landscape", () => {
+test("Android phones, tablets and TV remain locked to landscape", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
-  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
-  assert.ok(!patcher.includes("enabled\n                    ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE"));
+  assert.equal(
+    (patcher.match(/setRequestedOrientation\(ActivityInfo\.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\);/g) || []).length,
+    2,
+    "Landscape-only orientation must be applied on startup and whenever immersive mode changes."
+  );
+  assert.ok(!patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(!patcher.includes("orientation mobile libre"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
   assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
@@ -396,7 +401,7 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
   assert.ok(patcher.includes("public boolean isAndroidTV()"));
-  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);"));
   assert.ok(html.includes("function isAndroidTVDevice()"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
