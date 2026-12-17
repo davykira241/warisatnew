@@ -350,7 +350,7 @@ test("Android login screen alone may rotate to portrait; app screens stay landsc
   assert.ok(patcher.includes("if (isAndroidTV() || !loginScreenVisible)"));
   assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);"));
   assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
-  assert.ok(patcher.includes("protected void onResume()"));
+  assert.ok(patcher.includes("public void onResume()"));
   assert.ok(!patcher.includes("orientation mobile libre"));
   assert.ok(html.includes("function updateAndroidLoginScreenOrientation()"));
   assert.ok(html.includes("function observeAndroidLoginScreenOrientation()"));
