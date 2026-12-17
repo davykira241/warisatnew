@@ -129,8 +129,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         installSystemBarsRevealListener();
-        // Téléphone, tablette et Android TV démarrent tous en plein écran bord à bord.
-        // L'orientation reste libre sur mobile ; seule Android TV est forcée en paysage.
+        // Keep the app immersive; orientation is managed separately from fullscreen state.
         setImmersiveMode(true);
     }
 
