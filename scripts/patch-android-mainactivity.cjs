@@ -103,9 +103,9 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (isAndroidTV()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        }
+        // Lock every Android form factor to landscape; phones may still rotate between
+        // the two landscape sides, but can never switch to portrait.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebSettings hostWebSettings = getBridge().getWebView().getSettings();
@@ -202,12 +202,8 @@ public class MainActivity extends BridgeActivity {
         immersiveRequested = enabled;
         barsRevealEventSent = false;
 
-        if (isAndroidTV()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        } else {
-            // Le plein écran ne doit jamais verrouiller un téléphone en paysage.
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
-        }
+        // Keep the application landscape-only even when the page toggles immersive mode.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
         applySystemBarsMode();
     }
@@ -869,4 +865,4 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-console.log('MainActivity configurée : affichage plein écran bord à bord sur Android, orientation mobile libre et Android TV en paysage.');
+console.log('MainActivity configurée : affichage plein écran bord à bord et orientation paysage uniquement sur tous les appareils Android.');
