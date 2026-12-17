@@ -39,9 +39,9 @@ import org.json.JSONObject;
  * WariSat-scoped DNS fallback for media and WebView requests that Android
  * cannot resolve. Normal WebView traffic keeps the native Android network path.
  *
- * Order: legacy Cloudflare DoH (1.1.1.1), Google DoH/UDP (8.8.8.8), the
- * configured LAN DNS (192.168.1.254) only on a reachable Wi-Fi route,
- * then Android's configured resolver.
+ * Order: Google DNS first (DoH via dns.google, then UDP/53 to 8.8.8.8),
+ * followed only by the configured LAN DNS (192.168.1.254) when its Wi-Fi
+ * route is reachable. No Cloudflare or Android-system DNS fallback is used.
  *
  * Every answer is checked before it can be used for an outbound connection.
  */
@@ -63,14 +63,6 @@ public final class WarisatDnsResolver implements Dns {
             new byte[] { 8, 8, 4, 4 }
         }
     );
-    private static final OkHttpClient CLOUDFLARE_DOH_CLIENT = createDohClient(
-        "cloudflare-dns.com",
-        new byte[][] {
-            new byte[] { 1, 1, 1, 1 },
-            new byte[] { 1, 0, 0, 1 }
-        }
-    );
-
     private final Context context;
     private final ConcurrentHashMap<String, SystemDnsProbe> systemDnsProbeCache =
         new ConcurrentHashMap<>();
@@ -200,16 +192,9 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
 
-        // Reprendre l’ordre éprouvé de l’ancienne version WariSat :
-        // Cloudflare DoH (1.1.1.1), puis Google (8.8.8.8), le DNS LAN
-        // (192.168.1.254 uniquement si cette passerelle est joignable),
-        // et enfin le résolveur Android.
-        List<InetAddress> cloudflareDoh = queryDoh(
-            asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
-        );
-        if (!cloudflareDoh.isEmpty()) return validateAnswers(cloudflareDoh, host);
-
-        // Google DoH reste un second secours chiffré et indépendant.
+        // Ordre DNS WariSat demandé : Google en premier, puis uniquement
+        // le DNS du routeur 192.168.1.254 lorsqu'il est joignable en Wi-Fi.
+        // Google DoH (bootstrappé par 8.8.8.8) puis Google UDP/53.
         List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
         if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
 
@@ -222,15 +207,8 @@ public final class WarisatDnsResolver implements Dns {
             if (!lan.isEmpty()) return validateAnswers(lan, host);
         }
 
-        try {
-            List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
-            if (system != null && !system.isEmpty()) return validateAnswers(system, host);
-        } catch (UnknownHostException ignored) {
-            // Le DNS Android reste le dernier recours.
-        }
-
         throw new UnknownHostException("Résolution DNS impossible pour " + host
-            + " (Cloudflare DoH, Google DoH/UDP, DNS local Wi-Fi, puis DNS Android).");
+            + " (Google DoH/UDP, puis DNS local Wi-Fi 192.168.1.254).");
     }
 
     private static final class SystemDnsProbe {
