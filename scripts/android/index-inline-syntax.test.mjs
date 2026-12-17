@@ -64,6 +64,10 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(patcher.includes("com.squareup.okhttp3:okhttp:4.12.0"));
   assert.ok(resolver.includes("8, 8, 8, 8"));
   assert.ok(resolver.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
+  const legacyCloudflareOrder = resolver.indexOf('List<InetAddress> cloudflareDoh = queryDoh(');
+  const googleDohOrder = resolver.indexOf('List<InetAddress> googleDoh = queryDoh(');
+  assert.ok(legacyCloudflareOrder >= 0 && googleDohOrder > legacyCloudflareOrder,
+    "Cloudflare DoH must be tried before the secondary Google resolver");
   assert.ok(resolver.includes("Dns.SYSTEM.lookup(asciiHost)"));
   assert.ok(resolver.includes("route.isDefaultRoute() && router.equals(route.getGateway())"));
   assert.ok(resolver.includes("isPublicAddress"));
