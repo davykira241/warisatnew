@@ -788,6 +788,19 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
+// Fail the Android patch immediately if the DNS hook is missing or collapsed into a Java // comment.
+inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+const activeDnsFallbackHook = [
+    '                    if (!shouldBypassWarisatMediaProxy(request)) {',
+    '                        WebResourceResponse dnsFallbackResponse = WarisatStreamProxy.getInstance(view.getContext()).interceptDnsFallbackRequest(request);',
+    '                        if (dnsFallbackResponse != null) return dnsFallbackResponse;',
+    '                    }',
+    '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1'
+].join(String.fromCharCode(10));
+if (!inAppBrowserDialog.includes(activeDnsFallbackHook)) {
+    throw new Error('Le secours DNS n’a pas été injecté comme code Java actif dans shouldInterceptRequest.');
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
     const cancelAnchor = [
         'if (outboundRule != null && outboundRule.getAction() == NativeProxyRule.Action.CANCEL) {',
