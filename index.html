@@ -1838,6 +1838,32 @@
             }
         }
 
+        let androidLoginScreenObserver = null;
+
+        function updateAndroidLoginScreenOrientation() {
+            if (window.Capacitor?.getPlatform?.() !== 'android') return;
+            const authScreen = document.getElementById('auth-screen');
+            const loginVisible = Boolean(authScreen && !authScreen.classList.contains('hidden'));
+            try {
+                window.WarisatNativeUI?.setLoginScreenOrientation(Boolean(loginVisible));
+            } catch (error) {
+                console.warn('Mise à jour de l’orientation Android impossible :', error);
+            }
+        }
+
+        function observeAndroidLoginScreenOrientation() {
+            if (window.Capacitor?.getPlatform?.() !== 'android' || androidLoginScreenObserver) return;
+            const authScreen = document.getElementById('auth-screen');
+            if (!authScreen || typeof MutationObserver === 'undefined') return;
+
+            androidLoginScreenObserver = new MutationObserver(updateAndroidLoginScreenOrientation);
+            androidLoginScreenObserver.observe(authScreen, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+            updateAndroidLoginScreenOrientation();
+        }
+
         function isAndroidNativeBrowserOpen() {
             return isAndroidNativeBrowserPlatform() && window.WarisatAndroidBrowser.isOpen();
         }
@@ -4518,6 +4544,7 @@
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
+            observeAndroidLoginScreenOrientation();
             setAndroidImmersiveMode(isAndroid);
             setAuthMode('login');
 
