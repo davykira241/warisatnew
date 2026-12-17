@@ -109,7 +109,7 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(resolver.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
   const googleDohOrder = resolver.indexOf('List<InetAddress> googleDoh = queryDoh(');
   const googleUdpOrder = resolver.indexOf('List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);');
-  const lanDnsOrder = resolver.indexOf('List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);');
+  const lanDnsOrder = resolver.indexOf('List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost, lanNetwork);');
   assert.ok(googleDohOrder >= 0 && googleUdpOrder > googleDohOrder && lanDnsOrder > googleUdpOrder,
     "Google DoH/UDP must be tried before LAN DNS 192.168.1.254");
   assert.ok(!resolver.includes("cloudflare-dns.com"));
