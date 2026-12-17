@@ -53,6 +53,7 @@ import java.util.UUID;
 public class MainActivity extends BridgeActivity {
     private boolean immersiveRequested = false;
     private boolean barsRevealEventSent = false;
+    private boolean loginScreenVisible = false;
     private WarisatMediaPlayer warisatMediaPlayer;
 
     private String getPersistentWarisatDeviceId(String legacyDeviceId) {
@@ -103,8 +104,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Lock every Android form factor to landscape; phones may still rotate between
-        // the two landscape sides, but can never switch to portrait.
+        // Start in landscape until the WebView confirms that the login screen is visible.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
         if (getBridge() != null && getBridge().getWebView() != null) {
@@ -152,6 +152,11 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setImmersive(boolean enabled) {
             runOnUiThread(() -> setImmersiveMode(enabled));
+        }
+
+        @JavascriptInterface
+        public void setLoginScreenOrientation(boolean loginVisible) {
+            runOnUiThread(() -> setLoginScreenOrientationInternal(loginVisible));
         }
     }
 
@@ -202,10 +207,28 @@ public class MainActivity extends BridgeActivity {
         immersiveRequested = enabled;
         barsRevealEventSent = false;
 
-        // Keep the application landscape-only even when the page toggles immersive mode.
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-
         applySystemBarsMode();
+    }
+
+    private void setLoginScreenOrientationInternal(boolean loginVisible) {
+        loginScreenVisible = loginVisible;
+        applyWarisatOrientation();
+    }
+
+    private void applyWarisatOrientation() {
+        // Android TV is always landscape. On phones/tablets, only the login screen
+        // may follow the sensor into portrait; every authenticated/app screen is landscape.
+        if (isAndroidTV() || !loginScreenVisible) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyWarisatOrientation();
     }
 
     private void applySystemBarsMode() {
@@ -865,4 +888,4 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-console.log('MainActivity configurée : affichage plein écran bord à bord et orientation paysage uniquement sur tous les appareils Android.');
+console.log('MainActivity configurée : portrait autorisé uniquement sur la connexion mobile ; application et Android TV en paysage.');
