@@ -259,9 +259,10 @@ public final class WarisatStreamProxy {
             String scheme = originalUri.getScheme() == null ? "" : originalUri.getScheme();
             String host = originalUri.getHost();
             boolean mainFrame = request.isForMainFrame();
-            // Main frames are always routed through WariSat DNS; only resources
-            // need a system-resolver probe before deciding whether to intercept.
-            boolean systemResolved = !mainFrame && host != null && dnsResolver.isSystemResolvable(host);
+            // Keep ordinary WebView navigation and resources on Android's native
+            // network path. Use the legacy WariSat resolvers only when Android DNS
+            // cannot resolve this host, including top-level page navigations.
+            boolean systemResolved = host != null && dnsResolver.isSystemResolvable(host);
             if (!shouldAttemptDnsFallback(scheme, method, mainFrame, systemResolved)) return null;
 
             Map<String, String> forwardedHeaders = new LinkedHashMap<>();
@@ -375,7 +376,9 @@ public final class WarisatStreamProxy {
         String normalizedMethod = method.toUpperCase(Locale.ROOT);
         if (!"http".equals(normalizedScheme) && !"https".equals(normalizedScheme)) return false;
         if (!"GET".equals(normalizedMethod) && !"HEAD".equals(normalizedMethod)) return false;
-        return mainFrame || !systemDnsResolved;
+        // Main-frame requests are not special: if Android DNS works, preserve
+        // Chromium's native request path; if it fails, retry through WariSat DNS.
+        return !systemDnsResolved;
     }
 
     private synchronized OkHttpClient getWebViewProxyClient() throws IOException {
