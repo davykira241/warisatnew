@@ -202,9 +202,19 @@ public final class WarisatDnsResolver implements Dns {
         List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
         if (!google.isEmpty()) return validateAnswers(google, host);
 
-        if (isLanDnsReachable()) {
-            List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
-            if (!lan.isEmpty()) return validateAnswers(lan, host);
+        // Android may report a VPN as the active network even while Wi-Fi is
+        // connected underneath it. Find the actual Wi-Fi Network that can route
+        // to 192.168.1.254, then bind the LAN DNS socket to that Network.
+        Network lanNetwork = findLanDnsNetwork();
+        if (lanNetwork != null) {
+            List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost, lanNetwork);
+            if (!lan.isEmpty()) {
+                android.util.Log.i("WariSat-DNS", "Réponse DNS obtenue via le routeur Wi-Fi 192.168.1.254 pour " + host);
+                return validateAnswers(lan, host);
+            }
+            android.util.Log.w("WariSat-DNS", "Le DNS du routeur 192.168.1.254 n'a pas répondu pour " + host);
+        } else {
+            android.util.Log.d("WariSat-DNS", "Aucun réseau Wi-Fi avec route vers 192.168.1.254 ; DNS local ignoré.");
         }
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
@@ -221,13 +231,18 @@ public final class WarisatDnsResolver implements Dns {
     }
 
     private List<InetAddress> queryServer(InetAddress server, String hostname) {
+        return queryServer(server, hostname, null);
+    }
+
+    private List<InetAddress> queryServer(InetAddress server, String hostname, Network network) {
         Set<InetAddress> addresses = new LinkedHashSet<>();
-        queryRecord(server, hostname, 1, addresses);
-        queryRecord(server, hostname, 28, addresses);
+        queryRecord(server, hostname, 1, addresses, network);
+        queryRecord(server, hostname, 28, addresses, network);
         return new ArrayList<>(addresses);
     }
 
-    private void queryRecord(InetAddress server, String hostname, int recordType, Set<InetAddress> output) {
+    private void queryRecord(InetAddress server, String hostname, int recordType,
+        Set<InetAddress> output, Network network) {
         final byte[] query;
         try {
             query = buildQuery(hostname, recordType);
@@ -236,6 +251,9 @@ public final class WarisatDnsResolver implements Dns {
         }
 
         try (DatagramSocket socket = new DatagramSocket()) {
+            // Bind only the configured LAN resolver query to the Wi-Fi network.
+            // Google UDP keeps the operating system's normal selected network.
+            if (network != null) network.bindSocket(socket);
             socket.connect(new InetSocketAddress(server, DNS_PORT));
             socket.setSoTimeout(DNS_TIMEOUT_MS);
             socket.send(new DatagramPacket(query, query.length));
@@ -249,34 +267,47 @@ public final class WarisatDnsResolver implements Dns {
         }
     }
 
-    private boolean isLanDnsReachable() {
-        if (context == null) return false;
+    private Network findLanDnsNetwork() {
+        if (context == null) return null;
         try {
             ConnectivityManager manager =
                 (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (manager == null) return false;
-
-            Network network = manager.getActiveNetwork();
-            if (network == null) return false;
-
-            NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
-            if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                return false;
-            }
-
-            LinkProperties properties = manager.getLinkProperties(network);
-            if (properties == null) return false;
+            if (manager == null) return null;
 
             InetAddress router = inetAddress(LAN_DNS);
-            for (RouteInfo route : properties.getRoutes()) {
-                if (route == null) continue;
-                if (!route.isDefaultRoute() && route.matches(router)) return true;
-                if (route.isDefaultRoute() && router.equals(route.getGateway())) return true;
+            LinkedHashSet<Network> candidates = new LinkedHashSet<>();
+            Network active = manager.getActiveNetwork();
+            if (active != null) candidates.add(active);
+
+            // Do not assume the VPN is the only available network. Android can
+            // keep the underlying Wi-Fi Network available while the VPN is active.
+            Network[] available = manager.getAllNetworks();
+            if (available != null) {
+                for (Network network : available) {
+                    if (network != null) candidates.add(network);
+                }
             }
-        } catch (Exception ignored) {
-            // Never try a private LAN resolver when reachability is uncertain.
+
+            for (Network network : candidates) {
+                NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
+                if (capabilities == null
+                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    continue;
+                }
+
+                LinkProperties properties = manager.getLinkProperties(network);
+                if (properties == null || properties.getRoutes() == null) continue;
+                for (RouteInfo route : properties.getRoutes()) {
+                    if (route != null && route.matches(router)) {
+                        return network;
+                    }
+                }
+            }
+        } catch (Exception error) {
+            android.util.Log.w("WariSat-DNS",
+                "Impossible d'identifier le réseau Wi-Fi pour le DNS local : " + error.getMessage());
         }
-        return false;
+        return null;
     }
 
     private static InetAddress parseIpv4Literal(String value) throws UnknownHostException {
