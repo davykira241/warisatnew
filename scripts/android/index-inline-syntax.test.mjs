@@ -69,6 +69,9 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(resolver.includes("isPublicAddress"));
   assert.ok(streamProxy.includes("new InetSocketAddress(LOOPBACK, 0)"));
   assert.ok(streamProxy.includes("Proxy.Type.HTTP"));
+  assert.ok(streamProxy.includes("boolean systemResolved = host != null && dnsResolver.isSystemResolvable(host);"));
+  assert.ok(streamProxy.includes("return !systemDnsResolved;"));
+  assert.ok(!streamProxy.includes("boolean systemResolved = !mainFrame &&"));
   assert.ok(streamProxy.includes("handleConnect"));
   assert.ok(streamProxy.includes("isAuthorized"));
   assert.ok(streamProxy.includes("isPublicAddress(address)"));
