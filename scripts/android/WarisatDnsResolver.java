@@ -288,22 +288,35 @@ public final class WarisatDnsResolver implements Dns {
                 }
             }
 
+            Network vpnWifiFallback = null;
             for (Network network : candidates) {
                 NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
                 if (capabilities == null
-                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                     continue;
                 }
 
                 LinkProperties properties = manager.getLinkProperties(network);
                 if (properties == null || properties.getRoutes() == null) continue;
+                boolean hasRouterRoute = false;
                 for (RouteInfo route : properties.getRoutes()) {
                     if (route != null && route.matches(router)) {
-                        return network;
+                        hasRouterRoute = true;
+                        break;
                     }
                 }
+                if (!hasRouterRoute) continue;
+
+                // Prefer the physical Wi-Fi network. Some Android VPNs expose
+                // their underlying transport as WIFI + VPN on the VPN Network.
+                // Keep that as a last attempt rather than discarding it entirely.
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    if (vpnWifiFallback == null) vpnWifiFallback = network;
+                    continue;
+                }
+                return network;
             }
+            return vpnWifiFallback;
         } catch (Exception error) {
             android.util.Log.w("WariSat-DNS",
                 "Impossible d'identifier le réseau Wi-Fi pour le DNS local : " + error.getMessage());
