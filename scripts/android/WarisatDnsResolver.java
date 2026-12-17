@@ -47,7 +47,7 @@ import org.json.JSONObject;
  */
 public final class WarisatDnsResolver implements Dns {
     private static final int DNS_PORT = 53;
-    private static final int DNS_TIMEOUT_MS = 850;
+    private static final int DNS_TIMEOUT_MS = 1800;
     private static final int MAX_PACKET_SIZE = 4096;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] GOOGLE_DNS = new byte[] { 8, 8, 8, 8 };
@@ -291,7 +291,8 @@ public final class WarisatDnsResolver implements Dns {
             for (Network network : candidates) {
                 NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
                 if (capabilities == null
-                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                     continue;
                 }
 
