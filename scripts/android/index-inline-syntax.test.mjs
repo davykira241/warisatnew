@@ -120,6 +120,7 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(resolver.includes("DNS_TIMEOUT_MS = 1800"));
   assert.ok(resolver.includes("route.matches(router)"));
   assert.ok(resolver.includes("network.bindSocket(socket)"), "Router DNS UDP packets must be bound to the selected Wi-Fi network.");
+  assert.ok(resolver.includes("new DatagramSocket(null)"), "The UDP socket must remain unconnected while Network.bindSocket is applied.");
   assert.ok(resolver.includes("isPublicAddress"));
   assert.ok(streamProxy.includes("new InetSocketAddress(LOOPBACK, 0)"));
   assert.ok(streamProxy.includes("Proxy.Type.HTTP"));
