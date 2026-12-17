@@ -44,7 +44,7 @@ import okhttp3.Route;
 import org.json.JSONObject;
 
 /**
- * Loopback-only HTTP forward proxy used by WariSat Media3.
+ * Loopback-only HTTP forward proxy for WariSat Media3 and selective WebView DNS fallback.
  *
  * HTTP requests are relayed through a DNS-checked OkHttp client. HTTPS is
  * transported with CONNECT: TLS stays end-to-end between Media3 and the
