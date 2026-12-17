@@ -113,7 +113,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew testDebugUnitTest
+          ./gradlew :app:testDebugUnitTest
 
       - name: Build debug APK
         shell: bash
