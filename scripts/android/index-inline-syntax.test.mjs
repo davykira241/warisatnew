@@ -320,6 +320,9 @@ test("Android WebView keeps native networking and applies WariSat DNS only when 
   const dnsHookEnd = patcher.indexOf("inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor", dnsHookStart);
   assert.ok(dnsHookStart >= 0 && dnsHookEnd > dnsHookStart, "The DNS fallback hook must be present in the Android patcher.");
   assert.ok(patcher.includes("const legacyDnsHookStart ="));
+  assert.ok(patcher.includes("const activeDnsFallbackHook = ["));
+  assert.ok(patcher.includes("Le secours DNS n’a pas été injecté comme code Java actif"));
+
   assert.ok(patcher.includes("legacyDnsBlock.includes(String.fromCharCode(92) + 'n')"),
     "The patcher must repair malformed DNS-hook injections already present in local node_modules.");
   assert.ok(patcher.slice(dnsHookStart, dnsHookEnd).includes("].join(String.fromCharCode(10));"),
