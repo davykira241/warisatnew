@@ -342,16 +342,21 @@ test("Android app uses a fitted viewport and a compact full-bleed login card", (
   assert.ok(patcher.includes("_webView.setInitialScale(0);"));
 });
 
-test("Android phones, tablets and TV remain locked to landscape", () => {
+test("Android login screen alone may rotate to portrait; app screens stay landscape", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
-  assert.equal(
-    (patcher.match(/setRequestedOrientation\(ActivityInfo\.SCREEN_ORIENTATION_SENSOR_LANDSCAPE\);/g) || []).length,
-    2,
-    "Landscape-only orientation must be applied on startup and whenever immersive mode changes."
-  );
-  assert.ok(!patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(patcher.includes("public void setLoginScreenOrientation(boolean loginVisible)"));
+  assert.ok(patcher.includes("private boolean loginScreenVisible = false;"));
+  assert.ok(patcher.includes("if (isAndroidTV() || !loginScreenVisible)"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(patcher.includes("protected void onResume()"));
   assert.ok(!patcher.includes("orientation mobile libre"));
+  assert.ok(html.includes("function updateAndroidLoginScreenOrientation()"));
+  assert.ok(html.includes("function observeAndroidLoginScreenOrientation()"));
+  assert.ok(html.includes("new MutationObserver(updateAndroidLoginScreenOrientation)"));
+  assert.ok(html.includes("setLoginScreenOrientation(Boolean(loginVisible))"));
+  assert.ok(html.includes("observeAndroidLoginScreenOrientation();"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
   assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
