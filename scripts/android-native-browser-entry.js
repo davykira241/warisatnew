@@ -536,7 +536,9 @@ async function open(value) {
         textZoom: 100,
         // Empty rules keep normal WebView networking; Brave filtering runs in native JNI.
         outboundProxyRules: [],
-        javascriptBridgeOrigins: []
+        // Restrict the WebView message bridge to the exact initial page origin.
+        // Never expose the native message bridge to arbitrary external origins.
+        javascriptBridgeOrigins: [new URL(url).origin]
     });
 
     if (!result?.id) {
