@@ -50,6 +50,8 @@ test("Android can explicitly recover its primary slot after an identity change",
   assert.ok(html.includes("device-primary-recovery-settings"));
   assert.ok(html.includes("retryPendingDeviceSession()"));
   assert.ok(recoverySql.includes("auth.jwt() ->> 'auth_time'"));
+  assert.ok(recoverySql.includes("auth.jwt() -> 'amr'"));
+  assert.ok(recoverySql.includes("jsonb_array_elements"));
   assert.ok(recoverySql.includes("interval '15 minutes'"));
   assert.ok(recoverySql.includes("interval '10 minutes'"));
   assert.ok(recoverySql.includes("v_primary.platform <> 'android'"));
