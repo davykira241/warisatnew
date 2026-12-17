@@ -2190,7 +2190,6 @@
 
         function getWarisatDeviceDetails() {
             const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
-            if (playerButton) playerButton.hidden = isAndroid;
             const isDesktop = Boolean(window.warisatDesktop);
             if (isAndroid) return { id: getWarisatDeviceId(), name: 'WariSat Android', platform: 'android' };
             if (isDesktop) return { id: getWarisatDeviceId(), name: 'WariSat PC Windows', platform: 'windows' };
@@ -4397,6 +4396,7 @@
             const playerButton = document.getElementById('tv-video-player-open');
             const playerLabel = playerButton?.querySelector('.tv-action-label');
             const isAndroid = window.Capacitor?.getPlatform?.() === 'android';
+            if (playerButton) playerButton.hidden = isAndroid;
             if (playerLabel && isAndroid) playerLabel.textContent = 'Lecteur WariSat';
             else if (playerLabel && !window.warisatDesktop) playerLabel.textContent = 'Lecteur vidéo';
             if (isAndroid) window.addEventListener('warisatNativeMediaEvent', handleAndroidNativeMediaEvent);
