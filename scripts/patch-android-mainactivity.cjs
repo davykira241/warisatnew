@@ -744,6 +744,32 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V3')) {
 }
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+
+// Migrate old builds where the DNS hook was joined with the literal "\\n".
+// That made the entire generated block part of a Java // comment, so the
+// marker existed even though no DNS interception code could execute.
+const legacyDnsHookStart = '                    // Main-frame GET/HEAD and unresolved resources use WariSat DNS.';
+const legacyDnsHookMarker = '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1';
+const mediaDnsAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
+const legacyDnsStartIndex = inAppBrowserDialog.indexOf(legacyDnsHookStart);
+const legacyDnsMarkerIndex = legacyDnsStartIndex < 0
+    ? -1
+    : inAppBrowserDialog.indexOf(legacyDnsHookMarker, legacyDnsStartIndex);
+const legacyMediaAnchorIndex = legacyDnsMarkerIndex < 0
+    ? -1
+    : inAppBrowserDialog.indexOf(mediaDnsAnchor, legacyDnsMarkerIndex);
+if (legacyDnsStartIndex >= 0 && legacyDnsMarkerIndex > legacyDnsStartIndex
+    && legacyMediaAnchorIndex > legacyDnsMarkerIndex) {
+    const legacyDnsBlock = inAppBrowserDialog.slice(legacyDnsStartIndex, legacyMediaAnchorIndex);
+    if (legacyDnsBlock.includes(String.fromCharCode(92) + 'n')) {
+        // Remove only the malformed single-line insertion. The media anchor is
+        // retained so the corrected, real-newline block can be inserted below.
+        inAppBrowserDialog = inAppBrowserDialog.slice(0, legacyDnsStartIndex)
+            + inAppBrowserDialog.slice(legacyMediaAnchorIndex);
+        fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+    }
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1')) {
     const dnsFallbackAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
     if (!inAppBrowserDialog.includes(dnsFallbackAnchor)) {
