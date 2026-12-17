@@ -2156,13 +2156,35 @@
 
         function getWarisatDeviceId() {
             const storageKey = 'warisat_device_identity_v1';
-            const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+            const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+            let existing = null;
+
             try {
-                const existing = localStorage.getItem(storageKey);
-                if (existing && uuidPattern.test(existing)) return existing;
+                existing = localStorage.getItem(storageKey);
             } catch (error) {
                 console.warn('Identifiant local de l’appareil indisponible :', error);
             }
+
+            // Android: ask the native layer first. It migrates the old WebView UUID
+            // into app-private storage, which survives normal application updates.
+            if (window.Capacitor?.getPlatform?.() === 'android') {
+                try {
+                    const legacyId = existing && uuidPattern.test(existing) ? existing : '';
+                    const nativeId = window.WarisatNativeUI?.getDeviceId?.(legacyId);
+                    if (typeof nativeId === 'string' && uuidPattern.test(nativeId)) {
+                        try {
+                            localStorage.setItem(storageKey, nativeId);
+                        } catch (error) {
+                            console.warn('Synchronisation de l’identifiant Android dans le WebView impossible :', error);
+                        }
+                        return nativeId;
+                    }
+                } catch (error) {
+                    console.warn('Identifiant natif Android indisponible :', error);
+                }
+            }
+
+            if (existing && uuidPattern.test(existing)) return existing;
 
             const bytes = new Uint8Array(16);
             if (window.crypto?.getRandomValues) {
