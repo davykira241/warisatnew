@@ -22,6 +22,27 @@ test("all inline application scripts compile without syntax errors", () => {
   });
 });
 
+test("Android device identity is persisted natively across app updates", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  const identityStart = html.indexOf("function getWarisatDeviceId()");
+  const identityEnd = html.indexOf("function getWarisatDeviceDetails()", identityStart);
+  assert.ok(identityStart >= 0 && identityEnd > identityStart, "device identity function is present");
+  const identityFunction = html.slice(identityStart, identityEnd);
+
+  assert.ok(identityFunction.includes("window.WarisatNativeUI?.getDeviceId?.(legacyId)"));
+  assert.ok(identityFunction.includes("window.Capacitor?.getPlatform?.() === 'android'"));
+  assert.ok(identityFunction.includes("if (existing && uuidPattern.test(existing)) return existing;"));
+  assert.ok(identityFunction.includes("[1-5][0-9a-f]{3}"), "accept deterministic name-based UUIDs as well as legacy v4 UUIDs");
+
+  assert.ok(patcher.includes('getSharedPreferences(\n            "warisat_device_identity_v1"'));
+  assert.ok(patcher.includes("Settings.Secure.ANDROID_ID"));
+  assert.ok(patcher.includes("UUID.nameUUIDFromBytes("));
+  assert.ok(patcher.includes("preferences.edit().putString(\"device_id\", legacyDeviceId).apply();"));
+  assert.ok(patcher.includes("public String getDeviceId(String legacyDeviceId)"));
+  assert.ok(patcher.includes("!currentSource.includes('WARISAT_DEVICE_ID_V1')"));
+  assert.ok(patcher.includes("// WARISAT_DEVICE_ID_V1"));
+});
+
 test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
   const start = html.indexOf("async function toggleTVFullscreen()");
   const end = html.indexOf("function updateFullscreenButton()", start);
