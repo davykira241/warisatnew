@@ -61,6 +61,8 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(patcher.includes("WarisatDnsResolver.java"));
   assert.ok(patcher.includes("WarisatStreamProxy.java"));
   assert.ok(patcher.includes("WarisatDnsResolverTest.java"));
+  assert.ok(patcher.includes("WARISAT_APP_DNS_UNIT_TEST_V1"));
+  assert.ok(patcher.includes("'android', 'app', 'src', 'test'"));
   assert.ok(patcher.includes("com.squareup.okhttp3:okhttp:4.12.0"));
   assert.ok(resolver.includes("8, 8, 8, 8"));
   assert.ok(resolver.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
