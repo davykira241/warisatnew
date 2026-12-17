@@ -27,11 +27,17 @@ public final class WarisatDnsResolverTest {
     }
 
     @Test
-    public void routesOnlyEligibleWebViewRequestsThroughDnsFallback() {
-        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+    public void usesWarisatDnsOnlyWhenAndroidCannotResolveTheHost() {
+        // Even top-level pages keep WebView's native networking when DNS works.
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, true));
+
+        // The fallback covers unresolved top-level pages and GET/HEAD resources.
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "HEAD", false, false));
-        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", false, true));
+
+        // Do not proxy unsupported methods or non-web schemes.
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "POST", true, false));
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("file", "GET", true, false));
     }
