@@ -51,8 +51,8 @@ public final class WarisatDnsResolver implements Dns {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] GOOGLE_DNS = new byte[] { 8, 8, 8, 8 };
     private static final byte[] LAN_DNS = new byte[] { (byte) 192, (byte) 168, 1, (byte) 254 };
-    private static final long SYSTEM_DNS_SUCCESS_TTL_MS = 20000L;
-    private static final long SYSTEM_DNS_FAILURE_TTL_MS = 4000L;
+    private static final long SYSTEM_DNS_SUCCESS_TTL_MS = 5000L;
+    private static final long SYSTEM_DNS_FAILURE_TTL_MS = 1500L;
 
     // Fixed-IP bootstrap keeps DoH usable even when the mobile carrier DNS fails.
     private static final OkHttpClient GOOGLE_DOH_CLIENT = createDohClient(
@@ -199,35 +199,37 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
 
-        // Primary: Google Public DNS over HTTPS, which avoids carrier UDP/53 blocking.
-        List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
-        if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
-
-        // Legacy UDP/53 to Google remains a transport fallback.
-        List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
-        if (!google.isEmpty()) return validateAnswers(google, host);
-
-        // Secondary: local LAN DNS, but only when this Wi-Fi route reaches it.
-        if (isLanDnsReachable()) {
-            List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
-            if (!lan.isEmpty()) return validateAnswers(lan, host);
-        }
-
-        // Tertiary: independent Cloudflare DoH for carrier or resolver failures.
+        // Reprendre l’ordre éprouvé de l’ancienne version WariSat :
+        // Cloudflare DoH (1.1.1.1), puis Google (8.8.8.8), le DNS LAN
+        // (192.168.1.254 uniquement si cette passerelle est joignable),
+        // et enfin le résolveur Android.
         List<InetAddress> cloudflareDoh = queryDoh(
             asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
         );
         if (!cloudflareDoh.isEmpty()) return validateAnswers(cloudflareDoh, host);
 
+        // Google DoH reste un second secours chiffré et indépendant.
+        List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
+        if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
+
+        // Compatibilité avec les anciens réseaux qui laissent passer UDP/53.
+        List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
+        if (!google.isEmpty()) return validateAnswers(google, host);
+
+        if (isLanDnsReachable()) {
+            List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
+            if (!lan.isEmpty()) return validateAnswers(lan, host);
+        }
+
         try {
             List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
             if (system != null && !system.isEmpty()) return validateAnswers(system, host);
         } catch (UnknownHostException ignored) {
-            // The Android resolver is the final fallback, not the primary resolver.
+            // Le DNS Android reste le dernier recours.
         }
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
-            + " (Google DoH/UDP, DNS local Wi-Fi, Cloudflare DoH, puis DNS Android).");
+            + " (Cloudflare DoH, Google DoH/UDP, DNS local Wi-Fi, puis DNS Android).");
     }
 
     private static final class SystemDnsProbe {
