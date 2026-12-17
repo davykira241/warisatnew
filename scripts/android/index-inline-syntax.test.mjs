@@ -316,6 +316,12 @@ test("Android WebView keeps native networking and applies WariSat DNS only when 
   assert.ok(patcher.includes("shouldBypassWarisatMediaProxy(request)"));
   assert.ok(patcher.includes("interceptMediaRequest(request)"));
   assert.ok(patcher.includes("interceptDnsFallbackRequest(request)"));
+  const dnsHookStart = patcher.indexOf("const dnsFallbackHook = [");
+  const dnsHookEnd = patcher.indexOf("inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor", dnsHookStart);
+  assert.ok(dnsHookStart >= 0 && dnsHookEnd > dnsHookStart, "The DNS fallback hook must be present in the Android patcher.");
+  assert.ok(patcher.slice(dnsHookStart, dnsHookEnd).includes("].join(String.fromCharCode(10));"),
+    "DNS fallback Java lines must be joined with real line breaks, not literal \\n text inside a Java comment.");
+
   assert.ok(patcher.includes("WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1"));
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(!browser.includes("addProxyHandler"));
