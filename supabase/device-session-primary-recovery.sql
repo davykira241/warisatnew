@@ -13,7 +13,19 @@ as $$
 declare
     v_user_id uuid := auth.uid();
     v_auth_session_id uuid := nullif(auth.jwt() ->> 'session_id', '')::uuid;
-    v_auth_time bigint := nullif(auth.jwt() ->> 'auth_time', '')::bigint;
+    v_auth_time bigint := coalesce(
+        nullif(auth.jwt() ->> 'auth_time', '')::bigint,
+        (
+            select max(nullif(method_row.value ->> 'timestamp', '')::bigint)
+              from pg_catalog.jsonb_array_elements(
+                  case
+                      when pg_catalog.jsonb_typeof(auth.jwt() -> 'amr') = 'array'
+                          then auth.jwt() -> 'amr'
+                      else '[]'::jsonb
+                  end
+              ) as method_row(value)
+        )
+    );
     v_primary public.device_sessions%rowtype;
     v_current public.device_sessions%rowtype;
     v_current_exists boolean := false;
