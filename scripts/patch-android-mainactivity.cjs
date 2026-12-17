@@ -455,6 +455,20 @@ for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest
     fs.copyFileSync(testTemplate, path.join(pluginTestRoot, testName));
 }
 
+ // Also run WariSat's DNS regression tests in the app module. The full third-party
+ // InAppBrowser test suite pulls extra Robolectric artifacts; the app module test
+ // keeps our DNS checks in CI without depending on those unrelated tests.
+const appDnsTestRoot = path.join(
+    root, 'android', 'app', 'src', 'test', 'java', ...pluginJavaPackage.split('.')
+);
+fs.mkdirSync(appDnsTestRoot, { recursive: true });
+const appDnsTestTemplate = path.join(root, 'scripts', 'android', 'WarisatDnsResolverTest.java');
+if (!fs.existsSync(appDnsTestTemplate)) {
+    throw new Error('Test DNS WariSat introuvable : WarisatDnsResolverTest.java');
+}
+fs.copyFileSync(appDnsTestTemplate, path.join(appDnsTestRoot, 'WarisatDnsResolverTest.java'));
+// WARISAT_APP_DNS_UNIT_TEST_V1
+
 // The plugin module needs the same OkHttp API used by Media3 for its scoped media interception.
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
 const okhttpDependency = "    implementation 'com.squareup.okhttp3:okhttp:4.12.0'";
