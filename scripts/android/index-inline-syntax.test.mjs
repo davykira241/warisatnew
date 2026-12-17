@@ -99,6 +99,7 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
 
   assert.ok(patcher.includes("WarisatDnsResolver.java"));
+  assert.ok(patcher.includes("android.permission.ACCESS_NETWORK_STATE"));
   assert.ok(patcher.includes("WarisatStreamProxy.java"));
   assert.ok(patcher.includes("WarisatDnsResolverTest.java"));
   assert.ok(patcher.includes("WARISAT_APP_DNS_UNIT_TEST_V1"));
@@ -115,6 +116,8 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(!resolver.includes("List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);"));
   assert.ok(resolver.includes("manager.getAllNetworks()"), "LAN DNS discovery must inspect Wi-Fi networks under an active VPN.");
   assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)"));
+  assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)"), "Do not mistake a VPN network for the physical Wi-Fi route.");
+  assert.ok(resolver.includes("DNS_TIMEOUT_MS = 1800"));
   assert.ok(resolver.includes("route.matches(router)"));
   assert.ok(resolver.includes("network.bindSocket(socket)"), "Router DNS UDP packets must be bound to the selected Wi-Fi network.");
   assert.ok(resolver.includes("isPublicAddress"));
