@@ -2651,7 +2651,7 @@
             clearInterval(deviceHeartbeatTimer);
             deviceHeartbeatTimer = null;
             currentSession = null;
-            setAndroidImmersiveMode(false);
+            setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');
             clearTimeout(inactivityTimer);
             clearInterval(subscriptionCheckTimer);
             subscriptionCheckTimer = null;
@@ -2677,41 +2677,10 @@
 
             if (supabaseClient) {
                 if (releaseDeviceSlot) {
-                    const { error: releaseError } = await supabaseClient.rpc('release_warisat_device', {
-                        p_device_id: getWarisatDeviceId()
-                    });
+                    const { error: releaseError } = await supabaseClient.rpc('release_warisat_device', { p_device_id: getWarisatDeviceId() });
                     if (releaseError) console.warn('Libération du créneau appareil impossible :', releaseError.message);
                 }
                 const { error } = await supabaseClient.auth.signOut({ scope: 'local' });
-                if (error) showToast('Déconnexion Supabase impossible : ' + error.message);
-            }
-        }
-            currentSession = null;
-            setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');
-            clearTimeout(inactivityTimer);
-            clearInterval(subscriptionCheckTimer);
-            subscriptionCheckTimer = null;
-            closeVypnDrawer();
-            closeTVSettingsDrawer();
-
-            void navigateTVUrl('about:blank');
-            void window.warisatDesktop?.destroyFilmView().catch(error => {
-                console.warn('Nettoyage de la vue Films à la déconnexion impossible :', error);
-            });
-
-            const passInput = document.getElementById('auth-password');
-            if (passInput) passInput.value = '';
-
-            document.getElementById('admin-panel')?.classList.add('hidden');
-            document.getElementById('admin-choice-modal')?.classList.add('hidden');
-            document.getElementById('tv-interface')?.classList.add('hidden');
-            document.getElementById('subscription-screen')?.classList.add('hidden');
-            document.getElementById('subscription-notice')?.classList.add('hidden');
-            document.getElementById('auth-screen')?.classList.remove('hidden');
-            setAuthMode('login');
-
-            if (supabaseClient) {
-                const { error } = await supabaseClient.auth.signOut();
                 if (error) showToast(`Déconnexion Supabase impossible : ${error.message}`);
             }
         }
