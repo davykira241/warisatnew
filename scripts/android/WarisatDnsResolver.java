@@ -250,7 +250,7 @@ public final class WarisatDnsResolver implements Dns {
             return;
         }
 
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = new DatagramSocket(null)) {
             // Bind only the configured LAN resolver query to the Wi-Fi network.
             // Google UDP keeps the operating system's normal selected network.
             if (network != null) network.bindSocket(socket);
