@@ -30,7 +30,9 @@ const activitySource = `package ${packageName};
 
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.SharedPreferences;
 import android.os.Build;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
@@ -45,10 +47,57 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.JSObject;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
 public class MainActivity extends BridgeActivity {
     private boolean immersiveRequested = false;
     private boolean barsRevealEventSent = false;
     private WarisatMediaPlayer warisatMediaPlayer;
+
+    private String getPersistentWarisatDeviceId(String legacyDeviceId) {
+        SharedPreferences preferences = getSharedPreferences(
+            "warisat_device_identity_v1",
+            MODE_PRIVATE
+        );
+        String storedId = preferences.getString("device_id", null);
+        if (isValidWarisatDeviceId(storedId)) return storedId;
+
+        // Preserve the UUID created by previous WariSat versions before moving
+        // identity out of WebView localStorage.
+        if (isValidWarisatDeviceId(legacyDeviceId)) {
+            preferences.edit().putString("device_id", legacyDeviceId).apply();
+            return legacyDeviceId;
+        }
+
+        // If WebView data was cleared or the app was installed as another build
+        // variant, derive a stable UUID from Android's app-signing-key-scoped ID.
+        String androidId = Settings.Secure.getString(
+            getContentResolver(),
+            Settings.Secure.ANDROID_ID
+        );
+        String deviceId;
+        if (androidId != null && !androidId.trim().isEmpty()
+            && !"9774d56d682e549c".equalsIgnoreCase(androidId)) {
+            deviceId = UUID.nameUUIDFromBytes(
+                ("warisat-android-device-v1:" + androidId).getBytes(StandardCharsets.UTF_8)
+            ).toString();
+        } else {
+            deviceId = UUID.randomUUID().toString();
+        }
+
+        preferences.edit().putString("device_id", deviceId).apply();
+        return deviceId;
+    }
+
+    private boolean isValidWarisatDeviceId(String value) {
+        if (value == null) return false;
+        try {
+            return UUID.fromString(value).toString().equalsIgnoreCase(value);
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -93,6 +142,11 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public boolean isAndroidTV() {
             return MainActivity.this.isAndroidTV();
+        }
+
+        @JavascriptInterface
+        public String getDeviceId(String legacyDeviceId) {
+            return MainActivity.this.getPersistentWarisatDeviceId(legacyDeviceId);
         }
 
         @JavascriptInterface
@@ -332,9 +386,10 @@ public class MainActivity extends BridgeActivity {
 }
 // WARISAT_IMMERSIVE_V1
 // WARISAT_MEDIA3_V1
+// WARISAT_DEVICE_ID_V1
 `;
 
-if (!currentSource.includes('WARISAT_MEDIA3_V1')) {
+if (!currentSource.includes('WARISAT_MEDIA3_V1') || !currentSource.includes('WARISAT_DEVICE_ID_V1')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
 }
 
