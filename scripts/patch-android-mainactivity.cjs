@@ -757,7 +757,7 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1')) {
         '                    }',
         '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1',
         ''
-    ].join('\\n');
+    ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor, dnsFallbackHook + dnsFallbackAnchor);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
