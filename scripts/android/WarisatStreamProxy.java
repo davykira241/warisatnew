@@ -369,7 +369,7 @@ public final class WarisatStreamProxy {
             headers, new ByteArrayInputStream(body));
     }
 
-    static boolean shouldAttemptDnsFallback(String scheme, String method,
+    public static boolean shouldAttemptDnsFallback(String scheme, String method,
         boolean mainFrame, boolean systemDnsResolved) {
         if (scheme == null || method == null) return false;
         String normalizedScheme = scheme.toLowerCase(Locale.ROOT);
