@@ -56,7 +56,8 @@ test("Android can explicitly recover its primary slot after an identity change",
   assert.ok(recoverySql.includes("interval '10 minutes'"));
   assert.ok(recoverySql.includes("v_primary.platform <> 'android'"));
   assert.ok(recoverySql.includes("v_current.platform <> 'android'"));
-  assert.ok(recoverySql.includes("re-key the old primary row instead of consuming a fourth device slot"));
+  assert.ok(recoverySql.includes("set device_id = p_device_id"));
+  assert.ok(recoverySql.includes("auth_session_id = v_auth_session_id"));
   assert.ok(recoverySql.includes("revoke all on function public.recover_warisat_primary_device(uuid) from public, anon"));
   assert.ok(recoverySql.includes("grant execute on function public.recover_warisat_primary_device(uuid) to authenticated"));
 });
