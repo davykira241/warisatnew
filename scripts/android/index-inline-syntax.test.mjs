@@ -298,7 +298,7 @@ test("Android phone and TV stay immersive without forcing phone landscape", () =
   assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
   assert.ok(!patcher.includes("enabled\n                    ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
-  assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
+  assert.ok(html.includes("const isAndroid = window.Capacitor?.getPlatform?.() === 'android';"));
   assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
 });
 
@@ -349,7 +349,7 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
   assert.ok(html.includes("function isAndroidTVDevice()"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
-  assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
+  assert.ok(html.includes("const isAndroid = window.Capacitor?.getPlatform?.() === 'android';"));
   assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
   assert.ok(html.includes('id="tv-menu-reveal"'));
   assert.ok(html.includes("revealButton.classList.remove('hidden', 'menu-reveal-idle')"));
