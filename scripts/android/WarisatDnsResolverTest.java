@@ -27,13 +27,16 @@ public final class WarisatDnsResolverTest {
     }
 
     @Test
-    public void usesWarisatDnsOnlyWhenAndroidCannotResolveTheHost() {
-        // Even top-level pages keep WebView's native networking when DNS works.
-        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+    public void alwaysUsesWarisatDnsForTopLevelNavigations() {
+        // A WebView/Chromium lookup can fail even when Java's Android resolver succeeds.
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", true, true));
+
+        // Subresources keep native networking when Android DNS resolves successfully.
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, true));
 
-        // The fallback covers unresolved top-level pages and GET/HEAD resources.
-        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, false));
+        // Unresolved HTTP(S) subresources still use WariSat DNS.
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", false, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "HEAD", false, false));
 
