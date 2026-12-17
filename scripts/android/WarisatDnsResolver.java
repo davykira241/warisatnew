@@ -36,11 +36,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * WariSat-scoped DNS policy for the native streaming proxy.
+ * WariSat-scoped DNS fallback for media and WebView requests that Android
+ * cannot resolve. Normal WebView traffic keeps the native Android network path.
  *
- * Order: Google Public DNS over HTTPS (8.8.8.8), Google UDP fallback, the
+ * Order: legacy Cloudflare DoH (1.1.1.1), Google DoH/UDP (8.8.8.8), the
  * configured LAN DNS (192.168.1.254) only on a reachable Wi-Fi route,
- * Cloudflare DoH as an independent fallback, then Android's configured resolver.
+ * then Android's configured resolver.
  *
  * Every answer is checked before it can be used for an outbound connection.
  */
