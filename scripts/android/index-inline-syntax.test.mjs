@@ -117,6 +117,8 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(resolver.includes("manager.getAllNetworks()"), "LAN DNS discovery must inspect Wi-Fi networks under an active VPN.");
   assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)"));
   assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)"), "Do not mistake a VPN network for the physical Wi-Fi route.");
+  assert.ok(resolver.includes("Network vpnWifiFallback = null"));
+  assert.ok(resolver.includes("return vpnWifiFallback;"), "When Android exposes Wi-Fi only through a VPN network, still attempt the LAN DNS as a last resort.");
   assert.ok(resolver.includes("DNS_TIMEOUT_MS = 1800"));
   assert.ok(resolver.includes("route.matches(router)"));
   assert.ok(resolver.includes("network.bindSocket(socket)"), "Router DNS UDP packets must be bound to the selected Wi-Fi network.");
