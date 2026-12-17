@@ -113,7 +113,10 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
     "Google DoH/UDP must be tried before LAN DNS 192.168.1.254");
   assert.ok(!resolver.includes("cloudflare-dns.com"));
   assert.ok(!resolver.includes("List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);"));
-  assert.ok(resolver.includes("route.isDefaultRoute() && router.equals(route.getGateway())"));
+  assert.ok(resolver.includes("manager.getAllNetworks()"), "LAN DNS discovery must inspect Wi-Fi networks under an active VPN.");
+  assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)"));
+  assert.ok(resolver.includes("route.matches(router)"));
+  assert.ok(resolver.includes("network.bindSocket(socket)"), "Router DNS UDP packets must be bound to the selected Wi-Fi network.");
   assert.ok(resolver.includes("isPublicAddress"));
   assert.ok(streamProxy.includes("new InetSocketAddress(LOOPBACK, 0)"));
   assert.ok(streamProxy.includes("Proxy.Type.HTTP"));
