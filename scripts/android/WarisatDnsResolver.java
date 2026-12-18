@@ -265,7 +265,7 @@ public final class WarisatDnsResolver implements Dns {
         long now = android.os.SystemClock.elapsedRealtime();
         for (String key : resolvedDnsCache.keySet()) {
             DnsCacheEntry entry = resolvedDnsCache.get(key);
-            if (!isDnsCacheEntryValid(entry, now)) {
+            if (entry != null && !isDnsCacheEntryValid(entry, now)) {
                 resolvedDnsCache.remove(key, entry);
             }
         }
