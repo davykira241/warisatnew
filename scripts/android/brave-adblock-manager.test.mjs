@@ -113,3 +113,30 @@ test("Android refuses to claim Brave is ready when the JNI bridge is missing", a
   await assert.rejects(manager.initialize(), /pont JNI/);
   assert.equal(manager.getStatus().ready, false);
 });
+
+test("Android TV à mémoire limitée plafonne le téléchargement simultané des listes Brave", async () => {
+  const originalFetch = globalThis.fetch;
+  let active = 0;
+  let maximumActive = 0;
+  globalThis.fetch = async url => {
+    active += 1;
+    maximumActive = Math.max(maximumActive, active);
+    await new Promise(resolve => setTimeout(resolve, 4));
+    active -= 1;
+    return {
+      ok: true,
+      text: async () => String(url).includes(BRAVE_RESOURCES_URL) ? "[]" : String(url)
+    };
+  };
+  try {
+    const manager = new BraveAdblockManager({
+      nativeBridge: new FakeNativeBrave(),
+      fetchConcurrency: () => 2
+    });
+    await manager.initialize({ options: { ads: true, trackers: true } });
+    assert.ok(maximumActive <= 2, `Concurrence mesurée : ${maximumActive}`);
+    assert.equal(manager.getStatus().ready, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
