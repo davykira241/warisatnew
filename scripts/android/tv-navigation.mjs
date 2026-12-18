@@ -147,7 +147,7 @@ export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
         '  const focusStyleId = "warisat-tv-navigation-focus-style";',
         '  if (!document.getElementById(focusStyleId)) { const style = document.createElement("style"); style.id = focusStyleId; style.textContent = ".warisat-tv-focused{outline:3px solid #f4c95d!important;outline-offset:3px!important;border-radius:7px!important;box-shadow:0 0 0 4px rgba(244,201,93,.18)!important}"; (document.head || document.documentElement).appendChild(style); }',
         '  const markFocus = element => { document.querySelector(".warisat-tv-focused")?.classList.remove("warisat-tv-focused"); element?.classList?.add("warisat-tv-focused"); };',
-        '  const active = document.activeElement || document.body;
+        '  const active = document.activeElement || document.body;',
         '  const editing = active?.matches?.("input, textarea, select, [contenteditable=true]") || active?.isContentEditable;',
         '  if (editing) return true;',
         '  if (key.startsWith("Media")) { const video = document.querySelector("video"); if (video) { if (key === "MediaPlay" || (key === "MediaPlayPause" && video.paused)) void video.play().catch(() => {}); else if (key === "MediaPause" || key === "MediaStop" || key === "MediaPlayPause") video.pause(); if (key === "MediaStop") { try { video.currentTime = 0; } catch (_) {} } } return true; }',
