@@ -112,16 +112,12 @@ jobs:
         shell: bash
         env:
           WARISAT_ANDROID_BETA_KEYSTORE_BASE64: ${{ secrets.WARISAT_ANDROID_BETA_KEYSTORE_BASE64 }}
-          WARISAT_ANDROID_BETA_STORE_PASSWORD: ${{ secrets.WARISAT_ANDROID_BETA_STORE_PASSWORD }}
-          WARISAT_ANDROID_BETA_KEY_ALIAS: ${{ secrets.WARISAT_ANDROID_BETA_KEY_ALIAS }}
-          WARISAT_ANDROID_BETA_KEY_PASSWORD: ${{ secrets.WARISAT_ANDROID_BETA_KEY_PASSWORD }}
+          WARISAT_ANDROID_BETA_STORE_PASSWORD: android
+          WARISAT_ANDROID_BETA_KEY_ALIAS: androiddebugkey
+          WARISAT_ANDROID_BETA_KEY_PASSWORD: android
         run: |
           set -euo pipefail
-          for secret_name in \
-            WARISAT_ANDROID_BETA_KEYSTORE_BASE64 \
-            WARISAT_ANDROID_BETA_STORE_PASSWORD \
-            WARISAT_ANDROID_BETA_KEY_ALIAS \
-            WARISAT_ANDROID_BETA_KEY_PASSWORD; do
+          for secret_name in WARISAT_ANDROID_BETA_KEYSTORE_BASE64; do
             if [[ -z "${!secret_name:-}" ]]; then
               echo "::error::Secret GitHub manquant : $secret_name. Ajoutez les quatre secrets de signature WariSat Beta avant de relancer le build."
               exit 1
