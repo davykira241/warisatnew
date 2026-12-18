@@ -8,10 +8,10 @@
     "build:brave-native": "node scripts/build-brave-android-native.cjs",
     "build:android": "npm run build:brave-native && node scripts/build-android.cjs",
     "android:add": "npx cap add android",
-    "android:sync": "npm run build:android && npx cap sync android && node scripts/patch-android-mainactivity.cjs && node scripts/install-brave-native-android.cjs",
+    "android:sync": "npm run build:android && npx cap sync android && node scripts/patch-android-mainactivity.cjs && node scripts/install-brave-native-android.cjs && node scripts/configure-android-beta-signing.cjs",
     "android:open": "npx cap open android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
-    "test:android": "node --check scripts/patch-android-mainactivity.cjs && node --check scripts/install-brave-native-android.cjs && node --test scripts/android/*.test.mjs",
+    "test:android": "node --check scripts/patch-android-mainactivity.cjs && node --check scripts/configure-android-beta-signing.cjs && node --check scripts/install-brave-native-android.cjs && node --test scripts/android/*.test.mjs",
     "test:brave-native": "cargo test --manifest-path brave-adblock-android/Cargo.toml --locked"
   },
   "dependencies": {
