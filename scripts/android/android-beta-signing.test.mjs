@@ -21,23 +21,24 @@ android {
 }
 `;
 
-test("Beta signing uses environment variables and overrides only the debug signing config", () => {
+test("WariSat debug signing uses the supplied keystore filename and reads local or CI credentials", () => {
   const configured = configureGradle(capacitorGradleTemplate);
-  assert.ok(configured.includes("storeFile file(System.getenv('WARISAT_ANDROID_BETA_KEYSTORE_PATH'))"));
-  assert.ok(configured.includes("storePassword System.getenv('WARISAT_ANDROID_BETA_STORE_PASSWORD')"));
-  assert.ok(configured.includes("keyAlias System.getenv('WARISAT_ANDROID_BETA_KEY_ALIAS')"));
-  assert.ok(configured.includes("keyPassword System.getenv('WARISAT_ANDROID_BETA_KEY_PASSWORD')"));
+  assert.ok(configured.includes('storeFile = file("warisat-debug.keystore")'));
+  assert.ok(configured.includes("System.getenv('WARISAT_ANDROID_BETA_STORE_PASSWORD') ?: warisatBetaSigningProperties.getProperty('storePassword')"));
+  assert.ok(configured.includes("System.getenv('WARISAT_ANDROID_BETA_KEY_ALIAS') ?: warisatBetaSigningProperties.getProperty('keyAlias')"));
+  assert.ok(configured.includes("System.getenv('WARISAT_ANDROID_BETA_KEY_PASSWORD') ?: warisatBetaSigningProperties.getProperty('keyPassword')"));
   assert.ok(configured.includes("debug {\n            signingConfig signingConfigs.warisatBeta"));
   assert.ok(configured.includes("release {\n            minifyEnabled false"));
+  assert.ok(configured.includes('rootProject.file("warisat-beta-signing.properties")'));
   assert.ok(configured.includes("// WARISAT_BETA_STABLE_DEBUG_SIGNING_V1"));
 });
 
-test("Beta signing patch is idempotent", () => {
+test("WariSat debug signing patch is idempotent", () => {
   const once = configureGradle(capacitorGradleTemplate);
   assert.equal(configureGradle(once), once);
 });
 
-test("Beta signing patch fails safely when the generated Capacitor Gradle template changes", () => {
+test("WariSat debug signing patch fails safely when the generated Capacitor Gradle template changes", () => {
   assert.throws(
     () => configureGradle("android {\n    buildTypes {\n        debug { }\n        release { }\n    }\n}"),
     /Structure Gradle inattendue/
