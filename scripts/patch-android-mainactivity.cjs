@@ -610,6 +610,27 @@ if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_PAGE_START_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
+// Re-apply mixed-content permission at the very beginning of every page start,
+// before the plugin's superclass callback and before page media requests can race.
+if (!inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1')) {
+    const pageStartedMethod = 'public void onPageStarted(WebView view, String url, Bitmap favicon) {';
+    if (!inAppBrowserDialog.includes(pageStartedMethod)) {
+        throw new Error('Callback onPageStarted introuvable pour appliquer le mode mixed-content avant la navigation.');
+    }
+    const earlyMixedContentCapture = [
+        '',
+        '                    if (view != null) {',
+        '                        view.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);',
+        '                    }',
+        '                    // WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1'
+    ].join(String.fromCharCode(10));
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        pageStartedMethod,
+        pageStartedMethod + earlyMixedContentCapture
+    );
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
 // Keep the context current for SPA history changes as well.
 if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_HISTORY_V1')) {
     const historyMethod = 'public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {';
@@ -901,6 +922,29 @@ if (inAppBrowserDialog.includes(compatibilityMixedContentSetting)) {
 }
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_FINAL_V1')) {
+    const finalMixedContentAnchor = '        _webView.setBackgroundColor(backgroundColor);';
+    if (!inAppBrowserDialog.includes(finalMixedContentAnchor)) {
+        throw new Error('Point de réapplication mixed-content final introuvable après les options du navigateur.');
+    }
+    const finalMixedContent = [
+        '        // Reassert after all plugin-specific WebSettings options, including Google Pay.',
+        '        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);',
+        '        // WARISAT_MIXED_CONTENT_FINAL_V1',
+        ''
+    ].join(String.fromCharCode(10));
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        finalMixedContentAnchor,
+        finalMixedContent + finalMixedContentAnchor
+    );
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_FINAL_V1')
+    || !inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1')) {
+    throw new Error('Le réglage mixed-content final n’a pas été appliqué avant le chargement des médias.');
+}
 if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     const viewportMarker = '        // WARISAT_VIEWPORT_MIXED_V1';
     if (!inAppBrowserDialog.includes(viewportMarker)) {
