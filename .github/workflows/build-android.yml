@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android-tv-beta
+      - tv-smart-only
   pull_request:
     branches:
       - android-tv-beta
@@ -13,7 +14,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: warisat-android-tv-beta-build
+  group: warisat-android-tv-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -107,6 +108,45 @@ jobs:
 
       - name: Install Brave JNI bridge and native libraries
         run: node scripts/install-brave-native-android.cjs
+
+      - name: Configure persistent WariSat Beta debug signing
+        shell: bash
+        env:
+          WARISAT_ANDROID_BETA_KEYSTORE_BASE64: ${{ secrets.WARISAT_ANDROID_BETA_KEYSTORE_BASE64 }}
+          WARISAT_ANDROID_BETA_STORE_PASSWORD: android
+          WARISAT_ANDROID_BETA_KEY_ALIAS: androiddebugkey
+          WARISAT_ANDROID_BETA_KEY_PASSWORD: android
+        run: |
+          set -euo pipefail
+          for secret_name in WARISAT_ANDROID_BETA_KEYSTORE_BASE64; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "::error::Secret GitHub manquant : $secret_name. Ajoutez le secret WARISAT_ANDROID_BETA_KEYSTORE_BASE64 avant de relancer le build."
+              exit 1
+            fi
+          done
+
+          KEYSTORE_PATH="$RUNNER_TEMP/warisat-debug.keystore"
+          printf '%s' "$WARISAT_ANDROID_BETA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          if [[ ! -s "$KEYSTORE_PATH" ]]; then
+            echo "::error::Le fichier keystore Beta décodé est vide."
+            exit 1
+          fi
+          keytool -list -v -keystore "$KEYSTORE_PATH" \
+            -storepass "$WARISAT_ANDROID_BETA_STORE_PASSWORD" \
+            -alias "$WARISAT_ANDROID_BETA_KEY_ALIAS" > "$RUNNER_TEMP/warisat-debug-certificate.txt"
+          grep -F "F2:C2:14:AE:8A:28:70:5A:27:37:20:96:C5:B9:B4:2C:E8:31:13:F5" "$RUNNER_TEMP/warisat-debug-certificate.txt" >/dev/null
+          grep -F "AD:AA:F2:3B:9F:B8:FF:C4:F3:15:83:6F:28:D0:B9:4D:96:08:4F:7A:5B:9F:0C:B3:C2:E3:06:E6:5B:7A:4F:34" "$RUNNER_TEMP/warisat-debug-certificate.txt" >/dev/null
+
+          export WARISAT_ANDROID_BETA_KEYSTORE_PATH="$KEYSTORE_PATH"
+          node scripts/configure-android-beta-signing.cjs
+
+          {
+            echo "WARISAT_ANDROID_BETA_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "WARISAT_ANDROID_BETA_STORE_PASSWORD=$WARISAT_ANDROID_BETA_STORE_PASSWORD"
+            echo "WARISAT_ANDROID_BETA_KEY_ALIAS=$WARISAT_ANDROID_BETA_KEY_ALIAS"
+            echo "WARISAT_ANDROID_BETA_KEY_PASSWORD=$WARISAT_ANDROID_BETA_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Test native Android DNS and anti-SSRF policy
         shell: bash
