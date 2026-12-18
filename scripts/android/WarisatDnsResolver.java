@@ -49,6 +49,10 @@ public final class WarisatDnsResolver implements Dns {
     private static final int DNS_PORT = 53;
     private static final int DNS_TIMEOUT_MS = 1800;
     private static final int MAX_PACKET_SIZE = 4096;
+    // Keep successful answers briefly to avoid repeating DoH/UDP handshakes
+    // for consecutive connections to the same stream/CDN host.
+    private static final long DNS_CACHE_TTL_MS = 15_000L;
+    private static final int DNS_CACHE_MAX_ENTRIES = 256;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] GOOGLE_DNS = new byte[] { 8, 8, 8, 8 };
     private static final byte[] LAN_DNS = new byte[] { (byte) 192, (byte) 168, 1, (byte) 254 };
@@ -65,6 +69,8 @@ public final class WarisatDnsResolver implements Dns {
     );
     private final Context context;
     private final ConcurrentHashMap<String, SystemDnsProbe> systemDnsProbeCache =
+        new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DnsCacheEntry> resolvedDnsCache =
         new ConcurrentHashMap<>();
 
     public WarisatDnsResolver(Context context) {
@@ -192,15 +198,24 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
 
+        String cacheKey = asciiHost.toLowerCase(java.util.Locale.ROOT);
+        long cacheNow = android.os.SystemClock.elapsedRealtime();
+        DnsCacheEntry cached = resolvedDnsCache.get(cacheKey);
+        if (isDnsCacheEntryValid(cached, cacheNow)) {
+            // Revalidate cached values as a defence-in-depth check before connecting.
+            return validateAnswers(cached.addresses, host);
+        }
+        if (cached != null) resolvedDnsCache.remove(cacheKey, cached);
+
         // Ordre DNS WariSat demandé : Google en premier, puis uniquement
         // le DNS du routeur 192.168.1.254 lorsqu'il est joignable en Wi-Fi.
         // Google DoH (bootstrappé par 8.8.8.8) puis Google UDP/53.
         List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
-        if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
+        if (!googleDoh.isEmpty()) return validateAndCacheAnswers(cacheKey, host, googleDoh);
 
         // Compatibilité avec les anciens réseaux qui laissent passer UDP/53.
         List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
-        if (!google.isEmpty()) return validateAnswers(google, host);
+        if (!google.isEmpty()) return validateAndCacheAnswers(cacheKey, host, google);
 
         // Android may report a VPN as the active network even while Wi-Fi is
         // connected underneath it. Find the actual Wi-Fi Network that can route
@@ -210,7 +225,7 @@ public final class WarisatDnsResolver implements Dns {
             List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost, lanNetwork);
             if (!lan.isEmpty()) {
                 android.util.Log.i("WariSat-DNS", "Réponse DNS obtenue via le routeur Wi-Fi 192.168.1.254 pour " + host);
-                return validateAnswers(lan, host);
+                return validateAndCacheAnswers(cacheKey, host, lan);
             }
             android.util.Log.w("WariSat-DNS", "Le DNS du routeur 192.168.1.254 n'a pas répondu pour " + host);
         } else {
@@ -219,6 +234,50 @@ public final class WarisatDnsResolver implements Dns {
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
             + " (Google DoH/UDP, puis DNS local Wi-Fi 192.168.1.254).");
+    }
+
+    static final class DnsCacheEntry {
+        final List<InetAddress> addresses;
+        final long expiresAtElapsedRealtime;
+
+        DnsCacheEntry(List<InetAddress> addresses, long expiresAtElapsedRealtime) {
+            this.addresses = addresses;
+            this.expiresAtElapsedRealtime = expiresAtElapsedRealtime;
+        }
+    }
+
+    static boolean isDnsCacheEntryValid(DnsCacheEntry entry, long nowElapsedRealtime) {
+        return entry != null && entry.addresses != null && !entry.addresses.isEmpty()
+            && entry.expiresAtElapsedRealtime > nowElapsedRealtime;
+    }
+
+    private List<InetAddress> validateAndCacheAnswers(String cacheKey, String hostname,
+        List<InetAddress> answers) throws UnknownHostException {
+        List<InetAddress> safe = validateAnswers(answers, hostname);
+        List<InetAddress> immutable = java.util.Collections.unmodifiableList(new ArrayList<>(safe));
+        long expiresAt = android.os.SystemClock.elapsedRealtime() + DNS_CACHE_TTL_MS;
+        resolvedDnsCache.put(cacheKey, new DnsCacheEntry(immutable, expiresAt));
+        trimResolvedDnsCache();
+        return safe;
+    }
+
+    private void trimResolvedDnsCache() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (String key : resolvedDnsCache.keySet()) {
+            DnsCacheEntry entry = resolvedDnsCache.get(key);
+            if (!isDnsCacheEntryValid(entry, now)) {
+                resolvedDnsCache.remove(key, entry);
+            }
+        }
+        while (resolvedDnsCache.size() > DNS_CACHE_MAX_ENTRIES) {
+            String keyToEvict = null;
+            for (String key : resolvedDnsCache.keySet()) {
+                keyToEvict = key;
+                break;
+            }
+            if (keyToEvict == null) break;
+            resolvedDnsCache.remove(keyToEvict);
+        }
     }
 
     private static final class SystemDnsProbe {
