@@ -30,7 +30,9 @@ const activitySource = `package ${packageName};
 
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.SharedPreferences;
 import android.os.Build;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
@@ -45,18 +47,65 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.JSObject;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
 public class MainActivity extends BridgeActivity {
     private boolean immersiveRequested = false;
     private boolean barsRevealEventSent = false;
+    private boolean loginScreenVisible = false;
     private WarisatMediaPlayer warisatMediaPlayer;
+
+    private String getPersistentWarisatDeviceId(String legacyDeviceId) {
+        SharedPreferences preferences = getSharedPreferences(
+            "warisat_device_identity_v1",
+            MODE_PRIVATE
+        );
+        String storedId = preferences.getString("device_id", null);
+        if (isValidWarisatDeviceId(storedId)) return storedId;
+
+        // Preserve the UUID created by previous WariSat versions before moving
+        // identity out of WebView localStorage.
+        if (isValidWarisatDeviceId(legacyDeviceId)) {
+            preferences.edit().putString("device_id", legacyDeviceId).apply();
+            return legacyDeviceId;
+        }
+
+        // If WebView data was cleared or the app was installed as another build
+        // variant, derive a stable UUID from Android's app-signing-key-scoped ID.
+        String androidId = Settings.Secure.getString(
+            getContentResolver(),
+            Settings.Secure.ANDROID_ID
+        );
+        String deviceId;
+        if (androidId != null && !androidId.trim().isEmpty()
+            && !"9774d56d682e549c".equalsIgnoreCase(androidId)) {
+            deviceId = UUID.nameUUIDFromBytes(
+                ("warisat-android-device-v1:" + androidId).getBytes(StandardCharsets.UTF_8)
+            ).toString();
+        } else {
+            deviceId = UUID.randomUUID().toString();
+        }
+
+        preferences.edit().putString("device_id", deviceId).apply();
+        return deviceId;
+    }
+
+    private boolean isValidWarisatDeviceId(String value) {
+        if (value == null) return false;
+        try {
+            return UUID.fromString(value).toString().equalsIgnoreCase(value);
+        } catch (IllegalArgumentException error) {
+            return false;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (isAndroidTV()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        }
+        // Start in landscape until the WebView confirms that the login screen is visible.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebSettings hostWebSettings = getBridge().getWebView().getSettings();
@@ -80,8 +129,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         installSystemBarsRevealListener();
-        // Téléphone, tablette et Android TV démarrent tous en plein écran bord à bord.
-        // L'orientation reste libre sur mobile ; seule Android TV est forcée en paysage.
+        // Keep the app immersive; orientation is managed separately from fullscreen state.
         setImmersiveMode(true);
     }
 
@@ -96,8 +144,18 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String getDeviceId(String legacyDeviceId) {
+            return MainActivity.this.getPersistentWarisatDeviceId(legacyDeviceId);
+        }
+
+        @JavascriptInterface
         public void setImmersive(boolean enabled) {
             runOnUiThread(() -> setImmersiveMode(enabled));
+        }
+
+        @JavascriptInterface
+        public void setLoginScreenOrientation(boolean loginVisible) {
+            runOnUiThread(() -> setLoginScreenOrientationInternal(loginVisible));
         }
     }
 
@@ -148,14 +206,28 @@ public class MainActivity extends BridgeActivity {
         immersiveRequested = enabled;
         barsRevealEventSent = false;
 
-        if (isAndroidTV()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        applySystemBarsMode();
+    }
+
+    private void setLoginScreenOrientationInternal(boolean loginVisible) {
+        loginScreenVisible = loginVisible;
+        applyWarisatOrientation();
+    }
+
+    private void applyWarisatOrientation() {
+        // Android TV is always landscape. On phones/tablets, only the login screen
+        // may follow the sensor into portrait; every authenticated/app screen is landscape.
+        if (isAndroidTV() || !loginScreenVisible) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         } else {
-            // Le plein écran ne doit jamais verrouiller un téléphone en paysage.
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         }
+    }
 
-        applySystemBarsMode();
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyWarisatOrientation();
     }
 
     private void applySystemBarsMode() {
@@ -332,9 +404,10 @@ public class MainActivity extends BridgeActivity {
 }
 // WARISAT_IMMERSIVE_V1
 // WARISAT_MEDIA3_V1
+// WARISAT_DEVICE_ID_V1
 `;
 
-if (!currentSource.includes('WARISAT_MEDIA3_V1')) {
+if (!currentSource.includes('WARISAT_MEDIA3_V1') || !currentSource.includes('WARISAT_DEVICE_ID_V1')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
 }
 
@@ -455,6 +528,20 @@ for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest
     fs.copyFileSync(testTemplate, path.join(pluginTestRoot, testName));
 }
 
+ // Also run WariSat's DNS regression tests in the app module. The full third-party
+ // InAppBrowser test suite pulls extra Robolectric artifacts; the app module test
+ // keeps our DNS checks in CI without depending on those unrelated tests.
+const appDnsTestRoot = path.join(
+    root, 'android', 'app', 'src', 'test', 'java', ...pluginJavaPackage.split('.')
+);
+fs.mkdirSync(appDnsTestRoot, { recursive: true });
+const appDnsTestTemplate = path.join(root, 'scripts', 'android', 'WarisatDnsResolverTest.java');
+if (!fs.existsSync(appDnsTestTemplate)) {
+    throw new Error('Test DNS WariSat introuvable : WarisatDnsResolverTest.java');
+}
+fs.copyFileSync(appDnsTestTemplate, path.join(appDnsTestRoot, 'WarisatDnsResolverTest.java'));
+// WARISAT_APP_DNS_UNIT_TEST_V1
+
 // The plugin module needs the same OkHttp API used by Media3 for its scoped media interception.
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
 const okhttpDependency = "    implementation 'com.squareup.okhttp3:okhttp:4.12.0'";
@@ -520,6 +607,27 @@ if (!inAppBrowserDialog.includes('WARISAT_REQUEST_INITIATOR_PAGE_START_V1')) {
         '                    // WARISAT_REQUEST_INITIATOR_PAGE_START_V1'
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.slice(0, insertAt) + capture + inAppBrowserDialog.slice(insertAt);
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+// Re-apply mixed-content permission at the very beginning of every page start,
+// before the plugin's superclass callback and before page media requests can race.
+if (!inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1')) {
+    const pageStartedMethod = 'public void onPageStarted(WebView view, String url, Bitmap favicon) {';
+    if (!inAppBrowserDialog.includes(pageStartedMethod)) {
+        throw new Error('Callback onPageStarted introuvable pour appliquer le mode mixed-content avant la navigation.');
+    }
+    const earlyMixedContentCapture = [
+        '',
+        '                    if (view != null) {',
+        '                        view.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);',
+        '                    }',
+        '                    // WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1'
+    ].join(String.fromCharCode(10));
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        pageStartedMethod,
+        pageStartedMethod + earlyMixedContentCapture
+    );
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
@@ -657,6 +765,32 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V3')) {
 }
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+
+// Migrate old builds where the DNS hook was joined with the literal "\\n".
+// That made the entire generated block part of a Java // comment, so the
+// marker existed even though no DNS interception code could execute.
+const legacyDnsHookStart = '                    // Main-frame GET/HEAD and unresolved resources use WariSat DNS.';
+const legacyDnsHookMarker = '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1';
+const mediaDnsAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
+const legacyDnsStartIndex = inAppBrowserDialog.indexOf(legacyDnsHookStart);
+const legacyDnsMarkerIndex = legacyDnsStartIndex < 0
+    ? -1
+    : inAppBrowserDialog.indexOf(legacyDnsHookMarker, legacyDnsStartIndex);
+const legacyMediaAnchorIndex = legacyDnsMarkerIndex < 0
+    ? -1
+    : inAppBrowserDialog.indexOf(mediaDnsAnchor, legacyDnsMarkerIndex);
+if (legacyDnsStartIndex >= 0 && legacyDnsMarkerIndex > legacyDnsStartIndex
+    && legacyMediaAnchorIndex > legacyDnsMarkerIndex) {
+    const legacyDnsBlock = inAppBrowserDialog.slice(legacyDnsStartIndex, legacyMediaAnchorIndex);
+    if (legacyDnsBlock.includes(String.fromCharCode(92) + 'n')) {
+        // Remove only the malformed single-line insertion. The media anchor is
+        // retained so the corrected, real-newline block can be inserted below.
+        inAppBrowserDialog = inAppBrowserDialog.slice(0, legacyDnsStartIndex)
+            + inAppBrowserDialog.slice(legacyMediaAnchorIndex);
+        fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+    }
+}
+
 if (!inAppBrowserDialog.includes('WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1')) {
     const dnsFallbackAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
     if (!inAppBrowserDialog.includes(dnsFallbackAnchor)) {
@@ -670,9 +804,22 @@ if (!inAppBrowserDialog.includes('WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1')) {
         '                    }',
         '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1',
         ''
-    ].join('\\n');
+    ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor, dnsFallbackHook + dnsFallbackAnchor);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+// Fail the Android patch immediately if the DNS hook is missing or collapsed into a Java // comment.
+inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+const activeDnsFallbackHook = [
+    '                    if (!shouldBypassWarisatMediaProxy(request)) {',
+    '                        WebResourceResponse dnsFallbackResponse = WarisatStreamProxy.getInstance(view.getContext()).interceptDnsFallbackRequest(request);',
+    '                        if (dnsFallbackResponse != null) return dnsFallbackResponse;',
+    '                    }',
+    '                    // WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1'
+].join(String.fromCharCode(10));
+if (!inAppBrowserDialog.includes(activeDnsFallbackHook)) {
+    throw new Error('Le secours DNS n’a pas été injecté comme code Java actif dans shouldInterceptRequest.');
 }
 
 if (!inAppBrowserDialog.includes('WARISAT_MEDIA_PROXY_BYPASS_V1')) {
@@ -775,6 +922,29 @@ if (inAppBrowserDialog.includes(compatibilityMixedContentSetting)) {
 }
 
 inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_FINAL_V1')) {
+    const finalMixedContentAnchor = '        _webView.setBackgroundColor(backgroundColor);';
+    if (!inAppBrowserDialog.includes(finalMixedContentAnchor)) {
+        throw new Error('Point de réapplication mixed-content final introuvable après les options du navigateur.');
+    }
+    const finalMixedContent = [
+        '        // Reassert after all plugin-specific WebSettings options, including Google Pay.',
+        '        _webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);',
+        '        // WARISAT_MIXED_CONTENT_FINAL_V1',
+        ''
+    ].join(String.fromCharCode(10));
+    inAppBrowserDialog = inAppBrowserDialog.replace(
+        finalMixedContentAnchor,
+        finalMixedContent + finalMixedContentAnchor
+    );
+    fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
+}
+
+inAppBrowserDialog = fs.readFileSync(inAppBrowserDialogPath, 'utf8');
+if (!inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_FINAL_V1')
+    || !inAppBrowserDialog.includes('WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1')) {
+    throw new Error('Le réglage mixed-content final n’a pas été appliqué avant le chargement des médias.');
+}
 if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     const viewportMarker = '        // WARISAT_VIEWPORT_MIXED_V1';
     if (!inAppBrowserDialog.includes(viewportMarker)) {
@@ -800,4 +970,4 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-console.log('MainActivity configurée : affichage plein écran bord à bord sur Android, orientation mobile libre et Android TV en paysage.');
+console.log('MainActivity configurée : portrait autorisé uniquement sur la connexion mobile ; application et Android TV en paysage.');

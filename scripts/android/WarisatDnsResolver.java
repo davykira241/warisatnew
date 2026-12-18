@@ -36,23 +36,28 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * WariSat-scoped DNS policy for the native streaming proxy.
+ * WariSat-scoped DNS fallback for media and WebView requests that Android
+ * cannot resolve. Normal WebView traffic keeps the native Android network path.
  *
- * Order: Google Public DNS over HTTPS (8.8.8.8), Google UDP fallback, the
- * configured LAN DNS (192.168.1.254) only on a reachable Wi-Fi route,
- * Cloudflare DoH as an independent fallback, then Android's configured resolver.
+ * Order: Google DNS first (DoH via dns.google, then UDP/53 to 8.8.8.8),
+ * followed only by the configured LAN DNS (192.168.1.254) when its Wi-Fi
+ * route is reachable. No Cloudflare or Android-system DNS fallback is used.
  *
  * Every answer is checked before it can be used for an outbound connection.
  */
 public final class WarisatDnsResolver implements Dns {
     private static final int DNS_PORT = 53;
-    private static final int DNS_TIMEOUT_MS = 850;
+    private static final int DNS_TIMEOUT_MS = 1800;
     private static final int MAX_PACKET_SIZE = 4096;
+    // Keep successful answers briefly to avoid repeating DoH/UDP handshakes
+    // for consecutive connections to the same stream/CDN host.
+    private static final long DNS_CACHE_TTL_MS = 15_000L;
+    private static final int DNS_CACHE_MAX_ENTRIES = 256;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] GOOGLE_DNS = new byte[] { 8, 8, 8, 8 };
     private static final byte[] LAN_DNS = new byte[] { (byte) 192, (byte) 168, 1, (byte) 254 };
-    private static final long SYSTEM_DNS_SUCCESS_TTL_MS = 20000L;
-    private static final long SYSTEM_DNS_FAILURE_TTL_MS = 4000L;
+    private static final long SYSTEM_DNS_SUCCESS_TTL_MS = 5000L;
+    private static final long SYSTEM_DNS_FAILURE_TTL_MS = 1500L;
 
     // Fixed-IP bootstrap keeps DoH usable even when the mobile carrier DNS fails.
     private static final OkHttpClient GOOGLE_DOH_CLIENT = createDohClient(
@@ -62,16 +67,10 @@ public final class WarisatDnsResolver implements Dns {
             new byte[] { 8, 8, 4, 4 }
         }
     );
-    private static final OkHttpClient CLOUDFLARE_DOH_CLIENT = createDohClient(
-        "cloudflare-dns.com",
-        new byte[][] {
-            new byte[] { 1, 1, 1, 1 },
-            new byte[] { 1, 0, 0, 1 }
-        }
-    );
-
     private final Context context;
     private final ConcurrentHashMap<String, SystemDnsProbe> systemDnsProbeCache =
+        new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DnsCacheEntry> resolvedDnsCache =
         new ConcurrentHashMap<>();
 
     public WarisatDnsResolver(Context context) {
@@ -199,35 +198,86 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
 
-        // Primary: Google Public DNS over HTTPS, which avoids carrier UDP/53 blocking.
-        List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
-        if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
-
-        // Legacy UDP/53 to Google remains a transport fallback.
-        List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
-        if (!google.isEmpty()) return validateAnswers(google, host);
-
-        // Secondary: local LAN DNS, but only when this Wi-Fi route reaches it.
-        if (isLanDnsReachable()) {
-            List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
-            if (!lan.isEmpty()) return validateAnswers(lan, host);
+        String cacheKey = asciiHost.toLowerCase(java.util.Locale.ROOT);
+        long cacheNow = android.os.SystemClock.elapsedRealtime();
+        DnsCacheEntry cached = resolvedDnsCache.get(cacheKey);
+        if (isDnsCacheEntryValid(cached, cacheNow)) {
+            // Revalidate cached values as a defence-in-depth check before connecting.
+            return validateAnswers(cached.addresses, host);
         }
+        if (cached != null) resolvedDnsCache.remove(cacheKey, cached);
 
-        // Tertiary: independent Cloudflare DoH for carrier or resolver failures.
-        List<InetAddress> cloudflareDoh = queryDoh(
-            asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
-        );
-        if (!cloudflareDoh.isEmpty()) return validateAnswers(cloudflareDoh, host);
+        // Ordre DNS WariSat demandé : Google en premier, puis uniquement
+        // le DNS du routeur 192.168.1.254 lorsqu'il est joignable en Wi-Fi.
+        // Google DoH (bootstrappé par 8.8.8.8) puis Google UDP/53.
+        List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
+        if (!googleDoh.isEmpty()) return validateAndCacheAnswers(cacheKey, host, googleDoh);
 
-        try {
-            List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
-            if (system != null && !system.isEmpty()) return validateAnswers(system, host);
-        } catch (UnknownHostException ignored) {
-            // The Android resolver is the final fallback, not the primary resolver.
+        // Compatibilité avec les anciens réseaux qui laissent passer UDP/53.
+        List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
+        if (!google.isEmpty()) return validateAndCacheAnswers(cacheKey, host, google);
+
+        // Android may report a VPN as the active network even while Wi-Fi is
+        // connected underneath it. Find the actual Wi-Fi Network that can route
+        // to 192.168.1.254, then bind the LAN DNS socket to that Network.
+        Network lanNetwork = findLanDnsNetwork();
+        if (lanNetwork != null) {
+            List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost, lanNetwork);
+            if (!lan.isEmpty()) {
+                android.util.Log.i("WariSat-DNS", "Réponse DNS obtenue via le routeur Wi-Fi 192.168.1.254 pour " + host);
+                return validateAndCacheAnswers(cacheKey, host, lan);
+            }
+            android.util.Log.w("WariSat-DNS", "Le DNS du routeur 192.168.1.254 n'a pas répondu pour " + host);
+        } else {
+            android.util.Log.d("WariSat-DNS", "Aucun réseau Wi-Fi avec route vers 192.168.1.254 ; DNS local ignoré.");
         }
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
-            + " (Google DoH/UDP, DNS local Wi-Fi, Cloudflare DoH, puis DNS Android).");
+            + " (Google DoH/UDP, puis DNS local Wi-Fi 192.168.1.254).");
+    }
+
+    static final class DnsCacheEntry {
+        final List<InetAddress> addresses;
+        final long expiresAtElapsedRealtime;
+
+        DnsCacheEntry(List<InetAddress> addresses, long expiresAtElapsedRealtime) {
+            this.addresses = addresses;
+            this.expiresAtElapsedRealtime = expiresAtElapsedRealtime;
+        }
+    }
+
+    static boolean isDnsCacheEntryValid(DnsCacheEntry entry, long nowElapsedRealtime) {
+        return entry != null && entry.addresses != null && !entry.addresses.isEmpty()
+            && entry.expiresAtElapsedRealtime > nowElapsedRealtime;
+    }
+
+    private List<InetAddress> validateAndCacheAnswers(String cacheKey, String hostname,
+        List<InetAddress> answers) throws UnknownHostException {
+        List<InetAddress> safe = validateAnswers(answers, hostname);
+        List<InetAddress> immutable = java.util.Collections.unmodifiableList(new ArrayList<>(safe));
+        long expiresAt = android.os.SystemClock.elapsedRealtime() + DNS_CACHE_TTL_MS;
+        resolvedDnsCache.put(cacheKey, new DnsCacheEntry(immutable, expiresAt));
+        trimResolvedDnsCache();
+        return safe;
+    }
+
+    private void trimResolvedDnsCache() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (String key : resolvedDnsCache.keySet()) {
+            DnsCacheEntry entry = resolvedDnsCache.get(key);
+            if (entry != null && !isDnsCacheEntryValid(entry, now)) {
+                resolvedDnsCache.remove(key, entry);
+            }
+        }
+        while (resolvedDnsCache.size() > DNS_CACHE_MAX_ENTRIES) {
+            String keyToEvict = null;
+            for (String key : resolvedDnsCache.keySet()) {
+                keyToEvict = key;
+                break;
+            }
+            if (keyToEvict == null) break;
+            resolvedDnsCache.remove(keyToEvict);
+        }
     }
 
     private static final class SystemDnsProbe {
@@ -240,13 +290,18 @@ public final class WarisatDnsResolver implements Dns {
     }
 
     private List<InetAddress> queryServer(InetAddress server, String hostname) {
+        return queryServer(server, hostname, null);
+    }
+
+    private List<InetAddress> queryServer(InetAddress server, String hostname, Network network) {
         Set<InetAddress> addresses = new LinkedHashSet<>();
-        queryRecord(server, hostname, 1, addresses);
-        queryRecord(server, hostname, 28, addresses);
+        queryRecord(server, hostname, 1, addresses, network);
+        queryRecord(server, hostname, 28, addresses, network);
         return new ArrayList<>(addresses);
     }
 
-    private void queryRecord(InetAddress server, String hostname, int recordType, Set<InetAddress> output) {
+    private void queryRecord(InetAddress server, String hostname, int recordType,
+        Set<InetAddress> output, Network network) {
         final byte[] query;
         try {
             query = buildQuery(hostname, recordType);
@@ -254,7 +309,10 @@ public final class WarisatDnsResolver implements Dns {
             return;
         }
 
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = new DatagramSocket(null)) {
+            // Bind only the configured LAN resolver query to the Wi-Fi network.
+            // Google UDP keeps the operating system's normal selected network.
+            if (network != null) network.bindSocket(socket);
             socket.connect(new InetSocketAddress(server, DNS_PORT));
             socket.setSoTimeout(DNS_TIMEOUT_MS);
             socket.send(new DatagramPacket(query, query.length));
@@ -268,34 +326,61 @@ public final class WarisatDnsResolver implements Dns {
         }
     }
 
-    private boolean isLanDnsReachable() {
-        if (context == null) return false;
+    private Network findLanDnsNetwork() {
+        if (context == null) return null;
         try {
             ConnectivityManager manager =
                 (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (manager == null) return false;
-
-            Network network = manager.getActiveNetwork();
-            if (network == null) return false;
-
-            NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
-            if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                return false;
-            }
-
-            LinkProperties properties = manager.getLinkProperties(network);
-            if (properties == null) return false;
+            if (manager == null) return null;
 
             InetAddress router = inetAddress(LAN_DNS);
-            for (RouteInfo route : properties.getRoutes()) {
-                if (route == null) continue;
-                if (!route.isDefaultRoute() && route.matches(router)) return true;
-                if (route.isDefaultRoute() && router.equals(route.getGateway())) return true;
+            LinkedHashSet<Network> candidates = new LinkedHashSet<>();
+            Network active = manager.getActiveNetwork();
+            if (active != null) candidates.add(active);
+
+            // Do not assume the VPN is the only available network. Android can
+            // keep the underlying Wi-Fi Network available while the VPN is active.
+            Network[] available = manager.getAllNetworks();
+            if (available != null) {
+                for (Network network : available) {
+                    if (network != null) candidates.add(network);
+                }
             }
-        } catch (Exception ignored) {
-            // Never try a private LAN resolver when reachability is uncertain.
+
+            Network vpnWifiFallback = null;
+            for (Network network : candidates) {
+                NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
+                if (capabilities == null
+                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    continue;
+                }
+
+                LinkProperties properties = manager.getLinkProperties(network);
+                if (properties == null || properties.getRoutes() == null) continue;
+                boolean hasRouterRoute = false;
+                for (RouteInfo route : properties.getRoutes()) {
+                    if (route != null && route.matches(router)) {
+                        hasRouterRoute = true;
+                        break;
+                    }
+                }
+                if (!hasRouterRoute) continue;
+
+                // Prefer the physical Wi-Fi network. Some Android VPNs expose
+                // their underlying transport as WIFI + VPN on the VPN Network.
+                // Keep that as a last attempt rather than discarding it entirely.
+                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    if (vpnWifiFallback == null) vpnWifiFallback = network;
+                    continue;
+                }
+                return network;
+            }
+            return vpnWifiFallback;
+        } catch (Exception error) {
+            android.util.Log.w("WariSat-DNS",
+                "Impossible d'identifier le réseau Wi-Fi pour le DNS local : " + error.getMessage());
         }
-        return false;
+        return null;
     }
 
     private static InetAddress parseIpv4Literal(String value) throws UnknownHostException {

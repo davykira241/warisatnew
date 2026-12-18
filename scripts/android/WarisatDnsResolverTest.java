@@ -4,6 +4,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.net.InetAddress;
+import java.util.Collections;
 
 import org.junit.Test;
 
@@ -27,13 +28,48 @@ public final class WarisatDnsResolverTest {
     }
 
     @Test
-    public void routesOnlyEligibleWebViewRequestsThroughDnsFallback() {
+    public void alwaysUsesWarisatDnsForTopLevelNavigations() {
+        // A WebView/Chromium lookup can fail even when Java's Android resolver succeeds.
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", true, true));
+
+        // Subresources keep native networking when Android DNS resolves successfully.
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, true));
+
+        // Unresolved HTTP(S) subresources still use WariSat DNS.
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", false, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "HEAD", false, false));
-        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", false, true));
+
+        // Do not proxy unsupported methods or non-web schemes.
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "POST", true, false));
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("file", "GET", true, false));
+    }
+
+    @Test
+    public void retriesOnlyTransientMediaFailuresOrCookieChallengesOnce() {
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(503, false, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(429, false, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(408, false, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(403, true, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(401, true, 0));
+
+        assertFalse(WarisatStreamProxy.shouldRetryMediaResponse(403, false, 0));
+        assertFalse(WarisatStreamProxy.shouldRetryMediaResponse(404, true, 0));
+        assertFalse(WarisatStreamProxy.shouldRetryMediaResponse(503, false, 1));
+    }
+
+    @Test
+    public void positiveDnsCacheEntriesExpireAndRequireResolvedAddresses() throws Exception {
+        WarisatDnsResolver.DnsCacheEntry fresh = new WarisatDnsResolver.DnsCacheEntry(
+            Collections.singletonList(address("8.8.8.8")), 1000L);
+        assertTrue(WarisatDnsResolver.isDnsCacheEntryValid(fresh, 999L));
+        assertFalse(WarisatDnsResolver.isDnsCacheEntryValid(fresh, 1000L));
+
+        WarisatDnsResolver.DnsCacheEntry empty = new WarisatDnsResolver.DnsCacheEntry(
+            Collections.emptyList(), 2000L);
+        assertFalse(WarisatDnsResolver.isDnsCacheEntryValid(empty, 1000L));
+        assertFalse(WarisatDnsResolver.isDnsCacheEntryValid(null, 1000L));
     }
 
     @Test

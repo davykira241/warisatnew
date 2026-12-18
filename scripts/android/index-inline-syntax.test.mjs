@@ -22,6 +22,46 @@ test("all inline application scripts compile without syntax errors", () => {
   });
 });
 
+test("Android device identity is persisted natively across app updates", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  const identityStart = html.indexOf("function getWarisatDeviceId()");
+  const identityEnd = html.indexOf("function getWarisatDeviceDetails()", identityStart);
+  assert.ok(identityStart >= 0 && identityEnd > identityStart, "device identity function is present");
+  const identityFunction = html.slice(identityStart, identityEnd);
+
+  assert.ok(identityFunction.includes("window.WarisatNativeUI?.getDeviceId?.(legacyId)"));
+  assert.ok(identityFunction.includes("window.Capacitor?.getPlatform?.() === 'android'"));
+  assert.ok(identityFunction.includes("if (existing && uuidPattern.test(existing)) return existing;"));
+  assert.ok(identityFunction.includes("[1-5][0-9a-f]{3}"), "accept deterministic name-based UUIDs as well as legacy v4 UUIDs");
+
+  assert.ok(patcher.includes('getSharedPreferences(\n            "warisat_device_identity_v1"'));
+  assert.ok(patcher.includes("Settings.Secure.ANDROID_ID"));
+  assert.ok(patcher.includes("UUID.nameUUIDFromBytes("));
+  assert.ok(patcher.includes("preferences.edit().putString(\"device_id\", legacyDeviceId).apply();"));
+  assert.ok(patcher.includes("public String getDeviceId(String legacyDeviceId)"));
+  assert.ok(patcher.includes("!currentSource.includes('WARISAT_DEVICE_ID_V1')"));
+  assert.ok(patcher.includes("// WARISAT_DEVICE_ID_V1"));
+});
+
+test("Android can explicitly recover its primary slot after an identity change", () => {
+  const recoverySql = fs.readFileSync(path.join(repositoryRoot, "supabase/device-session-primary-recovery.sql"), "utf8");
+  assert.ok(html.includes("supabaseClient.rpc('recover_warisat_primary_device'"));
+  assert.ok(html.includes("device-primary-recovery-pending"));
+  assert.ok(html.includes("device-primary-recovery-settings"));
+  assert.ok(html.includes("retryPendingDeviceSession()"));
+  assert.ok(recoverySql.includes("auth.jwt() ->> 'auth_time'"));
+  assert.ok(recoverySql.includes("auth.jwt() -> 'amr'"));
+  assert.ok(recoverySql.includes("jsonb_array_elements"));
+  assert.ok(recoverySql.includes("interval '15 minutes'"));
+  assert.ok(recoverySql.includes("interval '10 minutes'"));
+  assert.ok(recoverySql.includes("v_primary.platform <> 'android'"));
+  assert.ok(recoverySql.includes("v_current.platform <> 'android'"));
+  assert.ok(recoverySql.includes("set device_id = p_device_id"));
+  assert.ok(recoverySql.includes("auth_session_id = v_auth_session_id"));
+  assert.ok(recoverySql.includes("revoke all on function public.recover_warisat_primary_device(uuid) from public, anon"));
+  assert.ok(recoverySql.includes("grant execute on function public.recover_warisat_primary_device(uuid) to authenticated"));
+});
+
 test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
   const start = html.indexOf("async function toggleTVFullscreen()");
   const end = html.indexOf("function updateFullscreenButton()", start);
@@ -34,6 +74,15 @@ test("Android fullscreen toggle uses the native immersive window, not DOM fullsc
   assert.ok(fullscreenFunction.includes("setAndroidImmersiveMode(!currentlyImmersive)"));
   assert.ok(fullscreenFunction.includes("scheduleAndroidNativeBrowserBoundsSync()"));
   assert.ok(html.includes("document.documentElement.classList.contains('android-immersive-active')"));
+});
+
+test("Android applies mixed-content permission before page loading and after plugin-specific settings", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1"));
+  assert.ok(patcher.includes("pageStartedMethod + earlyMixedContentCapture"));
+  assert.ok(patcher.includes("WARISAT_MIXED_CONTENT_FINAL_V1"));
+  assert.ok(patcher.includes("_webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);"));
+  assert.ok(patcher.includes("Le réglage mixed-content final n’a pas été appliqué"));
 });
 
 test("Android WebView touch forwarding coalesces touchmove without dropping gesture boundaries", () => {
@@ -59,19 +108,41 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
 
   assert.ok(patcher.includes("WarisatDnsResolver.java"));
+  assert.ok(patcher.includes("android.permission.ACCESS_NETWORK_STATE"));
   assert.ok(patcher.includes("WarisatStreamProxy.java"));
   assert.ok(patcher.includes("WarisatDnsResolverTest.java"));
+  assert.ok(patcher.includes("WARISAT_APP_DNS_UNIT_TEST_V1"));
+  assert.ok(patcher.includes("'android', 'app', 'src', 'test'"));
   assert.ok(patcher.includes("com.squareup.okhttp3:okhttp:4.12.0"));
   assert.ok(resolver.includes("8, 8, 8, 8"));
   assert.ok(resolver.includes("(byte) 192, (byte) 168, 1, (byte) 254"));
-  assert.ok(resolver.includes("Dns.SYSTEM.lookup(asciiHost)"));
-  assert.ok(resolver.includes("route.isDefaultRoute() && router.equals(route.getGateway())"));
+  const googleDohOrder = resolver.indexOf('List<InetAddress> googleDoh = queryDoh(');
+  const googleUdpOrder = resolver.indexOf('List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);');
+  const lanDnsOrder = resolver.indexOf('List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost, lanNetwork);');
+  assert.ok(googleDohOrder >= 0 && googleUdpOrder > googleDohOrder && lanDnsOrder > googleUdpOrder,
+    "Google DoH/UDP must be tried before LAN DNS 192.168.1.254");
+  assert.ok(!resolver.includes("cloudflare-dns.com"));
+  assert.ok(!resolver.includes("List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);"));
+  assert.ok(resolver.includes("manager.getAllNetworks()"), "LAN DNS discovery must inspect Wi-Fi networks under an active VPN.");
+  assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)"));
+  assert.ok(resolver.includes("capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)"), "Do not mistake a VPN network for the physical Wi-Fi route.");
+  assert.ok(resolver.includes("Network vpnWifiFallback = null"));
+  assert.ok(resolver.includes("return vpnWifiFallback;"), "When Android exposes Wi-Fi only through a VPN network, still attempt the LAN DNS as a last resort.");
+  assert.ok(resolver.includes("DNS_TIMEOUT_MS = 1800"));
+  assert.ok(resolver.includes("route.matches(router)"));
+  assert.ok(resolver.includes("network.bindSocket(socket)"), "Router DNS UDP packets must be bound to the selected Wi-Fi network.");
+  assert.ok(resolver.includes("new DatagramSocket(null)"), "The UDP socket must remain unconnected while Network.bindSocket is applied.");
   assert.ok(resolver.includes("isPublicAddress"));
   assert.ok(streamProxy.includes("new InetSocketAddress(LOOPBACK, 0)"));
   assert.ok(streamProxy.includes("Proxy.Type.HTTP"));
+  assert.ok(streamProxy.includes("boolean systemResolved = !mainFrame && host != null && dnsResolver.isSystemResolvable(host);"));
+  assert.ok(streamProxy.includes("return mainFrame || !systemDnsResolved;"));
   assert.ok(streamProxy.includes("handleConnect"));
   assert.ok(streamProxy.includes("isAuthorized"));
   assert.ok(streamProxy.includes("isPublicAddress(address)"));
+  assert.ok(streamProxy.includes("MAX_MEDIA_RETRIES = 1"));
+  assert.ok(streamProxy.includes("shouldRetryMediaResponse(response.code(), responseIssuedCookie, attempt)"));
+  assert.ok(streamProxy.includes("responseIssuedCookie && (statusCode == 401 || statusCode == 403)"));
   assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
   assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
   assert.ok(browser.includes("outboundProxyRules: []"));
@@ -234,6 +305,7 @@ test("Android protection controls persist their state and call the native bridge
   assert.ok(html.includes("ads: typeof protectionOptions.ads === 'boolean' ? protectionOptions.ads : true"));
   assert.ok(html.includes("trackers: typeof protectionOptions.trackers === 'boolean' ? protectionOptions.trackers : true"));
   assert.ok(browser.includes("let adBlockEnabled = true;"));
+  assert.ok(browser.includes("javascriptBridgeOrigins: [new URL(url).origin]"));
   assert.ok(html.includes("function isAndroidProtectionRuntime()"));
   assert.ok(html.includes("window.WarisatAndroidBrowser.setAdblockOption(key, Boolean(enabled), previous)"));
   assert.ok(html.includes("master.disabled = false;"));
@@ -256,6 +328,18 @@ test("Android WebView keeps native networking and applies WariSat DNS only when 
   assert.ok(patcher.includes("shouldBypassWarisatMediaProxy(request)"));
   assert.ok(patcher.includes("interceptMediaRequest(request)"));
   assert.ok(patcher.includes("interceptDnsFallbackRequest(request)"));
+  const dnsHookStart = patcher.indexOf("const dnsFallbackHook = [");
+  const dnsHookEnd = patcher.indexOf("inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor", dnsHookStart);
+  assert.ok(dnsHookStart >= 0 && dnsHookEnd > dnsHookStart, "The DNS fallback hook must be present in the Android patcher.");
+  assert.ok(patcher.includes("const legacyDnsHookStart ="));
+  assert.ok(patcher.includes("const activeDnsFallbackHook = ["));
+  assert.ok(patcher.includes("Le secours DNS n’a pas été injecté comme code Java actif"));
+
+  assert.ok(patcher.includes("legacyDnsBlock.includes(String.fromCharCode(92) + 'n')"),
+    "The patcher must repair malformed DNS-hook injections already present in local node_modules.");
+  assert.ok(patcher.slice(dnsHookStart, dnsHookEnd).includes("].join(String.fromCharCode(10));"),
+    "DNS fallback Java lines must be joined with real line breaks, not literal \\n text inside a Java comment.");
+
   assert.ok(patcher.includes("WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1"));
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(!browser.includes("addProxyHandler"));
@@ -267,7 +351,7 @@ test("Android WebView keeps native networking and applies WariSat DNS only when 
   assert.ok(streamProxy.includes("Access-Control-Allow-Origin"));
   assert.ok(streamProxy.includes("Access-Control-Allow-Credentials"));
   assert.ok(dnsResolver.includes("dns.google"));
-  assert.ok(dnsResolver.includes("cloudflare-dns.com"));
+  assert.ok(!dnsResolver.includes("cloudflare-dns.com"));
   assert.ok(dnsResolver.includes("queryDoh"));
   assert.ok(dnsResolver.includes("isSystemResolvable"));
   assert.ok(!patcher.includes("MAX_PROXY_BODY_BYTES"));
@@ -292,11 +376,21 @@ test("Android app uses a fitted viewport and a compact full-bleed login card", (
   assert.ok(patcher.includes("_webView.setInitialScale(0);"));
 });
 
-test("Android phone and TV stay immersive without forcing phone landscape", () => {
+test("Android login screen alone may rotate to portrait; app screens stay landscape", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
+  assert.ok(patcher.includes("public void setLoginScreenOrientation(boolean loginVisible)"));
+  assert.ok(patcher.includes("private boolean loginScreenVisible = false;"));
+  assert.ok(patcher.includes("if (isAndroidTV() || !loginScreenVisible)"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);"));
   assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
-  assert.ok(!patcher.includes("enabled\n                    ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE"));
+  assert.ok(patcher.includes("public void onResume()"));
+  assert.ok(!patcher.includes("orientation mobile libre"));
+  assert.ok(html.includes("function updateAndroidLoginScreenOrientation()"));
+  assert.ok(html.includes("function observeAndroidLoginScreenOrientation()"));
+  assert.ok(html.includes("new MutationObserver(updateAndroidLoginScreenOrientation)"));
+  assert.ok(html.includes("setLoginScreenOrientation(Boolean(loginVisible))"));
+  assert.ok(html.includes("observeAndroidLoginScreenOrientation();"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
   assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
@@ -346,7 +440,7 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
   assert.ok(patcher.includes("public boolean isAndroidTV()"));
-  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);"));
   assert.ok(html.includes("function isAndroidTVDevice()"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
