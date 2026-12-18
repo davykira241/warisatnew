@@ -14,29 +14,28 @@ class MemoryIndexedDB {
       request.result = {
         objectStoreNames: this.objectStoreNames,
         createObjectStore: () => {},
-        transaction: (storeName, mode) => ({
-          objectStore: () => ({
-            getAll: () => {
-              const result = { result: [] };
-              queueMicrotask(() => {
-                result.result = [...this.records.values()];
-                result.onsuccess?.();
-              });
-              return result;
-            },
-            put: entry => {
-              this.records.set(entry.url, entry);
-              const result = {};
-              queueMicrotask(() => {
-                transaction.oncomplete?.();
-              });
-              return result;
-            }
-          }),
-          oncomplete: null,
-          onerror: null,
-          onabort: null
-        })
+        transaction: () => {
+          const transaction = {
+            oncomplete: null,
+            onerror: null,
+            onabort: null,
+            objectStore: () => ({
+              getAll: () => {
+                const result = { result: [] };
+                queueMicrotask(() => {
+                  result.result = [...this.records.values()];
+                  result.onsuccess?.();
+                });
+                return result;
+              },
+              put: entry => {
+                this.records.set(entry.url, entry);
+                queueMicrotask(() => transaction.oncomplete?.());
+              }
+            })
+          };
+          return transaction;
+        }
       };
       request.onsuccess?.();
     });
