@@ -47,6 +47,19 @@ public final class WarisatDnsResolverTest {
     }
 
     @Test
+    public void retriesOnlyTransientMediaFailuresOrCookieChallengesOnce() {
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(503, false, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(429, false, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(408, false, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(403, true, 0));
+        assertTrue(WarisatStreamProxy.shouldRetryMediaResponse(401, true, 0));
+
+        assertFalse(WarisatStreamProxy.shouldRetryMediaResponse(403, false, 0));
+        assertFalse(WarisatStreamProxy.shouldRetryMediaResponse(404, true, 0));
+        assertFalse(WarisatStreamProxy.shouldRetryMediaResponse(503, false, 1));
+    }
+
+    @Test
     public void positiveDnsCacheEntriesExpireAndRequireResolvedAddresses() throws Exception {
         WarisatDnsResolver.DnsCacheEntry fresh = new WarisatDnsResolver.DnsCacheEntry(
             Collections.singletonList(address("8.8.8.8")), 1000L);
