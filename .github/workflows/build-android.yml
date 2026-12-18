@@ -108,6 +108,47 @@ jobs:
       - name: Install Brave JNI bridge and native libraries
         run: node scripts/install-brave-native-android.cjs
 
+      - name: Configure persistent WariSat Beta debug signing
+        shell: bash
+        env:
+          WARISAT_ANDROID_BETA_KEYSTORE_BASE64: ${{ secrets.WARISAT_ANDROID_BETA_KEYSTORE_BASE64 }}
+          WARISAT_ANDROID_BETA_STORE_PASSWORD: ${{ secrets.WARISAT_ANDROID_BETA_STORE_PASSWORD }}
+          WARISAT_ANDROID_BETA_KEY_ALIAS: ${{ secrets.WARISAT_ANDROID_BETA_KEY_ALIAS }}
+          WARISAT_ANDROID_BETA_KEY_PASSWORD: ${{ secrets.WARISAT_ANDROID_BETA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in \
+            WARISAT_ANDROID_BETA_KEYSTORE_BASE64 \
+            WARISAT_ANDROID_BETA_STORE_PASSWORD \
+            WARISAT_ANDROID_BETA_KEY_ALIAS \
+            WARISAT_ANDROID_BETA_KEY_PASSWORD; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "::error::Secret GitHub manquant : $secret_name. Ajoutez les quatre secrets de signature WariSat Beta avant de relancer le build."
+              exit 1
+            fi
+          done
+
+          KEYSTORE_PATH="$RUNNER_TEMP/warisat-android-beta.jks"
+          printf '%s' "$WARISAT_ANDROID_BETA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          if [[ ! -s "$KEYSTORE_PATH" ]]; then
+            echo "::error::Le fichier keystore Beta décodé est vide."
+            exit 1
+          fi
+          keytool -list -keystore "$KEYSTORE_PATH" \
+            -storepass "$WARISAT_ANDROID_BETA_STORE_PASSWORD" \
+            -alias "$WARISAT_ANDROID_BETA_KEY_ALIAS" >/dev/null
+
+          export WARISAT_ANDROID_BETA_KEYSTORE_PATH="$KEYSTORE_PATH"
+          node scripts/configure-android-beta-signing.cjs
+
+          {
+            echo "WARISAT_ANDROID_BETA_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "WARISAT_ANDROID_BETA_STORE_PASSWORD=$WARISAT_ANDROID_BETA_STORE_PASSWORD"
+            echo "WARISAT_ANDROID_BETA_KEY_ALIAS=$WARISAT_ANDROID_BETA_KEY_ALIAS"
+            echo "WARISAT_ANDROID_BETA_KEY_PASSWORD=$WARISAT_ANDROID_BETA_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Test native Android DNS and anti-SSRF policy
         shell: bash
         run: |
