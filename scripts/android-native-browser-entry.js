@@ -26,7 +26,8 @@ let lastAdblockStatusEmitAt = 0;
 
 const braveAdblock = new BraveAdblockManager({
     onStatusChange: () => emit('warisatAndroidAdblockStatusChanged', getAdblockStatus()),
-    fetchConcurrency: () => isLowMemoryTV() ? 2 : 6
+    fetchConcurrency: () => isLowMemoryTV() ? 2 : 6,
+    deferStaleRefresh: () => isLowMemoryTV()
 });
 
 
@@ -80,6 +81,9 @@ function getAdblockStatus() {
         refreshFailedLists: engineStatus.refreshFailedLists,
         resourcesError: engineStatus.resourcesError,
         updatedAt: engineStatus.updatedAt,
+        cacheMode: engineStatus.cacheMode,
+        cacheEntries: engineStatus.cacheEntries,
+        refreshingInBackground: engineStatus.refreshingInBackground,
         inspectedRequests: engineStatus.inspectedRequests,
         blockedRequests: engineStatus.blockedRequests,
         scope: engineStatus.ready ? 'brave-network-and-cosmetic-filters' : 'known-ad-domain-fallback'
