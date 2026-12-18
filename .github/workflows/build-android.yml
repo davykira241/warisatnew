@@ -119,12 +119,12 @@ jobs:
           set -euo pipefail
           for secret_name in WARISAT_ANDROID_BETA_KEYSTORE_BASE64; do
             if [[ -z "${!secret_name:-}" ]]; then
-              echo "::error::Secret GitHub manquant : $secret_name. Ajoutez les quatre secrets de signature WariSat Beta avant de relancer le build."
+              echo "::error::Secret GitHub manquant : $secret_name. Ajoutez le secret WARISAT_ANDROID_BETA_KEYSTORE_BASE64 avant de relancer le build."
               exit 1
             fi
           done
 
-          KEYSTORE_PATH="$RUNNER_TEMP/warisat-android-beta.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/warisat-debug.keystore"
           printf '%s' "$WARISAT_ANDROID_BETA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           if [[ ! -s "$KEYSTORE_PATH" ]]; then
