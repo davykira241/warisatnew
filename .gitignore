@@ -5,3 +5,6 @@ node_modules/
 dist-mobile/
 /android/
 *.apk
+
+/.warisat-android-beta-signing.json
+/warisat-debug.keystore
