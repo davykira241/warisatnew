@@ -6,12 +6,24 @@
     <script>
         (() => {
             if (!/Android/i.test(navigator.userAgent)) return;
-            let isAndroidTV = false;
-            try {
-                isAndroidTV = window.WarisatNativeUI?.isAndroidTV?.() === true;
-            } catch (_) {}
-            document.documentElement.classList.add('android-native-app');
-            if (!isAndroidTV) document.documentElement.classList.add('android-native-shell');
+            const root = document.documentElement;
+            let profile = {};
+            try { profile = JSON.parse(window.WarisatNativeUI?.getRuntimeProfile?.() || '{}'); } catch (_) {}
+            let isAndroidTV = profile.isTV === true;
+            if (!isAndroidTV) {
+                try { isAndroidTV = window.WarisatNativeUI?.isAndroidTV?.() === true; } catch (_) {}
+            }
+            root.classList.add('android-native-app');
+            if (isAndroidTV) root.classList.add('android-tv');
+            else root.classList.add('android-native-shell');
+            if (isAndroidTV && profile.lowMemoryTV === true) root.classList.add('android-tv-low-memory');
+            window.__WARISAT_DEVICE_PROFILE__ = Object.freeze({
+                isTV: isAndroidTV,
+                lowMemoryTV: isAndroidTV && profile.lowMemoryTV === true,
+                totalRamMb: Number(profile.totalRamMb) || 0,
+                appMemoryClassMb: Number(profile.appMemoryClassMb) || 0,
+                lowRamDevice: profile.lowRamDevice === true
+            });
         })();
     </script>
     <title>Warisat - Navigateur Smart TV Minimaliste</title>
@@ -19,9 +31,14 @@
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module" src="./android-bridge.js"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <script>
+        if (!window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV) {
+            const warisatFont = document.createElement('link');
+            warisatFont.rel = 'stylesheet';
+            warisatFont.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap';
+            document.head.appendChild(warisatFont);
+        }
+    </script>
     <style>
         html, body {
             -webkit-text-size-adjust: 100%;
@@ -282,6 +299,42 @@
             content: none;
             animation: none;
         }
+        /* Android TV rendering profile for 1–2 GB HDMI boxes. */
+        html.android-tv :focus-visible,
+        html.android-tv .warisat-tv-focused {
+            outline: 3px solid #f4c95d !important;
+            outline-offset: 3px;
+            border-radius: 8px;
+        }
+        html.android-tv-low-memory,
+        html.android-tv-low-memory body { font-family: Arial, sans-serif !important; }
+        html.android-tv-low-memory *,
+        html.android-tv-low-memory *::before,
+        html.android-tv-low-memory *::after {
+            scroll-behavior: auto !important;
+            animation-duration: 0.001ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.001ms !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+        html.android-tv-low-memory .tv-wall-bg,
+        html.android-tv-low-memory .neon-orbit-ring,
+        html.android-tv-low-memory .warisat-logo-anim {
+            animation: none !important;
+            transform: none !important;
+            will-change: auto !important;
+            filter: none !important;
+        }
+        html.android-tv-low-memory #auth-card,
+        html.android-tv-low-memory #tv-top-bar,
+        html.android-tv-low-memory #tv-settings-drawer,
+        html.android-tv-low-memory #vypn-drawer {
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+            box-shadow: 0 4px 18px rgba(0,0,0,.24) !important;
+        }
+
         @media (prefers-reduced-motion: reduce) {
             #auth-screen .auth-card::before { animation: none; }
             #auth-screen #auth-card,
@@ -3254,18 +3307,27 @@
         }
 
         async function handleAndroidTVRemoteKey(event) {
-            const key = event.detail?.key;
+            const detail = event.detail || {};
+            const key = detail.key;
+            const action = detail.action || 'down';
+            const repeatCount = Math.max(0, Math.min(100, Number(detail.repeatCount) || 0));
             const tvInterface = document.getElementById('tv-interface');
             if (!key || !tvInterface || tvInterface.classList.contains('hidden')) return;
+
+            if (action === 'up') {
+                if (isAndroidNativeBrowserOpen()) {
+                    await window.WarisatAndroidBrowser.dispatchKey(key, repeatCount, 'up');
+                }
+                return;
+            }
             if (menuHidden && isTVNavigationKey(key)) showTVMenuReveal();
             if (!menuHidden) resetInactivityTimer();
 
             if (key === 'Escape') {
-                if (!document.getElementById('tv-settings-drawer')?.classList.contains('hidden')) {
-                    closeTVSettingsDrawer();
-                } else if (!document.getElementById('vypn-drawer')?.classList.contains('hidden')) {
-                    closeVypnDrawer();
-                } else if (menuHidden && isAndroidNativeBrowserOpen()) {
+                if (repeatCount > 0) return;
+                if (!document.getElementById('tv-settings-drawer')?.classList.contains('hidden')) closeTVSettingsDrawer();
+                else if (!document.getElementById('vypn-drawer')?.classList.contains('hidden')) closeVypnDrawer();
+                else if (menuHidden && isAndroidNativeBrowserOpen()) {
                     try {
                         const result = await window.WarisatAndroidBrowser.goBack();
                         if (!result?.canGoBack) showTVMenu(true);
@@ -3273,78 +3335,59 @@
                         console.warn('Retour dans le serveur Android impossible :', error);
                         showTVMenu(true);
                     }
-                } else if (menuHidden) {
-                    showTVMenu(true);
-                } else {
-                    hideTVMenu();
+                } else if (menuHidden) showTVMenu(true);
+                else hideTVMenu();
+                return;
+            }
+
+            // Hidden toolbar = the browser page owns all four D-pad directions.
+            if (menuHidden && isAndroidNativeBrowserOpen()) {
+                if (isTVNavigationKey(key) || key.startsWith('Media')) {
+                    await window.WarisatAndroidBrowser.dispatchKey(key, repeatCount, 'down');
                 }
                 return;
             }
 
             if (key === 'ArrowUp' && menuHidden) {
                 showTVMenu(true);
-                const firstControl = document.querySelector(
-                    '#tv-top-bar button:not(:disabled):not([hidden])'
-                );
-                firstControl?.focus({ preventScroll: true });
+                document.querySelector('#tv-top-bar button:not(:disabled):not([hidden])')?.focus({ preventScroll: true });
                 return;
             }
 
             const toolbar = document.getElementById('tv-top-bar');
             const controls = toolbar
-                ? Array.from(toolbar.querySelectorAll('button:not(:disabled):not([hidden])'))
-                    .filter(button => button.getClientRects().length > 0)
+                ? Array.from(toolbar.querySelectorAll('button:not(:disabled):not([hidden])')).filter(button => button.getClientRects().length > 0)
                 : [];
             const activeIndex = controls.indexOf(document.activeElement);
+            const focusIsInToolbar = document.activeElement instanceof HTMLElement &&
+                Boolean(document.activeElement.closest('#tv-top-bar'));
 
-            if (!menuHidden && controls.length) {
+            if (!menuHidden && focusIsInToolbar && controls.length) {
                 if (key === 'ArrowRight' || key === 'ArrowLeft') {
                     const delta = key === 'ArrowRight' ? 1 : -1;
-                    const nextIndex = activeIndex < 0
-                        ? 0
-                        : (activeIndex + delta + controls.length) % controls.length;
+                    const nextIndex = activeIndex < 0 ? 0 : (activeIndex + delta + controls.length) % controls.length;
                     const nextControl = controls[nextIndex];
                     nextControl?.focus({ preventScroll: true });
-                    nextControl?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+                    nextControl?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
                     return;
                 }
-
                 if (key === 'ArrowDown') {
                     hideTVMenu();
-                    if (isAndroidNativeBrowserOpen()) {
-                        await window.WarisatAndroidBrowser.dispatchKey(key);
-                    }
+                    window.WarisatTVNavigation?.navigateDocument?.('ArrowDown', repeatCount);
                     return;
                 }
-
-                if (key === 'Enter') {
-                    if (document.activeElement instanceof HTMLElement &&
-                        document.activeElement.closest('#tv-top-bar')) {
-                        document.activeElement.click();
-                    } else {
-                        controls[0]?.focus({ preventScroll: true });
-                    }
-                    return;
-                }
-
-                if (key === 'MediaPlayPause' || key === 'MediaPlay' ||
-                    key === 'MediaPause' || key === 'MediaStop' ||
-                    key === 'MediaNextTrack' || key === 'MediaPreviousTrack') {
-                    if (isAndroidNativeBrowserOpen()) {
-                        await window.WarisatAndroidBrowser.dispatchKey(key);
-                    }
-                    return;
-                }
+                if (key === 'Enter') { document.activeElement.click(); return; }
             }
 
-            if (menuHidden && isAndroidNativeBrowserOpen() &&
-                ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'MediaPlayPause',
-                    'MediaPlay', 'MediaPause', 'MediaStop', 'MediaNextTrack',
-                    'MediaPreviousTrack'].includes(key)) {
-                await window.WarisatAndroidBrowser.dispatchKey(key);
+            if (key.startsWith('Media')) {
+                if (isAndroidNativeBrowserOpen()) await window.WarisatAndroidBrowser.dispatchKey(key, repeatCount, 'down');
+                return;
+            }
+            if (isTVNavigationKey(key)) {
+                const handled = window.WarisatTVNavigation?.navigateDocument?.(key, repeatCount);
+                if (handled) return;
             }
         }
-
         function isTVNavigationKey(key) {
             return key === 'ArrowUp' || key === 'ArrowDown' ||
                 key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Enter';

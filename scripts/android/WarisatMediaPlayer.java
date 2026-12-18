@@ -20,6 +20,7 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -312,10 +313,20 @@ public final class WarisatMediaPlayer {
         trackSelector.setParameters(trackSelector.buildUponParameters()
             .setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)
             .build());
-        player = new ExoPlayer.Builder(activity)
+        ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(activity)
             .setTrackSelector(trackSelector)
-            .setMediaSourceFactory(mediaSourceFactory)
-            .build();
+            .setMediaSourceFactory(mediaSourceFactory);
+
+        boolean lowMemoryTv = activity instanceof MainActivity
+            && ((MainActivity) activity).isWarisatLowMemoryTV();
+        if (lowMemoryTv) {
+            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(8000, 30000, 800, 1500)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
+            playerBuilder.setLoadControl(loadControl);
+        }
+        player = playerBuilder.build();
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -503,19 +514,32 @@ public final class WarisatMediaPlayer {
         }
         visible = false;
         if (activity instanceof MainActivity) {
-            ((MainActivity) activity).setWarisatImmersiveMode(false);
+            MainActivity mainActivity = (MainActivity) activity;
+            mainActivity.setWarisatImmersiveMode(false);
+            if (mainActivity.isWarisatLowMemoryTV()) releasePlayerInstance();
         }
         emit("closed", "closed", null);
+    }
+
+    private void releasePlayerInstance() {
+        if (playerView != null) playerView.setPlayer(null);
+        if (player != null) {
+            player.release();
+            player = null;
+        }
+        trackSelector = null;
+    }
+
+    public void trimMemory() {
+        activity.runOnUiThread(() -> {
+            if (!visible) releasePlayerInstance();
+        });
     }
 
     public void release() {
         activity.runOnUiThread(() -> {
             visible = false;
-            if (player != null) {
-                player.release();
-                player = null;
-            }
-            trackSelector = null;
+            releasePlayerInstance();
             WarisatStreamProxy.releaseShared();
             if (overlay != null) {
                 ViewGroup parent = (ViewGroup) overlay.getParent();

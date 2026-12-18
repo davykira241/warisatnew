@@ -498,3 +498,36 @@ test("Brave Android retries temporary list failures and identifies lists still m
   assert.equal(attempts.get(BRAVE_FILTER_LISTS.find(item => item.url.includes("filters-2022.txt")).url), 3);
 });
 
+
+test("Android TV détecte les boîtiers à faible mémoire et applique un rendu allégé", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("getRuntimeProfile()"));
+  assert.ok(patcher.includes("manager.isLowRamDevice()"));
+  assert.ok(patcher.includes("totalRamMb <= 2048"));
+  assert.ok(patcher.includes("FEATURE_TOUCHSCREEN"));
+  assert.ok(html.includes("android-tv-low-memory"));
+  assert.ok(html.includes("backdrop-filter: none !important"));
+  assert.ok(html.includes("animation-duration: 0.001ms !important"));
+});
+
+test("Android TV transmet les relâchements et répétitions du D-pad", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  assert.ok(patcher.includes('event.getAction() == KeyEvent.ACTION_UP ? "up" : "down"'));
+  assert.ok(patcher.includes("event.getRepeatCount()"));
+  assert.ok(browser.includes("buildRemoteKeyScript(key, repeatCount, action)"));
+  assert.ok(html.includes("if (action === 'up')"));
+  assert.ok(html.includes("menuHidden && isAndroidNativeBrowserOpen()"));
+});
+
+test("Android TV à faible mémoire diffère le préchargement Brave et libère le lecteur inactif", () => {
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  assert.ok(browser.includes("!isLowMemoryTV()"));
+  assert.ok(browser.includes("fetchConcurrency: () => isLowMemoryTV() ? 2 : 6"));
+  assert.ok(manager.includes("Math.min(concurrency, pending.length)"));
+  assert.ok(player.includes("setBufferDurationsMs(8000, 30000, 800, 1500)"));
+  assert.ok(player.includes("releasePlayerInstance()"));
+  assert.ok(player.includes("public void trimMemory()"));
+});

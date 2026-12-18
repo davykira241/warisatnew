@@ -163,9 +163,10 @@ function mergeUnique(target, values) {
 }
 
 export class BraveAdblockManager {
-  constructor({ onStatusChange = () => {}, nativeBridge = null } = {}) {
+  constructor({ onStatusChange = () => {}, nativeBridge = null, fetchConcurrency = FETCH_CONCURRENCY } = {}) {
     this.onStatusChange = onStatusChange;
     this.nativeBridge = nativeBridge;
+    this.fetchConcurrency = fetchConcurrency;
     this.ready = false;
     this.loading = null;
     this.error = null;
@@ -271,8 +272,14 @@ export class BraveAdblockManager {
 
     const failedFetches = [];
     let pendingIndex = 0;
+    const configuredConcurrency = typeof this.fetchConcurrency === "function"
+      ? this.fetchConcurrency()
+      : this.fetchConcurrency;
+    const concurrency = Number.isFinite(Number(configuredConcurrency))
+      ? Math.max(1, Math.min(12, Math.floor(Number(configuredConcurrency))))
+      : FETCH_CONCURRENCY;
     const workers = Array.from(
-      { length: Math.min(FETCH_CONCURRENCY, pending.length) },
+      { length: Math.min(concurrency, pending.length) },
       async () => {
         while (pendingIndex < pending.length) {
           const definition = pending[pendingIndex];
