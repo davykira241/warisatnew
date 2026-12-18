@@ -4,6 +4,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.net.InetAddress;
+import java.util.Collections;
 
 import org.junit.Test;
 
@@ -43,6 +44,19 @@ public final class WarisatDnsResolverTest {
         // Do not proxy unsupported methods or non-web schemes.
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "POST", true, false));
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("file", "GET", true, false));
+    }
+
+    @Test
+    public void positiveDnsCacheEntriesExpireAndRequireResolvedAddresses() throws Exception {
+        WarisatDnsResolver.DnsCacheEntry fresh = new WarisatDnsResolver.DnsCacheEntry(
+            Collections.singletonList(address("8.8.8.8")), 1000L);
+        assertTrue(WarisatDnsResolver.isDnsCacheEntryValid(fresh, 999L));
+        assertFalse(WarisatDnsResolver.isDnsCacheEntryValid(fresh, 1000L));
+
+        WarisatDnsResolver.DnsCacheEntry empty = new WarisatDnsResolver.DnsCacheEntry(
+            Collections.emptyList(), 2000L);
+        assertFalse(WarisatDnsResolver.isDnsCacheEntryValid(empty, 1000L));
+        assertFalse(WarisatDnsResolver.isDnsCacheEntryValid(null, 1000L));
     }
 
     @Test
