@@ -1,5 +1,5 @@
 const DIRECTION_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-const REMOTE_KEYS = new Set([...DIRECTION_KEYS, 'Enter', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaNextTrack', 'MediaPreviousTrack']);
+const REMOTE_KEYS = new Set([...DIRECTION_KEYS, 'Enter', 'Escape', 'MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaNextTrack', 'MediaPreviousTrack']);
 const FOCUSABLE_SELECTOR = ['a[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])', 'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])', 'video[controls]'].join(',');
 
 function viewFor(root) { return root?.defaultView || globalThis; }
@@ -30,14 +30,22 @@ function isVisible(element, root) {
     return !style || (style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && style.pointerEvents !== 'none');
 }
 function visibleFocusableElements(root) {
-    return Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR)).filter(element => isVisible(element, root));
+    const view = viewFor(root);
+    return Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR)).filter(element => {
+        if (!isVisible(element, root)) return false;
+        const rect = element.getBoundingClientRect();
+        const height = view.innerHeight || 0;
+        const width = view.innerWidth || 0;
+        return rect.bottom >= -height && rect.top <= height * 1.5
+            && rect.right >= -width && rect.left <= width * 1.5;
+    });
 }
 function initialCandidate(elements, root, key) {
     if (!elements.length) return null;
     const view = viewFor(root), cx = (view.innerWidth || 0) / 2, cy = (view.innerHeight || 0) / 2;
     return elements.reduce((best, element) => {
         const center = rectCenter(element.getBoundingClientRect());
-        const primary = key === 'ArrowUp' ? -center.y : key === 'ArrowLeft' ? -center.x : key === 'ArrowRight' ? center.x : center.y;
+        const primary = key === 'ArrowUp' ? -center.y : key === 'ArrowLeft' ? center.x : key === 'ArrowRight' ? -center.x : center.y;
         const secondary = key === 'ArrowLeft' || key === 'ArrowRight' ? Math.abs(center.y - cy) : Math.abs(center.x - cx);
         const score = primary + secondary * 0.8;
         return !best || score < best.score ? { element, score } : best;
@@ -84,6 +92,16 @@ function scrollForDirection(root, active, key, repeatCount = 0) {
     target.scrollBy({ top: vertical ? distance * sign : 0, left: vertical ? 0 : distance * sign, behavior: 'auto' });
     return true;
 }
+function resolveFocusScope(root, active) {
+    const selector = '[data-tv-focus-scope], [role="dialog"], [aria-modal="true"]';
+    const activeScope = active?.closest?.(selector);
+    if (activeScope && isVisible(activeScope, root)) return activeScope;
+    const modal = root.querySelector?.(
+        '#tv-settings-drawer:not(.hidden), #vypn-drawer:not(.hidden), #auth-screen:not(.hidden), #subscription-screen:not(.hidden), #device-limit-screen:not(.hidden), #admin-panel:not(.hidden), [role="dialog"][aria-modal="true"]'
+    );
+    return modal && isVisible(modal, root) ? modal : root;
+}
+
 function focusElement(element) {
     if (!element?.focus) return false;
     element.focus({ preventScroll: true });
@@ -96,7 +114,8 @@ export function navigateDocument(root, key, repeatCount = 0) {
     const active = root.activeElement || root.body;
     const editing = active && (active.matches?.('input, textarea, select, [contenteditable="true"]') || active.isContentEditable);
     if (editing) return false;
-    const elements = visibleFocusableElements(root);
+    const scope = resolveFocusScope(root, active);
+    const elements = visibleFocusableElements(scope);
     if (key === 'Enter') {
         if (active && elements.includes(active) && typeof active.click === 'function') { active.click(); return true; }
         return focusElement(initialCandidate(elements, root, 'ArrowDown'));
@@ -120,12 +139,15 @@ export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
         '  const key = ' + JSON.stringify(key) + ';',
         '  const repeatCount = ' + Math.max(0, Math.min(100, Number(repeatCount) || 0)) + ';',
         '  const action = ' + JSON.stringify(action === 'up' ? 'up' : 'down') + ';',
-        '  const map = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Enter: 13, MediaPlayPause: 179, MediaPlay: 179, MediaPause: 179, MediaStop: 178, MediaNextTrack: 176, MediaPreviousTrack: 177 };',
+        '  const map = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27, MediaPlayPause: 179, MediaPlay: 179, MediaPause: 179, MediaStop: 178, MediaNextTrack: 176, MediaPreviousTrack: 177 };',
         '  const event = new KeyboardEvent(action === "up" ? "keyup" : "keydown", { key, code: key, bubbles: true, cancelable: true, composed: true, repeat: repeatCount > 0 });',
         '  try { Object.defineProperty(event, "keyCode", { get: () => map[key] || 0 }); Object.defineProperty(event, "which", { get: () => map[key] || 0 }); } catch (_) {}',
         '  (document.activeElement || document.body || document).dispatchEvent(event);',
         '  if (action === "up" || event.defaultPrevented) return true;',
-        '  const active = document.activeElement || document.body;',
+        '  const focusStyleId = "warisat-tv-navigation-focus-style";',
+        '  if (!document.getElementById(focusStyleId)) { const style = document.createElement("style"); style.id = focusStyleId; style.textContent = ".warisat-tv-focused{outline:3px solid #f4c95d!important;outline-offset:3px!important;border-radius:7px!important;box-shadow:0 0 0 4px rgba(244,201,93,.18)!important}"; (document.head || document.documentElement).appendChild(style); }',
+        '  const markFocus = element => { document.querySelector(".warisat-tv-focused")?.classList.remove("warisat-tv-focused"); element?.classList?.add("warisat-tv-focused"); };',
+        '  const active = document.activeElement || document.body;
         '  const editing = active?.matches?.("input, textarea, select, [contenteditable=true]") || active?.isContentEditable;',
         '  if (editing) return true;',
         '  if (key.startsWith("Media")) { const video = document.querySelector("video"); if (video) { if (key === "MediaPlay" || (key === "MediaPlayPause" && video.paused)) void video.play().catch(() => {}); else if (key === "MediaPause" || key === "MediaStop" || key === "MediaPlayPause") video.pause(); if (key === "MediaStop") { try { video.currentTime = 0; } catch (_) {} } } return true; }',
@@ -137,7 +159,7 @@ export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
         '  const cx = from.left + from.width / 2, cy = from.top + from.height / 2;',
         '  let best = null, bestScore = Infinity;',
         '  for (const element of focusable) { if (element === current) continue; const rect = element.getBoundingClientRect(); const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2; const dx = x - cx, dy = y - cy; const primary = key === "ArrowRight" ? dx : key === "ArrowLeft" ? -dx : key === "ArrowDown" ? dy : -dy; if (primary <= 1) continue; const secondary = key === "ArrowRight" || key === "ArrowLeft" ? Math.abs(dy) : Math.abs(dx); const score = primary + secondary * 1.45 + Math.hypot(dx, dy) * 0.035; if (score < bestScore) { best = element; bestScore = score; } }',
-        '  if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" }); return true; }',
+        '  if (best) { best.focus({ preventScroll: true }); markFocus(best); best.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" }); return true; }',
         '  const vertical = key === "ArrowUp" || key === "ArrowDown"; let node = current ? current.parentElement : null, scroller = null;',
         '  while (node && node !== document.documentElement) { const style = getComputedStyle(node); const overflow = vertical ? style.overflowY : style.overflowX; const total = vertical ? node.scrollHeight : node.scrollWidth; const client = vertical ? node.clientHeight : node.clientWidth; if (total > client + 2 && /auto|scroll|overlay/.test(overflow)) { const pos = vertical ? node.scrollTop : node.scrollLeft; const max = Math.max(0, total - client); const canMove = key === "ArrowDown" || key === "ArrowRight" ? pos < max - 1 : pos > 1; if (canMove) { scroller = node; break; } } node = node.parentElement; }',
         '  if (!scroller) scroller = document.scrollingElement || document.documentElement;',
