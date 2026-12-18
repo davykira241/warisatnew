@@ -20,6 +20,7 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -312,7 +313,15 @@ public final class WarisatMediaPlayer {
         trackSelector.setParameters(trackSelector.buildUponParameters()
             .setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)
             .build());
+        // Start live/on-demand streams after a modest initial buffer instead of
+        // waiting for the default conservative threshold. Keep a larger recovery
+        // buffer so slower mobile connections remain usable after a rebuffer.
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(12_000, 45_000, 800, 1_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build();
         player = new ExoPlayer.Builder(activity)
+            .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(mediaSourceFactory)
             .build();
