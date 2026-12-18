@@ -13,6 +13,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ProtocolException;
+import javax.net.ssl.SSLException;
 import java.net.Proxy;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -54,6 +56,8 @@ public final class WarisatStreamProxy {
     private static final int MAX_HEADER_BYTES = 32 * 1024;
     private static final int MAX_CONNECTIONS = 32;
     private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final int MAX_MEDIA_RETRIES = 1;
+    private static final long MEDIA_RETRY_DELAY_MS = 250L;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Set<String> HOP_BY_HOP_HEADERS;
     private static final InetAddress LOOPBACK = loopbackAddress();
@@ -194,19 +198,50 @@ public final class WarisatStreamProxy {
             int originalPort = parsed.getPort() >= 0 ? parsed.getPort()
                 : ("https".equalsIgnoreCase(originalScheme) ? 443 : 80);
             for (int redirect = 0; redirect <= 5; redirect++) {
-                Request.Builder builder = new Request.Builder().url(currentUrl).method(method, null);
-                for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
-                    builder.header(entry.getKey(), entry.getValue());
+                Response response = null;
+                for (int attempt = 0; attempt <= MAX_MEDIA_RETRIES; attempt++) {
+                    Request.Builder builder = new Request.Builder().url(currentUrl).method(method, null);
+                    for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
+                        builder.header(entry.getKey(), entry.getValue());
+                    }
+                    builder.header("Accept-Encoding", "identity");
+
+                    // Re-read cookies on retry: the first response may issue a
+                    // session/anti-hotlink cookie needed by the media server.
+                    String cookies = CookieManager.getInstance().getCookie(currentUrl);
+                    if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
+                    else builder.removeHeader("Cookie");
+
+                    try {
+                        response = client.newCall(builder.build()).execute();
+                    } catch (IOException networkError) {
+                        if (attempt < MAX_MEDIA_RETRIES && isRetryableMediaIOException(networkError)) {
+                            android.util.Log.i("WariSat-streamProxy",
+                                "Nouvelle tentative unique après une erreur réseau média.");
+                            pauseBeforeMediaRetry();
+                            continue;
+                        }
+                        throw networkError;
+                    }
+
+                    boolean responseIssuedCookie = !response.headers("Set-Cookie").isEmpty();
+                    saveResponseCookies(currentUrl, response);
+                    if (shouldRetryMediaResponse(response.code(), responseIssuedCookie, attempt)) {
+                        int retryStatus = response.code();
+                        response.close();
+                        response = null;
+                        android.util.Log.i("WariSat-streamProxy",
+                            "Nouvelle tentative unique après une réponse média HTTP " + retryStatus + ".");
+                        pauseBeforeMediaRetry();
+                        continue;
+                    }
+                    break;
                 }
-                builder.header("Accept-Encoding", "identity");
 
-                String cookies = CookieManager.getInstance().getCookie(currentUrl);
-                if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
-                else builder.removeHeader("Cookie");
-
-                Response response = client.newCall(builder.build()).execute();
-                saveResponseCookies(currentUrl, response);
-
+                if (response == null) {
+                    return createFailureResponse(502,
+                        "Flux média inaccessible après une nouvelle tentative.");
+                }
                 int code = response.code();
                 String location = response.header("Location");
                 if (isRedirect(code) && location != null && redirect < 5) {
@@ -395,6 +430,27 @@ public final class WarisatStreamProxy {
             .retryOnConnectionFailure(false)
             .build();
         return webViewProxyClient;
+    }
+
+    static boolean shouldRetryMediaResponse(int statusCode, boolean responseIssuedCookie, int attempt) {
+        if (attempt >= MAX_MEDIA_RETRIES) return false;
+        if (statusCode == 408 || statusCode == 425 || statusCode == 429) return true;
+        if (statusCode >= 500 && statusCode <= 599) return true;
+        // A first 401/403 may set a short-lived session or anti-hotlink cookie.
+        return responseIssuedCookie && (statusCode == 401 || statusCode == 403);
+    }
+
+    private static boolean isRetryableMediaIOException(IOException error) {
+        return error != null && !(error instanceof SSLException)
+            && !(error instanceof ProtocolException);
+    }
+
+    private static void pauseBeforeMediaRetry() {
+        try {
+            Thread.sleep(MEDIA_RETRY_DELAY_MS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static boolean isRedirect(int code) {
