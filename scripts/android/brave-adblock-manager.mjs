@@ -7,6 +7,10 @@ const FETCH_RETRIES = 2;
 const FETCH_CONCURRENCY = 6;
 const PROTECTION_CATEGORIES = Object.freeze(["ads", "trackers"]);
 const DEFAULT_OPTIONS = Object.freeze({ ads: true, trackers: true });
+const REQUIRED_BY_CATEGORY = Object.freeze({
+  ads: Object.freeze([UASSETS + "filters.txt", "https://easylist.to/easylist/easylist.txt"]),
+  trackers: Object.freeze(["https://easylist.to/easylist/easyprivacy.txt", UASSETS + "privacy.txt"])
+});
 const UASSETS = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/";
 const BRAVE_LISTS = "https://raw.githubusercontent.com/brave/adblock-lists/master/";
 export const BRAVE_RESOURCES_URL = "https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json";
@@ -163,10 +167,16 @@ function mergeUnique(target, values) {
 }
 
 export class BraveAdblockManager {
-  constructor({ onStatusChange = () => {}, nativeBridge = null, fetchConcurrency = FETCH_CONCURRENCY } = {}) {
+  constructor({
+    onStatusChange = () => {},
+    nativeBridge = null,
+    fetchConcurrency = FETCH_CONCURRENCY,
+    deferStaleRefresh = false
+  } = {}) {
     this.onStatusChange = onStatusChange;
     this.nativeBridge = nativeBridge;
     this.fetchConcurrency = fetchConcurrency;
+    this.deferStaleRefresh = deferStaleRefresh;
     this.ready = false;
     this.loading = null;
     this.error = null;
@@ -181,6 +191,9 @@ export class BraveAdblockManager {
     this.cachedLists = new Map();
     this.categoryReady = { ads: false, trackers: false };
     this.resourcesReady = false;
+    this.cacheMode = "empty";
+    this.cacheEntries = 0;
+    this.refreshingInBackground = false;
   }
 
   bridge() {
@@ -215,6 +228,9 @@ export class BraveAdblockManager {
       blockedRequests,
       categoryReady: { ...this.categoryReady },
       resourcesReady: this.resourcesReady,
+      cacheMode: this.cacheMode,
+      cacheEntries: this.cacheEntries,
+      refreshingInBackground: this.refreshingInBackground,
       activeCategories: { ...this.options }
     };
   }
@@ -270,6 +286,19 @@ export class BraveAdblockManager {
       return refresh || stale;
     });
 
+    const canStartFromCache = Object.values(REQUIRED_BY_CATEGORY).every(urls =>
+      urls.some(url => {
+        const entry = cached.get(url);
+        return typeof entry?.text === "string" && entry.text.trim().length > 5;
+      })
+    );
+    // Sur les TV peu puissantes, on démarre immédiatement avec les listes
+    // locales déjà présentes, même périmées. Leur actualisation réseau se fait
+    // après l'initialisation native, sans bloquer l'ouverture du navigateur.
+    const useStaleCache = this.deferStaleRefresh && !refresh && canStartFromCache && pending.length > 0;
+    const backgroundPending = useStaleCache ? pending : [];
+    const downloadPending = useStaleCache ? [] : pending;
+
     const failedFetches = [];
     let pendingIndex = 0;
     const configuredConcurrency = typeof this.fetchConcurrency === "function"
@@ -279,10 +308,10 @@ export class BraveAdblockManager {
       ? Math.max(1, Math.min(12, Math.floor(Number(configuredConcurrency))))
       : FETCH_CONCURRENCY;
     const workers = Array.from(
-      { length: Math.min(concurrency, pending.length) },
+      { length: Math.min(concurrency, downloadPending.length) },
       async () => {
-        while (pendingIndex < pending.length) {
-          const definition = pending[pendingIndex];
+        while (pendingIndex < downloadPending.length) {
+          const definition = downloadPending[pendingIndex];
           pendingIndex += 1;
           try {
             const downloaded = await fetchTextWithRetry(definition.url);
@@ -308,6 +337,8 @@ export class BraveAdblockManager {
     await Promise.all(workers);
 
     this.cachedLists = cached;
+    this.cacheEntries = [...cached.values()].filter(entry => typeof entry?.text === "string").length;
+    this.cacheMode = this.cacheEntries === 0 ? "empty" : (useStaleCache ? "stale-local" : (pending.length === 0 ? "fresh-local" : "updated"));
     const available = BRAVE_FILTER_LISTS
       .map(definition => cached.get(definition.url))
       .filter(entry => typeof entry?.text === "string" && entry.text.trim().length > 5);
@@ -334,12 +365,8 @@ export class BraveAdblockManager {
         .filter(text => typeof text === "string" && text.trim().length > 5)
     }
 
-    const requiredByCategory = {
-      ads: [UASSETS + "filters.txt", "https://easylist.to/easylist/easylist.txt"],
-      trackers: ["https://easylist.to/easylist/easyprivacy.txt", UASSETS + "privacy.txt"]
-    };
     for (const category of PROTECTION_CATEGORIES) {
-      const hasRequired = requiredByCategory[category].some(url => cached.has(url));
+      const hasRequired = REQUIRED_BY_CATEGORY[category].some(url => cached.has(url));
       if (!hasRequired) filterText[category] = [];
     }
 
@@ -368,7 +395,41 @@ export class BraveAdblockManager {
       ? new Date(Math.max(...timestamps)).toISOString()
       : null;
     this.error = null;
+    if (backgroundPending.length) {
+      void this.refreshStaleCacheInBackground(backgroundPending, concurrency);
+    }
     return this.getStatus();
+  }
+
+  async refreshStaleCacheInBackground(definitions, concurrency) {
+    if (this.refreshingInBackground || !Array.isArray(definitions) || !definitions.length) return;
+    this.refreshingInBackground = true;
+    this.onStatusChange(this.getStatus());
+    let index = 0;
+    const workers = Array.from({ length: Math.min(concurrency, definitions.length) }, async () => {
+      while (index < definitions.length) {
+        const definition = definitions[index++];
+        try {
+          const downloaded = await fetchTextWithRetry(definition.url);
+          const entry = { url: definition.url, name: definition.name, ...downloaded };
+          if (definition.resources) {
+            const parsed = JSON.parse(entry.text);
+            if (!Array.isArray(parsed)) throw new Error("Le catalogue de ressources Brave doit être un tableau JSON.");
+          }
+          await writeCachedList(entry);
+          this.cachedLists.set(definition.url, entry);
+        } catch (error) {
+          this.refreshFailedLists = [...new Set([...this.refreshFailedLists, definition.name])];
+          console.warn("[WariSat] Actualisation différée d'une liste Brave impossible :", definition.name, error?.message || error);
+        }
+      }
+    });
+    await Promise.all(workers);
+    this.cacheEntries = this.cachedLists.size;
+    this.refreshingInBackground = false;
+    const timestamps = [...this.cachedLists.values()].map(entry => Number(entry.updatedAt) || 0);
+    if (timestamps.length) this.updatedAt = new Date(Math.max(...timestamps)).toISOString();
+    this.onStatusChange(this.getStatus());
   }
 
   setOptions(options = {}) {
