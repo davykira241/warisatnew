@@ -39,7 +39,7 @@ test("Beta signing patch is idempotent", () => {
 
 test("Beta signing patch fails safely when the generated Capacitor Gradle template changes", () => {
   assert.throws(
-    () => configureGradle("android { buildTypes { debug { } release { } } }"),
+    () => configureGradle("android {\n    buildTypes {\n        debug { }\n        release { }\n    }\n}"),
     /Structure Gradle inattendue/
   );
   assert.throws(
