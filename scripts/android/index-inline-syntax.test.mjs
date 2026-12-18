@@ -280,7 +280,7 @@ test("Android app uses a fitted viewport and a compact full-bleed login card", (
   assert.ok(html.includes("html.android-native-shell {"));
   assert.ok(html.includes("font-size: calc(var(--warisat-ui-font-size) * 0.9);"));
   assert.ok(html.includes("window.WarisatNativeUI?.isAndroidTV?.() === true"));
-  assert.ok(html.includes("if (!isAndroidTV) document.documentElement.classList.add('android-native-shell')"));
+  assert.ok(html.includes("else root.classList.add('android-native-shell')"));
   assert.ok(html.includes("width: min(56vw, 720px);"));
   assert.ok(html.includes("max-height: calc(100dvh - 20px);"));
   assert.match(html, /text-size-adjust:\s*100%/);
