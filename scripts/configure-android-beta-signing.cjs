@@ -19,25 +19,29 @@ function readCredentials() {
         }
     }
 
+    const explicitKeystorePath = process.env.WARISAT_ANDROID_BETA_KEYSTORE_PATH || localConfig.keystorePath;
     const credentials = {
-        keystorePath: process.env.WARISAT_ANDROID_BETA_KEYSTORE_PATH || localConfig.keystorePath || path.join(root, KEYSTORE_NAME),
+        keystorePath: explicitKeystorePath || path.join(root, KEYSTORE_NAME),
         storePassword: process.env.WARISAT_ANDROID_BETA_STORE_PASSWORD || localConfig.storePassword,
         keyAlias: process.env.WARISAT_ANDROID_BETA_KEY_ALIAS || localConfig.keyAlias,
         keyPassword: process.env.WARISAT_ANDROID_BETA_KEY_PASSWORD || localConfig.keyPassword
     };
 
-    const present = Object.values(credentials).filter(value => value !== undefined && value !== null && String(value).length > 0).length;
-    if (present === 1 && fs.existsSync(credentials.keystorePath)) {
-        throw new Error('La clé WariSat est présente, mais les identifiants manquent. Configurez le fichier .warisat-android-beta-signing.json ou les variables d’environnement.');
-    }
-    if (present === 0) return null;
-    if (present !== 4) {
-        throw new Error('Configuration de signature Beta incomplète : chemin, mot de passe du keystore, alias et mot de passe de la clé sont obligatoires.');
-    }
-
     credentials.keystorePath = path.resolve(root, credentials.keystorePath);
-    if (!fs.existsSync(credentials.keystorePath) || !fs.statSync(credentials.keystorePath).isFile()) {
+    const keystoreExists = fs.existsSync(credentials.keystorePath)
+        && fs.statSync(credentials.keystorePath).isFile();
+    const suppliedCredentialCount = [
+        credentials.storePassword,
+        credentials.keyAlias,
+        credentials.keyPassword
+    ].filter(value => value !== undefined && value !== null && String(value).length > 0).length;
+
+    if (!explicitKeystorePath && !keystoreExists && suppliedCredentialCount === 0) return null;
+    if (!keystoreExists) {
         throw new Error('Le fichier warisat-debug.keystore indiqué est introuvable.');
+    }
+    if (suppliedCredentialCount !== 3) {
+        throw new Error('Configuration de signature Beta incomplète : mot de passe du keystore, alias et mot de passe de la clé sont obligatoires.');
     }
     return credentials;
 }
