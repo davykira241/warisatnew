@@ -3,6 +3,47 @@ import assert from "node:assert/strict";
 import { BraveAdblockManager, BRAVE_FILTER_LISTS, BRAVE_RESOURCES_URL } from "./brave-adblock-manager.mjs";
 import { classifyAndroidPopup } from "./popup-policy.mjs";
 
+class MemoryIndexedDB {
+  constructor() {
+    this.records = new Map();
+    this.objectStoreNames = { contains: name => name === "filter-lists" };
+  }
+  open() {
+    const request = {};
+    queueMicrotask(() => {
+      request.result = {
+        objectStoreNames: this.objectStoreNames,
+        createObjectStore: () => {},
+        transaction: (storeName, mode) => ({
+          objectStore: () => ({
+            getAll: () => {
+              const result = { result: [] };
+              queueMicrotask(() => {
+                result.result = [...this.records.values()];
+                result.onsuccess?.();
+              });
+              return result;
+            },
+            put: entry => {
+              this.records.set(entry.url, entry);
+              const result = {};
+              queueMicrotask(() => {
+                transaction.oncomplete?.();
+              });
+              return result;
+            }
+          }),
+          oncomplete: null,
+          onerror: null,
+          onabort: null
+        })
+      };
+      request.onsuccess?.();
+    });
+    return request;
+  }
+}
+
 class FakeNativeBrave {
   initialize(adsFilters, trackerFilters, resourcesJson) {
     this.filters = { ads: JSON.parse(adsFilters), trackers: JSON.parse(trackerFilters) };
@@ -105,6 +146,47 @@ test("Android uses the native Brave engine and keeps ads and trackers independen
     assert.equal(classifyAndroidPopup("https://popads.net/offer", "https://site.example/", { enabled: false }).action, "allow-in-app");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("Android TV réutilise les listes Brave persistées au lancement suivant sans nouveau téléchargement", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalIndexedDB = globalThis.indexedDB;
+  const database = new MemoryIndexedDB();
+  globalThis.indexedDB = database;
+  let networkCalls = 0;
+  globalThis.fetch = async url => {
+    networkCalls += 1;
+    return {
+      ok: true,
+      text: async () => String(url).includes(BRAVE_RESOURCES_URL) ? "[]" : "||cached.example^"
+    };
+  };
+  try {
+    const first = new BraveAdblockManager({
+      nativeBridge: new FakeNativeBrave(),
+      fetchConcurrency: 2,
+      deferStaleRefresh: true
+    });
+    await first.initialize();
+    assert.equal(first.getStatus().ready, true);
+    assert.equal(database.records.size, BRAVE_FILTER_LISTS.length + 1);
+    const initialNetworkCalls = networkCalls;
+    assert.ok(initialNetworkCalls > 0);
+
+    const second = new BraveAdblockManager({
+      nativeBridge: new FakeNativeBrave(),
+      fetchConcurrency: 2,
+      deferStaleRefresh: true
+    });
+    await second.initialize();
+    assert.equal(second.getStatus().ready, true);
+    assert.equal(second.getStatus().cacheMode, "fresh-local");
+    assert.equal(networkCalls, initialNetworkCalls);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalIndexedDB === undefined) delete globalThis.indexedDB;
+    else globalThis.indexedDB = originalIndexedDB;
   }
 });
 
