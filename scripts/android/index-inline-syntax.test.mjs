@@ -76,6 +76,15 @@ test("Android fullscreen toggle uses the native immersive window, not DOM fullsc
   assert.ok(html.includes("document.documentElement.classList.contains('android-immersive-active')"));
 });
 
+test("Android applies mixed-content permission before page loading and after plugin-specific settings", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("WARISAT_MIXED_CONTENT_EARLY_PAGE_START_V1"));
+  assert.ok(patcher.includes("pageStartedMethod + earlyMixedContentCapture"));
+  assert.ok(patcher.includes("WARISAT_MIXED_CONTENT_FINAL_V1"));
+  assert.ok(patcher.includes("_webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);"));
+  assert.ok(patcher.includes("Le réglage mixed-content final n’a pas été appliqué"));
+});
+
 test("Android WebView touch forwarding coalesces touchmove without dropping gesture boundaries", () => {
   const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   assert.ok(bridge.includes("function pumpInputQueue()"));
@@ -131,6 +140,9 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(streamProxy.includes("handleConnect"));
   assert.ok(streamProxy.includes("isAuthorized"));
   assert.ok(streamProxy.includes("isPublicAddress(address)"));
+  assert.ok(streamProxy.includes("MAX_MEDIA_RETRIES = 1"));
+  assert.ok(streamProxy.includes("shouldRetryMediaResponse(response.code(), responseIssuedCookie, attempt)"));
+  assert.ok(streamProxy.includes("responseIssuedCookie && (statusCode == 401 || statusCode == 403)"));
   assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
   assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
   assert.ok(browser.includes("outboundProxyRules: []"));
