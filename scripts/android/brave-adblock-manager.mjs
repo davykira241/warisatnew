@@ -295,7 +295,10 @@ export class BraveAdblockManager {
     // Sur les TV peu puissantes, on démarre immédiatement avec les listes
     // locales déjà présentes, même périmées. Leur actualisation réseau se fait
     // après l'initialisation native, sans bloquer l'ouverture du navigateur.
-    const useStaleCache = this.deferStaleRefresh && !refresh && canStartFromCache && pending.length > 0;
+    const deferStaleRefresh = typeof this.deferStaleRefresh === "function"
+      ? Boolean(this.deferStaleRefresh())
+      : Boolean(this.deferStaleRefresh);
+    const useStaleCache = deferStaleRefresh && !refresh && canStartFromCache && pending.length > 0;
     const backgroundPending = useStaleCache ? pending : [];
     const downloadPending = useStaleCache ? [] : pending;
 
