@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildRemoteKeyScript, chooseDirectionalCandidate } from "./tv-navigation.mjs";
+
+test("le D-pad choisit le contrôle situé dans la direction demandée", () => {
+  const current = { left: 100, top: 100, width: 40, height: 40 };
+  const right = { id: "right", rect: { left: 180, top: 100, width: 40, height: 40 } };
+  const down = { id: "down", rect: { left: 100, top: 190, width: 40, height: 40 } };
+  const left = { id: "left", rect: { left: 20, top: 100, width: 40, height: 40 } };
+  assert.equal(chooseDirectionalCandidate(current, [right, down, left], "ArrowRight"), right);
+  assert.equal(chooseDirectionalCandidate(current, [right, down, left], "ArrowDown"), down);
+});
+
+test("le D-pad écarte les contrôles placés dans le sens inverse", () => {
+  const current = { left: 100, top: 100, width: 40, height: 40 };
+  const above = { id: "above", rect: { left: 100, top: 20, width: 40, height: 40 } };
+  const below = { id: "below", rect: { left: 100, top: 200, width: 40, height: 40 } };
+  assert.equal(chooseDirectionalCandidate(current, [above], "ArrowDown"), null);
+  assert.equal(chooseDirectionalCandidate(current, [above, below], "ArrowDown"), below);
+});
+
+test("le script navigateur gère le maintien, la répétition et la relâche", () => {
+  const down = buildRemoteKeyScript("ArrowDown", 3, "down");
+  const up = buildRemoteKeyScript("ArrowDown", 0, "up");
+  assert.match(down, /repeat: repeatCount > 0/);
+  assert.match(down, /scroller\.scrollBy/);
+  assert.match(down, /best\.scrollIntoView/);
+  assert.match(up, /keyup/);
+});
+
+test("le script refuse les touches non prévues", () => {
+  assert.throws(() => buildRemoteKeyScript("A"), /Touche télécommande non prise en charge/);
+});

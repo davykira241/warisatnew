@@ -28,8 +28,12 @@ if (!packageMatch) throw new Error('Déclaration package introuvable dans MainAc
 const packageName = packageMatch[1];
 const activitySource = `package ${packageName};
 
+import android.app.ActivityManager;
+import android.app.UiModeManager;
+import android.content.ComponentCallbacks2;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -86,13 +90,52 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean isAndroidTV() {
-        return getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true;
+        UiModeManager uiModeManager = (UiModeManager) getSystemService(UI_MODE_SERVICE);
+        if (uiModeManager != null && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) return true;
+        // Some Android HDMI boxes omit Leanback while exposing a D-pad and no touchscreen.
+        return !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+    }
+
+    public boolean isWarisatLowMemoryTV() {
+        if (!isAndroidTV()) return false;
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (manager == null) return false;
+        ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(memoryInfo);
+        long totalRamMb = memoryInfo.totalMem / (1024L * 1024L);
+        int appMemoryClassMb = manager.getMemoryClass();
+        boolean lowRamDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && manager.isLowRamDevice();
+        return lowRamDevice || (totalRamMb > 0 && totalRamMb <= 2048) || appMemoryClassMb <= 192;
+    }
+
+    private JSObject getRuntimeProfile() {
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
+        if (manager != null) manager.getMemoryInfo(memoryInfo);
+        long totalRamMb = memoryInfo.totalMem / (1024L * 1024L);
+        int appMemoryClassMb = manager != null ? manager.getMemoryClass() : 0;
+        boolean lowRamDevice = manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && manager.isLowRamDevice();
+        boolean isTv = isAndroidTV();
+        JSObject profile = new JSObject();
+        profile.put("isTV", isTv);
+        profile.put("lowMemoryTV", isTv && (lowRamDevice || (totalRamMb > 0 && totalRamMb <= 2048) || appMemoryClassMb <= 192));
+        profile.put("totalRamMb", totalRamMb);
+        profile.put("appMemoryClassMb", appMemoryClassMb);
+        profile.put("lowRamDevice", lowRamDevice);
+        profile.put("apiLevel", Build.VERSION.SDK_INT);
+        return profile;
     }
 
     private final class WarisatNativeUI {
         @JavascriptInterface
         public boolean isAndroidTV() {
             return MainActivity.this.isAndroidTV();
+        }
+
+        @JavascriptInterface
+        public String getRuntimeProfile() {
+            return MainActivity.this.getRuntimeProfile().toString();
         }
 
         @JavascriptInterface
@@ -247,11 +290,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     private boolean dispatchWarisatRemoteKey(String key) {
+        return dispatchWarisatRemoteKey(key, null);
+    }
+
+    private boolean dispatchWarisatRemoteKey(String key, KeyEvent event) {
         Bridge bridge = getBridge();
         if (bridge == null) return false;
-
         JSObject payload = new JSObject();
         payload.put("key", key);
+        payload.put("action", event != null && event.getAction() == KeyEvent.ACTION_UP ? "up" : "down");
+        payload.put("repeatCount", event != null ? event.getRepeatCount() : 0);
+        payload.put("longPress", event != null && event.isLongPress());
         bridge.triggerJSEvent("warisatRemoteKey", "window", payload.toString());
         return true;
     }
@@ -305,9 +354,11 @@ public class MainActivity extends BridgeActivity {
             if (getWarisatRemoteKey(event.getKeyCode()) != null) return true;
         }
 
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            String key = getWarisatRemoteKey(event.getKeyCode());
-            if (key != null && dispatchWarisatRemoteKey(key)) return true;
+        String key = getWarisatRemoteKey(event.getKeyCode());
+        if (isAndroidTV() && key != null &&
+            (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP)) {
+            dispatchWarisatRemoteKey(key, event);
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }
@@ -321,6 +372,14 @@ public class MainActivity extends BridgeActivity {
         }
         if (!dispatchWarisatRemoteKey("Escape")) {
             super.onBackPressed();
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (isWarisatLowMemoryTV() && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && warisatMediaPlayer != null) {
+            warisatMediaPlayer.trimMemory();
         }
     }
 
