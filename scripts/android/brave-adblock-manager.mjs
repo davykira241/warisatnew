@@ -430,6 +430,7 @@ export class BraveAdblockManager {
     await Promise.all(workers);
     this.cacheEntries = this.cachedLists.size;
     this.refreshingInBackground = false;
+    this.cacheMode = this.refreshFailedLists.length ? "stale-local" : "fresh-local";
     const timestamps = [...this.cachedLists.values()].map(entry => Number(entry.updatedAt) || 0);
     if (timestamps.length) this.updatedAt = new Date(Math.max(...timestamps)).toISOString();
     this.onStatusChange(this.getStatus());
