@@ -26,6 +26,7 @@ test("le script navigateur gère le maintien, la répétition et la relâche", (
   assert.match(down, /scroller\.scrollBy/);
   assert.match(down, /best\.scrollIntoView/);
   assert.match(up, /keyup/);
+  assert.doesNotThrow(() => buildRemoteKeyScript("Escape", 0, "up"));
 });
 
 test("le script refuse les touches non prévues", () => {
