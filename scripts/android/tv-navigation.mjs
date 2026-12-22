@@ -199,14 +199,7 @@ export function buildMouseMoveScript(x, y) {
         '  const x = ' + px + ', y = ' + py + ';',
         '  const target = document.elementFromPoint(x, y) || document.body || document.documentElement;',
         '  if (!target) return false;',
-        '  let cursor = document.getElementById("__warisat-tv-mouse-cursor");',
-        '  if (!cursor) {',
-        '    cursor = document.createElement("div");',
-        '    cursor.id = "__warisat-tv-mouse-cursor";',
-        '    cursor.setAttribute("aria-hidden", "true");',
-        '    cursor.style.cssText = "position:fixed;left:0;top:0;width:19px;height:25px;z-index:2147483647;pointer-events:none;clip-path:polygon(0 0,0 100%,29% 74%,46% 100%,59% 94%,42% 68%,78% 68%);background:#fff;filter:drop-shadow(1px 1px 1px #000);transform:translate3d(" + x + "px," + y + "px,0);will-change:transform";',
-        '    (document.documentElement || document.body).appendChild(cursor);',
-        '  } else { cursor.style.transform = "translate3d(" + x + "px," + y + "px,0)"; }',
+        '  // Ne pas dessiner de curseur HTML : Android/WebView affiche déjà le curseur matériel.',
         '  const state = window.__warisatTVMouseState || (window.__warisatTVMouseState = { target: null });',
         '  const previous = state.target && state.target.isConnected ? state.target : null;',
         '  const pointerInit = { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: x, clientY: y, screenX: x, screenY: y, buttons: 0 };',
@@ -219,8 +212,8 @@ export function buildMouseMoveScript(x, y) {
         '    const oldPath = []; const newPath = [];',
         '    for (let node = previous; node && node.nodeType === 1; node = node.parentElement) oldPath.push(node);',
         '    for (let node = target; node && node.nodeType === 1; node = node.parentElement) newPath.push(node);',
-        '    const newPathSet = new Set(newPath);
-    const common = oldPath.find(node => newPathSet.has(node)) || null;',
+        '    const newPathSet = new Set(newPath);',
+        '    const common = oldPath.find(node => newPathSet.has(node)) || null;',
         '    for (const node of oldPath) { if (node === common) break; node.dispatchEvent(new PointerEvent("pointerleave", { ...pointerInit, bubbles: false, relatedTarget: target })); node.dispatchEvent(new MouseEvent("mouseleave", { ...mouseInit, bubbles: false, relatedTarget: target })); }',
         '    for (const node of newPath.slice().reverse()) { if (node === common) continue; node.dispatchEvent(new PointerEvent("pointerenter", { ...pointerInit, bubbles: false, relatedTarget: previous })); node.dispatchEvent(new MouseEvent("mouseenter", { ...mouseInit, bubbles: false, relatedTarget: previous })); }',
         '    target.dispatchEvent(new PointerEvent("pointerover", { ...pointerInit, relatedTarget: previous }));',
@@ -232,7 +225,7 @@ export function buildMouseMoveScript(x, y) {
         '  state.x = x; state.y = y;',
         '  return true;',
         '})();'
-    ].join("\n");
+    ].join('\n');
 }
 
 export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
