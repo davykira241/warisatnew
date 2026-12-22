@@ -203,7 +203,7 @@ test("Android native adblock category options are wired to separate Brave engine
   assert.ok(workflow.includes("aarch64-linux-android"));
   assert.ok(policy.includes("options.enabled !== false"));
   assert.ok(policy.includes("options.enabled !== false"));
-  assert.ok(bridge.includes("enabled: adBlockEnabled && getProtectionOptions().popups"));
+  assert.ok(bridge.includes("enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups"));
 });
 
 test("Android adblock counters refresh while the settings drawer is open", () => {
@@ -524,7 +524,9 @@ test("Android TV à faible mémoire diffère le préchargement Brave et libère 
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  assert.ok(browser.includes("!isLowMemoryTV()"));
+  assert.ok(browser.includes("Les listes Brave ne sont chargées qu\'à l\'ouverture du serveur Films."));
+  assert.ok(browser.includes("filmsProtectionActive = Boolean(filmsServer)"));
+  assert.ok(browser.includes("await braveAdblock.release()"));
   assert.ok(browser.includes("fetchConcurrency: () => isLowMemoryTV() ? 2 : 6"));
   assert.ok(manager.includes("Math.min(concurrency, downloadPending.length)"));
   assert.ok(player.includes("setBufferDurationsMs(8000, 30000, 800, 1500)"));
