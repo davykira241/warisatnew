@@ -217,7 +217,7 @@ async function setAdblockEnabled(enabled) {
     if (next === previous) return getAdblockStatus();
     adBlockEnabled = next;
     const currentOptions = getProtectionOptions();
-    braveAdblock.setOptions({ ads: next && currentOptions.ads, trackers: next && currentOptions.trackers });
+    braveAdblock.setOptions({ ads: filmsProtectionActive && next && currentOptions.ads, trackers: filmsProtectionActive && next && currentOptions.trackers });
 
     try {
         if (filmsProtectionActive && next) await ensureBraveAdblock();
@@ -229,7 +229,7 @@ async function setAdblockEnabled(enabled) {
     } catch (error) {
         adBlockEnabled = previous;
         const restoredOptions = getProtectionOptions();
-        braveAdblock.setOptions({ ads: previous && restoredOptions.ads, trackers: previous && restoredOptions.trackers });
+        braveAdblock.setOptions({ ads: filmsProtectionActive && previous && restoredOptions.ads, trackers: filmsProtectionActive && previous && restoredOptions.trackers });
         throw error;
     }
 
@@ -274,7 +274,7 @@ async function setAdblockOption(key, enabled, previousValue) {
         emit('warisatAndroidAdblockStatusChanged', status);
         return status;
     } catch (error) {
-        braveAdblock.setOptions({ ads: adBlockEnabled && previous.ads, trackers: adBlockEnabled && previous.trackers });
+        braveAdblock.setOptions({ ads: filmsProtectionActive && adBlockEnabled && previous.ads, trackers: filmsProtectionActive && adBlockEnabled && previous.trackers });
         throw error;
     }
 }
@@ -500,11 +500,11 @@ async function open(value, { filmsServer = false } = {}) {
 
     const protectionOptions = getProtectionOptions();
     braveAdblock.setOptions({
-        ads: adBlockEnabled && protectionOptions.ads,
-        trackers: adBlockEnabled && protectionOptions.trackers
+        ads: filmsProtectionActive && adBlockEnabled && protectionOptions.ads,
+        trackers: filmsProtectionActive && adBlockEnabled && protectionOptions.trackers
     });
     let useBraveNativeFilter = false;
-    if (adBlockEnabled && (protectionOptions.ads || protectionOptions.trackers)) {
+    if (filmsProtectionActive && adBlockEnabled && (protectionOptions.ads || protectionOptions.trackers)) {
         const engineStatus = await ensureBraveAdblock();
         const selectedCategoryReady =
             (protectionOptions.ads && engineStatus.categoryReady?.ads) ||
