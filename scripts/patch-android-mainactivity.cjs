@@ -342,12 +342,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (warisatMediaPlayer != null && warisatMediaPlayer.isVisible()) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN
-                && (event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                    || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE)) {
-                warisatMediaPlayer.close();
-                return true;
-            }
             if (warisatMediaPlayer.dispatchKeyEvent(event)) return true;
             // Do not leak TV D-pad/media commands into the WariSat toolbar while
             // the native player owns the screen.
