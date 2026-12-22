@@ -3156,37 +3156,66 @@
                 document.documentElement.classList.remove('android-native-browser-active');
             });
 
-            const forwardPointer = (type, event) => {
-                if (!isAndroidNativeBrowserOpen()) return;
-                if (event.target instanceof HTMLElement && event.target.closest('button')) return;
+            const getBrowserPoint = event => {
                 const rect = viewport.getBoundingClientRect();
-                const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
-                const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
-                event.preventDefault();
-                void window.WarisatAndroidBrowser.dispatchInput({ type, x, y });
+                return {
+                    x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+                    y: Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+                };
             };
 
+            const isHostOverlayTarget = target => target instanceof Element && Boolean(
+                target.closest('#android-browser-status, #film-view-error')
+            );
+
+            const forwardPointer = (type, event) => {
+                if (!isAndroidNativeBrowserOpen() || isHostOverlayTarget(event.target)) return;
+                const point = getBrowserPoint(event);
+                event.preventDefault();
+                void window.WarisatAndroidBrowser.dispatchInput({ type, ...point });
+            };
+
+            let mousePress = null;
             viewport.addEventListener('pointerdown', event => {
                 if (event.pointerType === 'touch') {
                     try { viewport.setPointerCapture(event.pointerId); } catch (_) {}
                     forwardPointer('touchstart', event);
-                } else if (event.pointerType === 'mouse') {
-                    forwardPointer('click', event);
+                } else if (event.pointerType === 'mouse' && event.button === 0 && !isHostOverlayTarget(event.target)) {
+                    try { viewport.setPointerCapture(event.pointerId); } catch (_) {}
+                    mousePress = { id: event.pointerId, ...getBrowserPoint(event) };
+                    if (isAndroidNativeBrowserOpen()) {
+                        void window.WarisatAndroidBrowser.dispatchMouseMove(mousePress.x, mousePress.y);
+                    }
                 }
             }, { passive: false });
 
             viewport.addEventListener('pointermove', event => {
                 if (event.pointerType === 'touch' && event.buttons !== 0) {
                     forwardPointer('touchmove', event);
+                } else if (event.pointerType === 'mouse' && !isHostOverlayTarget(event.target) && isAndroidNativeBrowserOpen()) {
+                    const point = getBrowserPoint(event);
+                    void window.WarisatAndroidBrowser.dispatchMouseMove(point.x, point.y);
+                    event.preventDefault();
                 }
             }, { passive: false });
 
             viewport.addEventListener('pointerup', event => {
-                if (event.pointerType === 'touch') forwardPointer('touchend', event);
+                if (event.pointerType === 'touch') {
+                    forwardPointer('touchend', event);
+                } else if (event.pointerType === 'mouse' && mousePress?.id === event.pointerId) {
+                    const point = getBrowserPoint(event);
+                    const distance = Math.hypot(point.x - mousePress.x, point.y - mousePress.y);
+                    mousePress = null;
+                    if (event.button === 0 && distance <= 12 && isAndroidNativeBrowserOpen() && !isHostOverlayTarget(event.target)) {
+                        event.preventDefault();
+                        void window.WarisatAndroidBrowser.dispatchInput({ type: 'click', ...point });
+                    }
+                }
             }, { passive: false });
 
             viewport.addEventListener('pointercancel', event => {
                 if (event.pointerType === 'touch') forwardPointer('touchcancel', event);
+                if (event.pointerType === 'mouse' && mousePress?.id === event.pointerId) mousePress = null;
             }, { passive: false });
 
             viewport.addEventListener('wheel', event => {
