@@ -201,9 +201,9 @@ async function refreshBraveAdblockFilters() {
 
     if (currentUrl && activeWebViewId) {
         await close();
-        await open(currentUrl);
+        await open(currentUrl, { filmsServer: true });
     } else if (currentUrl && !activeWebViewId) {
-        await open(currentUrl);
+        await open(currentUrl, { filmsServer: true });
     }
 
     const status = getAdblockStatus();
@@ -224,7 +224,7 @@ async function setAdblockEnabled(enabled) {
         const currentUrl = filmsProtectionActive ? activeUrl : null;
         if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
             await close();
-            await open(currentUrl);
+            await open(currentUrl, { filmsServer: true });
         }
     } catch (error) {
         adBlockEnabled = previous;
@@ -267,7 +267,7 @@ async function setAdblockOption(key, enabled, previousValue) {
         const currentUrl = filmsProtectionActive ? activeUrl : null;
         if (filmsProtectionActive && adBlockEnabled && currentUrl && /^https?:\/\//i.test(currentUrl)) {
             await close();
-            await open(currentUrl);
+            await open(currentUrl, { filmsServer: true });
         }
 
         const status = getAdblockStatus();
@@ -491,14 +491,13 @@ async function restoreRootBeforeServerSwitch() {
 async function open(value, { filmsServer = false } = {}) {
     const url = normalizeUrl(value);
     filmsProtectionActive = Boolean(filmsServer);
-    if (!filmsProtectionActive) {
+    adBlockEnabled = readAdblockSetting();
+    const protectionOptions = getProtectionOptions();
+    if (!filmsProtectionActive || !adBlockEnabled || (!protectionOptions.ads && !protectionOptions.trackers)) {
         braveAdblock.setOptions({ ads: false, trackers: false });
         await braveAdblock.release();
     }
-    adBlockEnabled = readAdblockSetting();
     registerListeners();
-
-    const protectionOptions = getProtectionOptions();
     braveAdblock.setOptions({
         ads: filmsProtectionActive && adBlockEnabled && protectionOptions.ads,
         trackers: filmsProtectionActive && adBlockEnabled && protectionOptions.trackers
