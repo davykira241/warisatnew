@@ -473,6 +473,16 @@ public final class WarisatMediaPlayer {
 
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (!visible || event == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN
+            && (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE)) {
+            if (playerView != null && playerView.isControllerFullyVisible()) {
+                playerView.hideController();
+            } else {
+                close();
+            }
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN && player != null) {
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
