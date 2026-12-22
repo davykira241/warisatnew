@@ -109,6 +109,34 @@ function focusElement(element) {
     return true;
 }
 
+const ZONE_SELECTOR = [
+    '[data-tv-zone]', '[data-tv-focus-scope]', '[role="dialog"]', '[aria-modal="true"]',
+    '#tv-top-bar', 'nav', 'aside', '[role="navigation"]', '[role="tablist"]',
+    '[data-tv-carousel]', '[data-tv-scroll]', 'main', 'section', 'article'
+].join(',');
+const focusMemory = new WeakMap();
+
+export function getTVFocusZone(element, root = element?.ownerDocument) {
+    const zone = element?.closest?.(ZONE_SELECTOR);
+    if (!zone || zone === root?.documentElement || zone === root?.body) return root || null;
+    return zone;
+}
+
+function rememberFocus(element, root) {
+    if (!element || !root) return;
+    const zone = getTVFocusZone(element, root);
+    if (zone && typeof zone === 'object') focusMemory.set(zone, element);
+}
+
+function rememberedInZone(zone, root) {
+    const remembered = zone && typeof zone === 'object' ? focusMemory.get(zone) : null;
+    return remembered && root.contains(remembered) && isVisible(remembered, root) ? remembered : null;
+}
+
+function focusTargetFor(element) {
+    return element?.closest?.('[data-tv-focus-item], [role="option"], [role="listitem"], li, article') || element;
+}
+
 export function navigateDocument(root, key, repeatCount = 0) {
     if (!root?.querySelectorAll || !REMOTE_KEYS.has(key) || key.startsWith('Media')) return false;
     const active = root.activeElement || root.body;
@@ -116,19 +144,50 @@ export function navigateDocument(root, key, repeatCount = 0) {
     if (editing) return false;
     const scope = resolveFocusScope(root, active);
     const elements = visibleFocusableElements(scope);
-    if (key === 'Enter') {
-        if (active && elements.includes(active) && typeof active.click === 'function') { active.click(); return true; }
-        return focusElement(initialCandidate(elements, root, 'ArrowDown'));
-    }
-    if (!DIRECTION_KEYS.has(key)) return false;
     const current = elements.includes(active) ? active : null;
+    const activeZone = current ? getTVFocusZone(current, root) : scope;
+
+    if (key === 'Enter') {
+        if (current && typeof current.click === 'function') { current.click(); return true; }
+        const remembered = rememberedInZone(activeZone, root);
+        return focusElement(remembered || initialCandidate(elements, root, 'ArrowDown'));
+    }
+    if (key === 'Escape') return false;
+    if (!DIRECTION_KEYS.has(key)) return false;
+
     if (!current) {
-        const first = initialCandidate(elements, root, key);
+        const remembered = rememberedInZone(activeZone, root);
+        const first = remembered || initialCandidate(elements, root, key);
         return first ? focusElement(first) : scrollForDirection(root, active, key, repeatCount);
     }
-    const next = chooseDirectionalCandidate(current.getBoundingClientRect(),
-        elements.filter(element => element !== current).map(element => ({ element, rect: element.getBoundingClientRect() })), key);
-    if (next?.element) return focusElement(next.element);
+
+    const directional = elements.filter(element => element !== current).map(element => ({
+        element, rect: element.getBoundingClientRect()
+    }));
+    const sameZone = directional.filter(candidate => getTVFocusZone(candidate.element, root) === activeZone);
+    let next = chooseDirectionalCandidate(current.getBoundingClientRect(), sameZone, key);
+
+    // Stay inside the current zone whenever a directional destination exists.
+    // Only cross into another zone when the current zone has no valid target.
+    if (!next) {
+        const otherZones = directional.filter(candidate => getTVFocusZone(candidate.element, root) !== activeZone);
+        next = chooseDirectionalCandidate(current.getBoundingClientRect(), otherZones, key);
+        if (next) {
+            const targetZone = getTVFocusZone(next.element, root);
+            const remembered = rememberedInZone(targetZone, root);
+            if (remembered) {
+                const rememberedCandidate = { element: remembered, rect: remembered.getBoundingClientRect() };
+                if (chooseDirectionalCandidate(current.getBoundingClientRect(), [rememberedCandidate], key)) {
+                    next = rememberedCandidate;
+                }
+            }
+        }
+    }
+
+    if (next?.element) {
+        rememberFocus(current, root);
+        return focusElement(next.element);
+    }
     return scrollForDirection(root, current, key, repeatCount);
 }
 
@@ -176,16 +235,29 @@ export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
 export function installTVNavigation(target) {
     if (!target?.document) return false;
     const root = target.document;
-    let lastFocused = null;
+    let lastFocusTarget = null;
     root.addEventListener?.('focusin', event => {
-        if (lastFocused && lastFocused !== event.target) lastFocused.classList?.remove('warisat-tv-focused');
-        event.target?.classList?.add('warisat-tv-focused');
-        lastFocused = event.target;
+        const element = event.target;
+        if (!element || element === root.body || element === root.documentElement) return;
+        if (lastFocusTarget && lastFocusTarget !== element) {
+            lastFocusTarget.classList?.remove('warisat-tv-focused');
+        }
+        const targetElement = focusTargetFor(element);
+        targetElement?.classList?.add('warisat-tv-focused');
+        rememberFocus(element, root);
+        lastFocusTarget = targetElement;
     }, true);
-    root.addEventListener?.('focusout', event => event.target?.classList?.remove('warisat-tv-focused'), true);
+    root.addEventListener?.('focusout', event => {
+        const targetElement = focusTargetFor(event.target);
+        targetElement?.classList?.remove('warisat-tv-focused');
+    }, true);
     target.WarisatTVNavigation = Object.freeze({
         navigateDocument: (key, repeatCount = 0) => navigateDocument(root, key, repeatCount),
-        focusFirst: () => focusElement(initialCandidate(visibleFocusableElements(root), root, 'ArrowDown'))
+        focusFirst: () => {
+            const elements = visibleFocusableElements(root);
+            return focusElement(initialCandidate(elements, root, 'ArrowDown'));
+        },
+        getFocusZone: element => getTVFocusZone(element, root)
     });
     root.documentElement?.classList?.add('android-tv-navigation-ready');
     return true;
