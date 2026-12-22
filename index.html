@@ -3343,6 +3343,26 @@
             };
 
             let mousePress = null;
+            let pendingMousePoint = null;
+            let mouseMoveFrame = 0;
+            let mouseMoveFrameCount = 0;
+            const flushMouseMove = () => {
+                mouseMoveFrame = 0;
+                const point = pendingMousePoint;
+                pendingMousePoint = null;
+                if (!point || !isAndroidNativeBrowserOpen()) return;
+                // Sur les TV à faible mémoire, limiter le pont natif à ~30 images/s.
+                if (window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV && (++mouseMoveFrameCount % 2) === 1) {
+                    pendingMousePoint = point;
+                    mouseMoveFrame = requestAnimationFrame(flushMouseMove);
+                    return;
+                }
+                void window.WarisatAndroidBrowser.dispatchMouseMove(point.x, point.y);
+            };
+            const scheduleMouseMove = point => {
+                pendingMousePoint = point;
+                if (!mouseMoveFrame) mouseMoveFrame = requestAnimationFrame(flushMouseMove);
+            };
             viewport.addEventListener('pointerdown', event => {
                 if (event.pointerType === 'touch') {
                     try { viewport.setPointerCapture(event.pointerId); } catch (_) {}
@@ -3361,7 +3381,7 @@
                     forwardPointer('touchmove', event);
                 } else if (event.pointerType === 'mouse' && !isHostOverlayTarget(event.target) && isAndroidNativeBrowserOpen()) {
                     const point = getBrowserPoint(event);
-                    void window.WarisatAndroidBrowser.dispatchMouseMove(point.x, point.y);
+                    scheduleMouseMove(point);
                     event.preventDefault();
                 }
             }, { passive: false });
