@@ -41,7 +41,7 @@ test("Android WebView touch forwarding coalesces touchmove without dropping gest
   assert.ok(bridge.includes("function pumpInputQueue()"));
   assert.ok(bridge.includes("payload.type === 'touchmove'"));
   assert.ok(bridge.includes("last?.type === 'touchmove'"));
-  assert.ok(bridge.includes("touchstart, touchend et touchcancel ne sont jamais supprimés"));
+  assert.ok(bridge.includes("Les événements tactiles structurants et les clics conservent leur ordre."));
   assert.ok(bridge.includes("InAppBrowser.dispatchInputEvent(payload)"));
 });
 
