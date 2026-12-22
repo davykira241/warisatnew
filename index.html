@@ -3349,8 +3349,8 @@
             }
 
             if (key === 'ArrowUp' && menuHidden) {
-                showTVMenu(true);
-                document.querySelector('#tv-top-bar button:not(:disabled):not([hidden])')?.focus({ preventScroll: true });
+                showTVMenuReveal();
+                document.getElementById('tv-menu-reveal')?.focus({ preventScroll: true });
                 return;
             }
 
