@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRemoteKeyScript, chooseDirectionalCandidate, getTVFocusZone } from "./tv-navigation.mjs";
+import { buildMouseMoveScript, buildRemoteKeyScript, chooseDirectionalCandidate, getTVFocusZone } from "./tv-navigation.mjs";
 
 test("le D-pad choisit le contrôle situé dans la direction demandée", () => {
   const current = { left: 100, top: 100, width: 40, height: 40 };
@@ -45,4 +45,15 @@ test("le script des pages serveur conserve une mémoire de focus par zone", () =
   assert.match(script, /__warisatTVFocusMemory/);
   assert.match(script, /data-tv-focus-item/);
   assert.match(script, /sameZone/);
+});
+
+test("le contrôle souris produit un pointeur visible et relaie le survol DOM", () => {
+  const script = buildMouseMoveScript(320.4, 180.7);
+  assert.match(script, /elementFromPoint/);
+  assert.match(script, /__warisat-tv-mouse-cursor/);
+  assert.match(script, /new PointerEvent\("pointermove"/);
+  assert.match(script, /new MouseEvent\("mousemove"/);
+  assert.match(script, /pointerover/);
+  assert.match(script, /mouseout/);
+  assert.match(buildMouseMoveScript(-5, Number.NaN), /const x = 0, y = 0/);
 });
