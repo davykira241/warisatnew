@@ -112,7 +112,7 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
     const resources = hasCosmeticProtection
         ? braveAdblock.cosmeticResources(pageUrl, options)
         : null;
-    const code = buildBraveCosmeticScript(resources || {});
+    const code = buildBraveCosmeticScript(resources || {}, { lowMemory: isLowMemoryTV() });
 
     try {
         await InAppBrowser.executeScript({ id: webViewId, code });
@@ -160,10 +160,10 @@ async function applyBraveGenericCosmeticFilters(event) {
     if (!adBlockEnabled || (!options.ads && !options.trackers) || !braveAdblock.getStatus().ready) return;
 
     const classes = Array.isArray(payload.classes)
-        ? payload.classes.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, 5000)
+        ? payload.classes.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, isLowMemoryTV() ? 2000 : 5000)
         : [];
     const ids = Array.isArray(payload.ids)
-        ? payload.ids.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, 5000)
+        ? payload.ids.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, isLowMemoryTV() ? 2000 : 5000)
         : [];
     const resources = braveAdblock.cosmeticResources(pageUrl, options);
     const exceptions = Array.isArray(payload.exceptions) ? payload.exceptions : (resources?.exceptions || []);
