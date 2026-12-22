@@ -54,6 +54,9 @@ test("le contrôle souris produit un pointeur visible et relaie le survol DOM", 
   assert.match(script, /new PointerEvent\("pointermove"/);
   assert.match(script, /new MouseEvent\("mousemove"/);
   assert.match(script, /pointerover/);
+  assert.match(script, /pointerenter/);
   assert.match(script, /mouseout/);
+  assert.match(script, /mouseenter/);
+  assert.doesNotThrow(() => new Function(script));
   assert.match(buildMouseMoveScript(-5, Number.NaN), /const x = 0, y = 0/);
 });
