@@ -12,6 +12,7 @@ let activeWebViewId = null;
 let activeUrl = null;
 let rootWebViewId = null;
 let adBlockEnabled = true;
+let filmsProtectionActive = false;
 const popupParents = new Map();
 const webViewUrls = new Map();
 const genericCosmeticSelectors = new Map();
@@ -87,13 +88,15 @@ function getAdblockStatus() {
         refreshingInBackground: engineStatus.refreshingInBackground,
         inspectedRequests: engineStatus.inspectedRequests,
         blockedRequests: engineStatus.blockedRequests,
-        scope: engineStatus.ready ? 'brave-network-and-cosmetic-filters' : 'known-ad-domain-fallback'
+        scope: filmsProtectionActive
+            ? (engineStatus.ready ? 'films-server-only' : 'films-server-fallback')
+            : 'inactive-outside-films'
     };
 }
 
 async function ensureBraveAdblock() {
     const options = getProtectionOptions();
-    if (!isAndroid() || !adBlockEnabled || (!options.ads && !options.trackers)) {
+    if (!isAndroid() || !filmsProtectionActive || !adBlockEnabled || (!options.ads && !options.trackers)) {
         return braveAdblock.getStatus();
     }
     try {
@@ -108,7 +111,7 @@ async function ensureBraveAdblock() {
 async function applyBraveCosmeticFilters(webViewId, pageUrl) {
     if (!webViewId || !pageUrl) return;
     const options = getProtectionOptions();
-    const hasCosmeticProtection = adBlockEnabled && (options.ads || options.trackers) && braveAdblock.getStatus().ready;
+    const hasCosmeticProtection = filmsProtectionActive && adBlockEnabled && (options.ads || options.trackers) && braveAdblock.getStatus().ready;
     const resources = hasCosmeticProtection
         ? braveAdblock.cosmeticResources(pageUrl, options)
         : null;
@@ -157,7 +160,7 @@ async function applyBraveGenericCosmeticFilters(event) {
     }
 
     const options = getProtectionOptions();
-    if (!adBlockEnabled || (!options.ads && !options.trackers) || !braveAdblock.getStatus().ready) return;
+    if (!filmsProtectionActive || !adBlockEnabled || (!options.ads && !options.trackers) || !braveAdblock.getStatus().ready) return;
 
     const classes = Array.isArray(payload.classes)
         ? payload.classes.filter(value => typeof value === 'string' && value.length > 0 && value.length < 200).slice(0, isLowMemoryTV() ? 2000 : 5000)
@@ -191,6 +194,7 @@ async function applyBraveGenericCosmeticFilters(event) {
 }
 
 async function refreshBraveAdblockFilters() {
+    if (!filmsProtectionActive) return getAdblockStatus();
     const currentUrl = activeUrl;
     const options = getProtectionOptions();
     await braveAdblock.initialize({ refresh: true, options });
@@ -216,8 +220,8 @@ async function setAdblockEnabled(enabled) {
     braveAdblock.setOptions({ ads: next && currentOptions.ads, trackers: next && currentOptions.trackers });
 
     try {
-        if (next) await ensureBraveAdblock();
-        const currentUrl = activeUrl;
+        if (filmsProtectionActive && next) await ensureBraveAdblock();
+        const currentUrl = filmsProtectionActive ? activeUrl : null;
         if (currentUrl && /^https?:\/\//i.test(currentUrl)) {
             await close();
             await open(currentUrl);
@@ -247,7 +251,7 @@ async function setAdblockOption(key, enabled, previousValue) {
 
     try {
         if (key === 'ads' || key === 'trackers') {
-            if (adBlockEnabled && next[key]) {
+            if (filmsProtectionActive && adBlockEnabled && next[key]) {
                 const status = await ensureBraveAdblock();
                 if (!status.ready || !status.categoryReady?.[key]) {
                     throw new Error(
@@ -257,11 +261,11 @@ async function setAdblockOption(key, enabled, previousValue) {
                     );
                 }
             }
-            braveAdblock.setOptions({ ads: adBlockEnabled && next.ads, trackers: adBlockEnabled && next.trackers });
+            braveAdblock.setOptions({ ads: filmsProtectionActive && adBlockEnabled && next.ads, trackers: filmsProtectionActive && adBlockEnabled && next.trackers });
         }
 
-        const currentUrl = activeUrl;
-        if (adBlockEnabled && currentUrl && /^https?:\/\//i.test(currentUrl)) {
+        const currentUrl = filmsProtectionActive ? activeUrl : null;
+        if (filmsProtectionActive && adBlockEnabled && currentUrl && /^https?:\/\//i.test(currentUrl)) {
             await close();
             await open(currentUrl);
         }
@@ -317,7 +321,7 @@ function registerListeners() {
             const parentId = popupParents.get(changedWebViewId);
             const parentUrl = webViewUrls.get(parentId) || activeUrl;
             const decision = classifyAndroidPopup(event.url, parentUrl, {
-                enabled: adBlockEnabled && getProtectionOptions().popups
+                enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups
             });
             if (decision.action === 'block') {
                 console.info('[WariSat] Redirection publicitaire de pop-up bloquée :', decision.reason, decision.hostname || event.url);
@@ -352,7 +356,7 @@ function registerListeners() {
         if (!popupId) return;
 
         const decision = classifyAndroidPopup(popupUrl, activeUrl, {
-            enabled: adBlockEnabled && getProtectionOptions().popups
+            enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups
         });
         if (decision.action === 'block') {
             console.info('[WariSat] Pop-up bloqué :', decision.reason, decision.hostname || popupUrl);
@@ -484,8 +488,13 @@ async function restoreRootBeforeServerSwitch() {
     await updateDimensions();
 }
 
-async function open(value) {
+async function open(value, { filmsServer = false } = {}) {
     const url = normalizeUrl(value);
+    filmsProtectionActive = Boolean(filmsServer);
+    if (!filmsProtectionActive) {
+        braveAdblock.setOptions({ ads: false, trackers: false });
+        await braveAdblock.release();
+    }
     adBlockEnabled = readAdblockSetting();
     registerListeners();
 
@@ -505,9 +514,9 @@ async function open(value) {
         useBraveNativeFilter = Boolean(engineStatus.ready && selectedCategoryReady);
     }
 
-    const requestedProxyMode = useBraveNativeFilter
+    const requestedProxyMode = filmsProtectionActive && useBraveNativeFilter
         ? 'brave-native'
-        : (adBlockEnabled && protectionOptions.popups ? 'fallback' : 'off');
+        : (filmsProtectionActive && adBlockEnabled && protectionOptions.popups ? 'fallback' : 'off');
 
     // Une WebView existante conserve les règles de proxy définies à sa création.
     // On la recrée uniquement lorsque le mode de protection change.
@@ -717,6 +726,5 @@ window.WarisatAndroidBrowser = {
 
 // Précharge les listes pendant que l'interface est disponible, si la protection
 // était déjà activée lors du précédent lancement.
-if (isAndroid() && readAdblockSetting() && !isLowMemoryTV()) {
-    void ensureBraveAdblock();
-}
+// Les listes Brave ne sont chargées qu'à l'ouverture du serveur Films.
+// Aucun préchargement publicitaire n'est effectué au démarrage de WariSat.
