@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRemoteKeyScript, chooseDirectionalCandidate } from "./tv-navigation.mjs";
+import { buildRemoteKeyScript, chooseDirectionalCandidate, getTVFocusZone } from "./tv-navigation.mjs";
 
 test("le D-pad choisit le contrôle situé dans la direction demandée", () => {
   const current = { left: 100, top: 100, width: 40, height: 40 };
@@ -31,4 +31,18 @@ test("le script navigateur gère le maintien, la répétition et la relâche", (
 
 test("le script refuse les touches non prévues", () => {
   assert.throws(() => buildRemoteKeyScript("A"), /Touche télécommande non prise en charge/);
+});
+
+
+test("les zones de focus explicites sont prioritaires sur les conteneurs génériques", () => {
+  const zone = { id: "channel-list" };
+  const element = { closest: selector => selector.includes("[data-tv-zone]") ? zone : null };
+  assert.equal(getTVFocusZone(element, {}), zone);
+});
+
+test("le script des pages serveur conserve une mémoire de focus par zone", () => {
+  const script = buildRemoteKeyScript("ArrowRight", 0, "down");
+  assert.match(script, /__warisatTVFocusMemory/);
+  assert.match(script, /data-tv-focus-item/);
+  assert.match(script, /sameZone/);
 });
