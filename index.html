@@ -3345,18 +3345,22 @@
             let mousePress = null;
             let pendingMousePoint = null;
             let mouseMoveFrame = 0;
-            let mouseMoveFrameCount = 0;
+            let mouseMoveLastSentAt = 0;
             const flushMouseMove = () => {
                 mouseMoveFrame = 0;
                 const point = pendingMousePoint;
                 pendingMousePoint = null;
                 if (!point || !isAndroidNativeBrowserOpen()) return;
-                // Sur les TV à faible mémoire, limiter le pont natif à ~30 images/s.
-                if (window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV && (++mouseMoveFrameCount % 2) === 1) {
+                const lowMemoryTV = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true;
+                const now = performance.now();
+                // Envoyer le premier survol immédiatement, puis plafonner à ~30
+                // appels/s sur les TV modestes sans retarder l'apparition du hover.
+                if (lowMemoryTV && mouseMoveLastSentAt > 0 && now - mouseMoveLastSentAt < 33) {
                     pendingMousePoint = point;
                     mouseMoveFrame = requestAnimationFrame(flushMouseMove);
                     return;
                 }
+                mouseMoveLastSentAt = now;
                 void window.WarisatAndroidBrowser.dispatchMouseMove(point.x, point.y);
             };
             const scheduleMouseMove = point => {
