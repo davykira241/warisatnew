@@ -11,8 +11,8 @@ test("la navigation D-pad n'est plus exposée par le pont navigateur", () => {
 test("les commandes multimédias restent prises en charge sans calcul de focus", () => {
   const script = buildRemoteKeyScript("MediaPlayPause");
   assert.match(script, /MediaPlayPause/);
-  assert.match(script, /video\\.play\\(\\)/);
-  assert.match(script, /video\\.pause\\(\\)/);
+  assert.match(script, /video\.play\(\)/);
+  assert.match(script, /video\.pause\(\)/);
   assert.doesNotMatch(script, /focusable|scrollIntoView|warisat-tv-focused/);
   assert.doesNotThrow(() => new Function(script));
 });
@@ -20,16 +20,16 @@ test("les commandes multimédias restent prises en charge sans calcul de focus",
 test("le contrôle souris conserve le pointeur natif et relaie le survol DOM", () => {
   const script = buildMouseMoveScript(320.4, 180.7);
   assert.match(script, /elementFromPoint/);
-  assert.doesNotMatch(script, /__warisat-tv-mouse-cursor|createElement\\("div"\\)/);
-  assert.match(script, /new PointerEvent\\("pointermove"/);
-  assert.match(script, /new MouseEvent\\("mousemove"/);
+  assert.doesNotMatch(script, /__warisat-tv-mouse-cursor|createElement\("div"\)/);
+  assert.match(script, /new PointerEvent\("pointermove"/);
+  assert.match(script, /new MouseEvent\("mousemove"/);
   assert.match(script, /pointerover/);
   assert.match(script, /pointerenter/);
   assert.match(script, /mouseout/);
   assert.match(script, /mouseenter/);
-  assert.match(script, /new Set\\(newPath\\)/);
-  assert.match(script, /Android\\/WebView affiche déjà le curseur matériel/);
-  assert.match(script, /state\\.target = target/);
+  assert.match(script, /new Set\(newPath\)/);
+  assert.match(script, /Android\/WebView affiche déjà le curseur matériel/);
+  assert.match(script, /state\.target = target/);
   assert.match(script, /const x = 320, y = 181/);
   assert.doesNotThrow(() => new Function(script));
   assert.match(buildMouseMoveScript(-5, Number.NaN), /const x = 0, y = 0/);
