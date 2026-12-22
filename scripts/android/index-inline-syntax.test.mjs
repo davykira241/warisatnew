@@ -526,7 +526,7 @@ test("Android TV à faible mémoire diffère le préchargement Brave et libère 
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
   assert.ok(browser.includes("!isLowMemoryTV()"));
   assert.ok(browser.includes("fetchConcurrency: () => isLowMemoryTV() ? 2 : 6"));
-  assert.ok(manager.includes("Math.min(concurrency, pending.length)"));
+  assert.ok(manager.includes("Math.min(concurrency, downloadPending.length)"));
   assert.ok(player.includes("setBufferDurationsMs(8000, 30000, 800, 1500)"));
   assert.ok(player.includes("releasePlayerInstance()"));
   assert.ok(player.includes("public void trimMemory()"));
