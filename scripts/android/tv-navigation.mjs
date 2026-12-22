@@ -219,7 +219,8 @@ export function buildMouseMoveScript(x, y) {
         '    const oldPath = []; const newPath = [];',
         '    for (let node = previous; node && node.nodeType === 1; node = node.parentElement) oldPath.push(node);',
         '    for (let node = target; node && node.nodeType === 1; node = node.parentElement) newPath.push(node);',
-        '    const common = oldPath.find(node => newPath.includes(node)) || null;',
+        '    const newPathSet = new Set(newPath);
+    const common = oldPath.find(node => newPathSet.has(node)) || null;',
         '    for (const node of oldPath) { if (node === common) break; node.dispatchEvent(new PointerEvent("pointerleave", { ...pointerInit, bubbles: false, relatedTarget: target })); node.dispatchEvent(new MouseEvent("mouseleave", { ...mouseInit, bubbles: false, relatedTarget: target })); }',
         '    for (const node of newPath.slice().reverse()) { if (node === common) continue; node.dispatchEvent(new PointerEvent("pointerenter", { ...pointerInit, bubbles: false, relatedTarget: previous })); node.dispatchEvent(new MouseEvent("mouseenter", { ...mouseInit, bubbles: false, relatedTarget: previous })); }',
         '    target.dispatchEvent(new PointerEvent("pointerover", { ...pointerInit, relatedTarget: previous }));',
