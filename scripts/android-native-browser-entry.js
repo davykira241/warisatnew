@@ -3,7 +3,7 @@ import './android-native-media-entry.js';
 import { classifyAndroidPopup, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
 import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
-import { buildRemoteKeyScript, installTVNavigation } from './android/tv-navigation.mjs';
+import { buildMouseMoveScript, buildRemoteKeyScript, installTVNavigation } from './android/tv-navigation.mjs';
 
 const deviceProfile = window.__WARISAT_DEVICE_PROFILE__ || {};
 const isLowMemoryTV = () => deviceProfile.isTV === true && deviceProfile.lowMemoryTV === true;
@@ -21,6 +21,8 @@ let listenersRegistered = false;
 // des centaines de touchmove lorsque le pont natif est momentanément lent.
 let inputQueue = [];
 let inputDispatchInProgress = false;
+let pendingMouseMove = null;
+let mouseMoveDispatchInProgress = false;
 let activeProxyMode = 'off';
 let lastAdblockStatusEmitAt = 0;
 
@@ -622,6 +624,37 @@ function enqueueInput(options) {
     return Promise.resolve(true);
 }
 
+async function flushPendingMouseMove() {
+    if (mouseMoveDispatchInProgress || !pendingMouseMove || !activeWebViewId) return;
+    const point = pendingMouseMove;
+    const targetId = activeWebViewId;
+    pendingMouseMove = null;
+    mouseMoveDispatchInProgress = true;
+    try {
+        await InAppBrowser.executeScript({
+            id: targetId,
+            code: buildMouseMoveScript(point.x, point.y)
+        });
+    } catch (error) {
+        console.debug('[WariSat] Transmission du pointeur souris différée :', error);
+    } finally {
+        mouseMoveDispatchInProgress = false;
+        if (pendingMouseMove && activeWebViewId) void flushPendingMouseMove();
+    }
+}
+
+function enqueueMouseMove(x, y) {
+    if (!activeWebViewId) return false;
+    const width = Math.max(1, window.innerWidth || 1);
+    const height = Math.max(1, window.innerHeight || 1);
+    pendingMouseMove = {
+        x: Math.max(0, Math.min(width, Number(x) || 0)),
+        y: Math.max(0, Math.min(height, Number(y) || 0))
+    };
+    void flushPendingMouseMove();
+    return true;
+}
+
 async function dispatchKey(key, repeatCount = 0, action = 'down') {
     if (!activeWebViewId) return false;
     const script = buildRemoteKeyScript(key, repeatCount, action);
@@ -664,6 +697,7 @@ window.WarisatAndroidBrowser = {
     close,
     updateDimensions,
     dispatchInput: enqueueInput,
+    dispatchMouseMove: enqueueMouseMove,
     dispatchKey,
     goBack,
     goForward,
