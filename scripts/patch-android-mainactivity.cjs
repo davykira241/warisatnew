@@ -339,8 +339,22 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean isWarisatDpadNavigationKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // Navigation TV volontairement désactivée : le pointeur souris/air-mouse
+        // est le seul mode de navigation de l'interface.
+        if (isAndroidTV() && isWarisatDpadNavigationKey(event.getKeyCode())) return true;
+
         if (warisatMediaPlayer != null && warisatMediaPlayer.isVisible()) {
             if (warisatMediaPlayer.dispatchKeyEvent(event)) return true;
             // Do not leak TV D-pad/media commands into the WariSat toolbar while
