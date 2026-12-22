@@ -25,7 +25,7 @@ export function chooseDirectionalCandidate(currentRect, candidates, key) {
 
 function isVisible(element, root) {
     if (!element?.getClientRects?.().length || element.disabled) return false;
-    if (element.closest?.('[hidden], [aria-hidden="true"], .hidden')) return false;
+    if (element.getAttribute?.('aria-disabled') === 'true' || element.closest?.('[hidden], [inert], [aria-hidden="true"], .hidden')) return false;
     const style = viewFor(root).getComputedStyle?.(element);
     return !style || (style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && style.pointerEvents !== 'none');
 }
@@ -97,7 +97,7 @@ function resolveFocusScope(root, active) {
     const activeScope = active?.closest?.(selector);
     if (activeScope && isVisible(activeScope, root)) return activeScope;
     const modal = root.querySelector?.(
-        '#tv-settings-drawer:not(.hidden), #vypn-drawer:not(.hidden), #auth-screen:not(.hidden), #subscription-screen:not(.hidden), #device-limit-screen:not(.hidden), #admin-panel:not(.hidden), [role="dialog"][aria-modal="true"]'
+        '#tv-settings-drawer:not(.hidden), #vypn-drawer:not(.hidden), #auth-screen:not(.hidden), #subscription-screen:not(.hidden), #device-limit-screen:not(.hidden), #admin-panel:not(.hidden), #admin-choice-modal:not(.hidden), [role="dialog"][aria-modal="true"]'
     );
     return modal && isVisible(modal, root) ? modal : root;
 }
@@ -134,7 +134,7 @@ function rememberedInZone(zone, root) {
 }
 
 function focusTargetFor(element) {
-    return element?.closest?.('[data-tv-focus-item], [role="option"], [role="listitem"], li, article') || element;
+    return element?.closest?.('[data-tv-focus-item], [role="option"], [role="listitem"], li, article, [class*="channel-item"], [class*="channel-row"]') || element;
 }
 
 export function navigateDocument(root, key, repeatCount = 0) {
@@ -211,7 +211,7 @@ export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
         '  if (editing) return true;',
         '  if (key.startsWith("Media")) { const video = document.querySelector("video"); if (video) { if (key === "MediaPlay" || (key === "MediaPlayPause" && video.paused)) void video.play().catch(() => {}); else if (key === "MediaPause" || key === "MediaStop" || key === "MediaPlayPause") video.pause(); if (key === "MediaStop") { try { video.currentTime = 0; } catch (_) {} } } return true; }',
         '  const selector = "a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"]), video[controls]";',
-        '  const visible = e => e.getClientRects().length && !e.disabled && !e.closest("[hidden], [aria-hidden=\"true\"], .hidden") && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden";',
+        '  const visible = e => e.getClientRects().length && !e.disabled && e.getAttribute("aria-disabled") !== "true" && !e.closest("[hidden], [inert], [aria-hidden=\"true\"], .hidden") && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden";',
         '  const focusable = Array.from(document.querySelectorAll(selector)).filter(visible);',
         '  const zoneSelector = "[data-tv-zone], [data-tv-focus-scope], [role=dialog], [aria-modal=true], #tv-top-bar, nav, aside, [role=navigation], [role=tablist], [data-tv-carousel], [data-tv-scroll], main, section, article";',
         '  const zoneOf = element => element?.closest?.(zoneSelector) || document.documentElement;',
@@ -223,7 +223,7 @@ export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
         '  const cx = from.left + from.width / 2, cy = from.top + from.height / 2;',
         '  let best = null, bestScore = Infinity;',
         '  for (const element of focusable) { if (element === current) continue; const rect = element.getBoundingClientRect(); const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2; const dx = x - cx, dy = y - cy; const primary = key === "ArrowRight" ? dx : key === "ArrowLeft" ? -dx : key === "ArrowDown" ? dy : -dy; if (primary <= 1) continue; const secondary = key === "ArrowRight" || key === "ArrowLeft" ? Math.abs(dy) : Math.abs(dx); const sameZone = zoneOf(element) === activeZone; const score = primary + secondary * 1.45 + Math.hypot(dx, dy) * 0.035 + (sameZone ? 0 : 100000); if (score < bestScore) { best = element; bestScore = score; } }',
-        '  if (best) { if (current) focusMemory[zoneId(activeZone)] = current; const targetZone = zoneOf(best); if (targetZone !== activeZone) { const remembered = focusMemory[zoneId(targetZone)]; if (remembered && document.contains(remembered) && visible(remembered)) { const rect = remembered.getBoundingClientRect(); const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2; const dx = x - cx, dy = y - cy; const primary = key === "ArrowRight" ? dx : key === "ArrowLeft" ? -dx : key === "ArrowDown" ? dy : -dy; if (primary > 1) best = remembered; } } best.focus({ preventScroll: true }); markFocus(best.closest("[data-tv-focus-item], [role=option], [role=listitem], li, article") || best); best.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" }); focusMemory[zoneId(zoneOf(best))] = best; return true; }',
+        '  if (best) { if (current) focusMemory[zoneId(activeZone)] = current; const targetZone = zoneOf(best); if (targetZone !== activeZone) { const remembered = focusMemory[zoneId(targetZone)]; if (remembered && document.contains(remembered) && visible(remembered)) { const rect = remembered.getBoundingClientRect(); const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2; const dx = x - cx, dy = y - cy; const primary = key === "ArrowRight" ? dx : key === "ArrowLeft" ? -dx : key === "ArrowDown" ? dy : -dy; if (primary > 1) best = remembered; } } best.focus({ preventScroll: true }); markFocus(best.closest("[data-tv-focus-item], [role=option], [role=listitem], li, article, [class*=\"channel-item\"], [class*=\"channel-row\"]") || best); best.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" }); focusMemory[zoneId(zoneOf(best))] = best; return true; }',
         '  const vertical = key === "ArrowUp" || key === "ArrowDown"; let node = current ? current.parentElement : null, scroller = null;',
         '  while (node && node !== document.documentElement) { const style = getComputedStyle(node); const overflow = vertical ? style.overflowY : style.overflowX; const total = vertical ? node.scrollHeight : node.scrollWidth; const client = vertical ? node.clientHeight : node.clientWidth; if (total > client + 2 && /auto|scroll|overlay/.test(overflow)) { const pos = vertical ? node.scrollTop : node.scrollLeft; const max = Math.max(0, total - client); const canMove = key === "ArrowDown" || key === "ArrowRight" ? pos < max - 1 : pos > 1; if (canMove) { scroller = node; break; } } node = node.parentElement; }',
         '  if (!scroller) scroller = document.scrollingElement || document.documentElement;',
