@@ -614,8 +614,18 @@ function enqueueInput(options) {
         } else {
             inputQueue.push(payload);
         }
+    } else if (payload.type === 'scroll') {
+        const last = inputQueue[inputQueue.length - 1];
+        if (last?.type === 'scroll' && last.id === payload.id) {
+            last.x = payload.x;
+            last.y = payload.y;
+            last.deltaX = Math.max(-480, Math.min(480, (last.deltaX || 0) + (payload.deltaX || 0)));
+            last.deltaY = Math.max(-480, Math.min(480, (last.deltaY || 0) + (payload.deltaY || 0)));
+        } else {
+            inputQueue.push(payload);
+        }
     } else {
-        // touchstart, touchend et touchcancel ne sont jamais supprimés.
+        // Les événements tactiles structurants et les clics conservent leur ordre.
         inputQueue.push(payload);
     }
 
