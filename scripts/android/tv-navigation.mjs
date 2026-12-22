@@ -216,6 +216,12 @@ export function buildMouseMoveScript(x, y) {
         '    previous.dispatchEvent(new MouseEvent("mouseout", { ...mouseInit, relatedTarget: target }));',
         '  }',
         '  if (previous !== target) {',
+        '    const oldPath = []; const newPath = [];',
+        '    for (let node = previous; node && node.nodeType === 1; node = node.parentElement) oldPath.push(node);',
+        '    for (let node = target; node && node.nodeType === 1; node = node.parentElement) newPath.push(node);',
+        '    const common = oldPath.find(node => newPath.includes(node)) || null;',
+        '    for (const node of oldPath) { if (node === common) break; node.dispatchEvent(new PointerEvent("pointerleave", { ...pointerInit, bubbles: false, relatedTarget: target })); node.dispatchEvent(new MouseEvent("mouseleave", { ...mouseInit, bubbles: false, relatedTarget: target })); }',
+        '    for (const node of newPath.slice().reverse()) { if (node === common) continue; node.dispatchEvent(new PointerEvent("pointerenter", { ...pointerInit, bubbles: false, relatedTarget: previous })); node.dispatchEvent(new MouseEvent("mouseenter", { ...mouseInit, bubbles: false, relatedTarget: previous })); }',
         '    target.dispatchEvent(new PointerEvent("pointerover", { ...pointerInit, relatedTarget: previous }));',
         '    target.dispatchEvent(new MouseEvent("mouseover", { ...mouseInit, relatedTarget: previous }));',
         '  }',
@@ -225,7 +231,7 @@ export function buildMouseMoveScript(x, y) {
         '  state.x = x; state.y = y;',
         '  return true;',
         '})();'
-    ].join("\\n");
+    ].join("\n");
 }
 
 export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
