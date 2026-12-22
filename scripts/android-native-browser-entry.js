@@ -3,11 +3,10 @@ import './android-native-media-entry.js';
 import { classifyAndroidPopup, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
 import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
-import { buildMouseMoveScript, buildRemoteKeyScript, installTVNavigation } from './android/tv-navigation.mjs';
+import { buildMouseMoveScript, buildRemoteKeyScript } from './android/tv-navigation.mjs';
 
 const deviceProfile = window.__WARISAT_DEVICE_PROFILE__ || {};
 const isLowMemoryTV = () => deviceProfile.isTV === true && deviceProfile.lowMemoryTV === true;
-if (deviceProfile.isTV) installTVNavigation(window);
 
 let activeWebViewId = null;
 let activeUrl = null;
