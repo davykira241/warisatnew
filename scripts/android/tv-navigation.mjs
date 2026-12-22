@@ -191,6 +191,43 @@ export function navigateDocument(root, key, repeatCount = 0) {
     return scrollForDirection(root, current, key, repeatCount);
 }
 
+export function buildMouseMoveScript(x, y) {
+    const px = Math.max(0, Math.round(Number.isFinite(Number(x)) ? Number(x) : 0));
+    const py = Math.max(0, Math.round(Number.isFinite(Number(y)) ? Number(y) : 0));
+    return [
+        '(() => {',
+        '  const x = ' + px + ', y = ' + py + ';',
+        '  const target = document.elementFromPoint(x, y) || document.body || document.documentElement;',
+        '  if (!target) return false;',
+        '  let cursor = document.getElementById("__warisat-tv-mouse-cursor");',
+        '  if (!cursor) {',
+        '    cursor = document.createElement("div");',
+        '    cursor.id = "__warisat-tv-mouse-cursor";',
+        '    cursor.setAttribute("aria-hidden", "true");',
+        '    cursor.style.cssText = "position:fixed;left:0;top:0;width:19px;height:25px;z-index:2147483647;pointer-events:none;clip-path:polygon(0 0,0 100%,29% 74%,46% 100%,59% 94%,42% 68%,78% 68%);background:#fff;filter:drop-shadow(1px 1px 1px #000);transform:translate3d(" + x + "px," + y + "px,0);will-change:transform";',
+        '    (document.documentElement || document.body).appendChild(cursor);',
+        '  } else { cursor.style.transform = "translate3d(" + x + "px," + y + "px,0)"; }',
+        '  const state = window.__warisatTVMouseState || (window.__warisatTVMouseState = { target: null });',
+        '  const previous = state.target && state.target.isConnected ? state.target : null;',
+        '  const pointerInit = { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: x, clientY: y, screenX: x, screenY: y, buttons: 0 };',
+        '  const mouseInit = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, button: 0, buttons: 0 };',
+        '  if (previous && previous !== target) {',
+        '    previous.dispatchEvent(new PointerEvent("pointerout", { ...pointerInit, relatedTarget: target }));',
+        '    previous.dispatchEvent(new MouseEvent("mouseout", { ...mouseInit, relatedTarget: target }));',
+        '  }',
+        '  if (previous !== target) {',
+        '    target.dispatchEvent(new PointerEvent("pointerover", { ...pointerInit, relatedTarget: previous }));',
+        '    target.dispatchEvent(new MouseEvent("mouseover", { ...mouseInit, relatedTarget: previous }));',
+        '  }',
+        '  target.dispatchEvent(new PointerEvent("pointermove", pointerInit));',
+        '  target.dispatchEvent(new MouseEvent("mousemove", mouseInit));',
+        '  state.target = target;',
+        '  state.x = x; state.y = y;',
+        '  return true;',
+        '})();'
+    ].join("\\n");
+}
+
 export function buildRemoteKeyScript(key, repeatCount = 0, action = 'down') {
     if (!REMOTE_KEYS.has(key)) throw new TypeError('Touche télécommande non prise en charge.');
     const lines = [
