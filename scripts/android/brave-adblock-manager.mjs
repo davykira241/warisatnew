@@ -7,12 +7,12 @@ const FETCH_RETRIES = 2;
 const FETCH_CONCURRENCY = 6;
 const PROTECTION_CATEGORIES = Object.freeze(["ads", "trackers"]);
 const DEFAULT_OPTIONS = Object.freeze({ ads: true, trackers: true });
+const UASSETS = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/";
+const BRAVE_LISTS = "https://raw.githubusercontent.com/brave/adblock-lists/master/";
 const REQUIRED_BY_CATEGORY = Object.freeze({
   ads: Object.freeze([UASSETS + "filters.txt", "https://easylist.to/easylist/easylist.txt"]),
   trackers: Object.freeze(["https://easylist.to/easylist/easyprivacy.txt", UASSETS + "privacy.txt"])
 });
-const UASSETS = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/";
-const BRAVE_LISTS = "https://raw.githubusercontent.com/brave/adblock-lists/master/";
 export const BRAVE_RESOURCES_URL = "https://raw.githubusercontent.com/brave/adblock-resources/master/dist/resources.json";
 
 export const BRAVE_FILTER_LISTS = Object.freeze([
