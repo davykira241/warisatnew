@@ -1320,6 +1320,7 @@
         <!-- Tiroir VPN -->
         <aside
             id="vypn-drawer"
+            data-tv-focus-scope
             class="hidden fixed top-14 right-4 z-50 w-80 max-w-[92vw] rounded-2xl bg-neutral-950/92 backdrop-blur-xl border border-white/15 p-5 shadow-2xl space-y-3"
         >
             <div class="flex items-center justify-between">
@@ -1393,6 +1394,7 @@
         <!-- Tiroir Réglages TV -->
         <aside
             id="tv-settings-drawer"
+            data-tv-focus-scope
             class="hidden fixed top-14 right-4 z-50 w-80 max-h-[calc(100vh-4.5rem)] max-w-[92vw] overflow-y-auto rounded-2xl bg-neutral-950/95 backdrop-blur-xl border border-white/15 p-5 shadow-2xl space-y-4"
         >
             <div class="flex items-center justify-between">
@@ -3517,34 +3519,68 @@
             }
         }
 
+        // Android TV drawer focus restoration: each overlay remembers its exact opener.
+        const tvDrawerFocusMemory = new WeakMap();
+
+        function openTVFocusDrawer(drawer) {
+            if (!drawer) return false;
+            const opener = document.activeElement;
+            if (opener && opener !== document.body && !drawer.contains(opener)) {
+                tvDrawerFocusMemory.set(drawer, opener);
+            }
+            drawer.classList.remove('hidden');
+            drawer.setAttribute('data-tv-focus-scope', '');
+            requestAnimationFrame(() => {
+                const first = drawer.querySelector('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])');
+                first?.focus({ preventScroll: true });
+            });
+            return true;
+        }
+
+        function restoreTVDrawerFocus(drawer) {
+            if (!drawer) return;
+            drawer.classList.add('hidden');
+            const opener = tvDrawerFocusMemory.get(drawer);
+            tvDrawerFocusMemory.delete(drawer);
+            if (opener?.isConnected && !opener.disabled && opener.getClientRects().length) {
+                requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+            }
+        }
+
         function toggleVypnDrawer() {
-            closeTVSettingsDrawer();
             const drawer = document.getElementById('vypn-drawer');
             if (!drawer) return;
-            drawer.classList.toggle('hidden');
+            if (!drawer.classList.contains('hidden')) {
+                closeVypnDrawer();
+                return;
+            }
+            closeTVSettingsDrawer();
+            openTVFocusDrawer(drawer);
             resetInactivityTimer();
         }
 
         function closeVypnDrawer() {
-            document.getElementById('vypn-drawer')?.classList.add('hidden');
+            const drawer = document.getElementById('vypn-drawer');
+            if (drawer && !drawer.classList.contains('hidden')) restoreTVDrawerFocus(drawer);
         }
 
         // ==================== TIROIR RÉGLAGES TV & ADBLOCK ====================
         function toggleTVSettingsDrawer() {
-            closeVypnDrawer();
             const drawer = document.getElementById('tv-settings-drawer');
             if (!drawer) return;
-            drawer.classList.toggle('hidden');
-            if (drawer.classList.contains('hidden')) {
-                stopAndroidAdblockStatsRefresh();
-            } else {
-                startAndroidAdblockStatsRefresh();
+            if (!drawer.classList.contains('hidden')) {
+                closeTVSettingsDrawer();
+                return;
             }
+            closeVypnDrawer();
+            openTVFocusDrawer(drawer);
+            startAndroidAdblockStatsRefresh();
             resetInactivityTimer();
         }
 
         function closeTVSettingsDrawer() {
-            document.getElementById('tv-settings-drawer')?.classList.add('hidden');
+            const drawer = document.getElementById('tv-settings-drawer');
+            if (drawer && !drawer.classList.contains('hidden')) restoreTVDrawerFocus(drawer);
             stopAndroidAdblockStatsRefresh();
         }
 
