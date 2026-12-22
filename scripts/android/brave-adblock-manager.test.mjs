@@ -191,7 +191,7 @@ test("Android TV réutilise les listes Brave persistées au lancement suivant sa
     networkCalls += 1;
     return {
       ok: true,
-      text: async () => String(url).includes(BRAVE_RESOURCES_URL) ? "[]" : "||cached.example^"
+      text: async () => String(url).includes(BRAVE_RESOURCES_URL) ? '[{"name":"cached-resource"}]' : "||cached.example^"
     };
   };
   try {
