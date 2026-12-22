@@ -20,7 +20,7 @@ test("les commandes multimédias restent prises en charge sans calcul de focus",
 test("le contrôle souris produit un pointeur visible et relaie le survol DOM", () => {
   const script = buildMouseMoveScript(320.4, 180.7);
   assert.match(script, /elementFromPoint/);
-  assert.match(script, /__warisat-tv-mouse-cursor/);
+  assert.doesNotMatch(script, /__warisat-tv-mouse-cursor|createElement\("div"\)/);
   assert.match(script, /new PointerEvent\("pointermove"/);
   assert.match(script, /new MouseEvent\("mousemove"/);
   assert.match(script, /pointerover/);
