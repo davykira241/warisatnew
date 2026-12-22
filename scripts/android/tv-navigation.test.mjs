@@ -60,3 +60,13 @@ test("le contrôle souris produit un pointeur visible et relaie le survol DOM", 
   assert.doesNotThrow(() => new Function(script));
   assert.match(buildMouseMoveScript(-5, Number.NaN), /const x = 0, y = 0/);
 });
+
+test("le serveur Films expose les cartes cliquables au D-pad et active la sélection avec OK", () => {
+  const script = buildRemoteKeyScript("Enter", 0, "down");
+  assert.match(script, /\[role=button\]/);
+  assert.match(script, /\[role=link\]/);
+  assert.match(script, /\[onclick\]/);
+  assert.match(script, /active\.click\(\)/);
+  assert.ok(script.indexOf("const focusable =") < script.indexOf('if (key === "Enter")'));
+  assert.doesNotThrow(() => new Function(script));
+});
