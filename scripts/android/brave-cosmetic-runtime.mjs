@@ -1,4 +1,8 @@
-export function buildBraveCosmeticScript(resources = {}) {
+export function buildBraveCosmeticScript(resources = {}, options = {}) {
+  const lowMemoryMode = options.lowMemory === true;
+  const inventoryNodeLimit = lowMemoryMode ? 2000 : 5000;
+  const inventoryDelayMs = lowMemoryMode ? 1200 : 200;
+  const mutationWorkDelayMs = lowMemoryMode ? 450 : 0;
   const selectors = Array.isArray(resources.hideSelectors)
     ? resources.hideSelectors.filter(value => typeof value === "string" && value.length > 0 && value.length < 1000).slice(0, 3000)
     : [];
@@ -13,6 +17,10 @@ export function buildBraveCosmeticScript(resources = {}) {
 
   return `(function(){
     "use strict";
+    var lowMemoryMode = ${JSON.stringify(lowMemoryMode)};
+    var inventoryNodeLimit = ${inventoryNodeLimit};
+    var inventoryDelayMs = ${inventoryDelayMs};
+    var mutationWorkDelayMs = ${mutationWorkDelayMs};
     var styleId = "warisat-brave-cosmetic-filters";
     var cssText = ${JSON.stringify(css)};
     try {
@@ -180,7 +188,7 @@ export function buildBraveCosmeticScript(resources = {}) {
     function collectInventory() {
       var classes = new Set(), ids = new Set();
       var nodes = document.querySelectorAll("[class], [id]");
-      for (var index = 0; index < nodes.length && index < 5000; index++) {
+      for (var index = 0; index < nodes.length && index < inventoryNodeLimit; index++) {
         var node = nodes[index];
         if (node.id) ids.add(node.id);
         if (node.classList) node.classList.forEach(function(name) { if (name) classes.add(name); });
@@ -208,7 +216,17 @@ export function buildBraveCosmeticScript(resources = {}) {
             exceptions: cosmeticExceptions
           }});
         } catch (_) {}
-      }, 200);
+      }, inventoryDelayMs);
+    }
+    var mutationWorkQueued = false;
+    function scheduleMutationWork() {
+      if (mutationWorkQueued) return;
+      mutationWorkQueued = true;
+      setTimeout(function() {
+        mutationWorkQueued = false;
+        try { runProcedural(); } catch (_) {}
+        sendInventory();
+      }, mutationWorkDelayMs);
     }
     try { runProcedural(); } catch (_) {}
     try {
@@ -218,8 +236,7 @@ export function buildBraveCosmeticScript(resources = {}) {
           return (record.addedNodes && record.addedNodes.length) ||
             (record.type === "attributes" && (record.attributeName === "class" || record.attributeName === "id"));
         })) return;
-        try { runProcedural(); } catch (_) {}
-        sendInventory();
+        scheduleMutationWork();
       });
       window.__warisatBraveCosmeticObserver.observe(document.documentElement, {
         childList: true, subtree: true, attributes: true, attributeFilter: ["class", "id"]
