@@ -310,18 +310,6 @@ public class MainActivity extends BridgeActivity {
             case KeyEvent.KEYCODE_BACK:
             case KeyEvent.KEYCODE_ESCAPE:
                 return "Escape";
-            case KeyEvent.KEYCODE_DPAD_UP:
-                return "ArrowUp";
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                return "ArrowDown";
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-                return "ArrowLeft";
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                return "ArrowRight";
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                return "Enter";
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
                 return "MediaPlayPause";
             case KeyEvent.KEYCODE_MEDIA_PLAY:
