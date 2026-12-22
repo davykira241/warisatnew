@@ -70,3 +70,20 @@ test("Brave runtime bounds native cosmetic resources and generic selectors", () 
   assert.ok(generic.includes("warisat-brave-generic-cosmetic-filters"));
   assert.doesNotThrow(() => new Function(generic));
 });
+
+test("Brave runtime batches DOM work and bounds inventory on low-memory TVs", () => {
+  const code = buildBraveCosmeticScript({
+    proceduralActions: [JSON.stringify({
+      selector: [{ type: "css-selector", arg: ".sponsor" }],
+      action: { type: "remove" }
+    })]
+  }, { lowMemory: true });
+
+  assert.ok(code.includes("var lowMemoryMode = true;"));
+  assert.ok(code.includes("var inventoryNodeLimit = 2000;"));
+  assert.ok(code.includes("var inventoryDelayMs = 1200;"));
+  assert.ok(code.includes("var mutationWorkDelayMs = 450;"));
+  assert.ok(code.includes("function scheduleMutationWork()"));
+  assert.ok(code.includes("scheduleMutationWork();"));
+  assert.doesNotThrow(() => new Function(code));
+});
