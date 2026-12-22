@@ -44,7 +44,16 @@ class MemoryIndexedDB {
 }
 
 class FakeNativeBrave {
+  setProtectionOptions(ads, trackers) {
+    this.options = { ads, trackers };
+  }
+
+  close() {
+    this.closed = true;
+  }
+
   initialize(adsFilters, trackerFilters, resourcesJson) {
+    this.closed = false;
     this.filters = { ads: JSON.parse(adsFilters), trackers: JSON.parse(trackerFilters) };
     this.resources = JSON.parse(resourcesJson);
     return JSON.stringify({
@@ -225,5 +234,30 @@ test("Android TV réutilise les listes Brave persistées au lancement suivant sa
     globalThis.fetch = originalFetch;
     if (originalIndexedDB === undefined) delete globalThis.indexedDB;
     else globalThis.indexedDB = originalIndexedDB;
+  }
+});
+
+
+test("Android TV libère le moteur Brave et désactive les catégories en quittant Films", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => ({
+    ok: true,
+    text: async () => String(url).includes(BRAVE_RESOURCES_URL) ? "[]" : String(url)
+  });
+  try {
+    const nativeBridge = new FakeNativeBrave();
+    const manager = new BraveAdblockManager({ nativeBridge });
+    await manager.initialize({ options: { ads: true, trackers: true } });
+    assert.equal(manager.getStatus().ready, true);
+    assert.deepEqual(nativeBridge.options, { ads: true, trackers: true });
+
+    await manager.release();
+    assert.equal(nativeBridge.closed, true);
+    assert.deepEqual(nativeBridge.options, { ads: false, trackers: false });
+    assert.equal(manager.getStatus().ready, false);
+    assert.equal(manager.getStatus().loadedLists, 0);
+    assert.equal(manager.getStatus().cacheMode, "inactive");
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });
