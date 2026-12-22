@@ -46,5 +46,5 @@ test("le défilement de molette normalise les unités et regroupe les mouvements
   assert.match(source, /mouseMoveLastSentAt = now/);
   const bridge = await import("node:fs/promises").then(fs => fs.readFile(new URL("../android-native-browser-entry.js", import.meta.url), "utf8"));
   assert.match(bridge, /last\?\.type === 'scroll'/);
-  assert.match(bridge, /last\.deltaY \+ \(payload\.deltaY \|\| 0\)/);
+  assert.match(bridge, /\(last\.deltaY \|\| 0\) \+ \(payload\.deltaY \|\| 0\)/);
 });
