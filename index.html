@@ -3405,17 +3405,45 @@
                 if (event.pointerType === 'mouse' && mousePress?.id === event.pointerId) mousePress = null;
             }, { passive: false });
 
-            viewport.addEventListener('wheel', event => {
-                if (!isAndroidNativeBrowserOpen()) return;
-                const rect = viewport.getBoundingClientRect();
-                event.preventDefault();
+            let pendingWheel = null;
+            let wheelFrame = 0;
+            const flushWheel = () => {
+                wheelFrame = 0;
+                const wheel = pendingWheel;
+                pendingWheel = null;
+                if (!wheel || !isAndroidNativeBrowserOpen()) return;
                 void window.WarisatAndroidBrowser.dispatchInput({
                     type: 'scroll',
-                    x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
-                    y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
-                    deltaX: event.deltaX,
-                    deltaY: event.deltaY
+                    x: wheel.x,
+                    y: wheel.y,
+                    deltaX: wheel.deltaX,
+                    deltaY: wheel.deltaY
                 });
+            };
+            viewport.addEventListener('wheel', event => {
+                if (!isAndroidNativeBrowserOpen() || isHostOverlayTarget(event.target)) return;
+                const rect = viewport.getBoundingClientRect();
+                if (event.cancelable) event.preventDefault();
+                // Android attend des deltas en pixels ; certains périphériques
+                // envoient des lignes ou des pages selon deltaMode.
+                const unit = event.deltaMode === 1 ? 16
+                    : event.deltaMode === 2 ? Math.max(120, rect.height) : 1;
+                const deltaX = Math.max(-240, Math.min(240, event.deltaX * unit));
+                const deltaY = Math.max(-240, Math.min(240, event.deltaY * unit));
+                if (!deltaX && !deltaY) return;
+                const point = {
+                    x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+                    y: Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+                };
+                if (pendingWheel) {
+                    pendingWheel.x = point.x;
+                    pendingWheel.y = point.y;
+                    pendingWheel.deltaX = Math.max(-480, Math.min(480, pendingWheel.deltaX + deltaX));
+                    pendingWheel.deltaY = Math.max(-480, Math.min(480, pendingWheel.deltaY + deltaY));
+                } else {
+                    pendingWheel = { ...point, deltaX, deltaY };
+                }
+                if (!wheelFrame) wheelFrame = requestAnimationFrame(flushWheel);
             }, { passive: false });
 
             window.addEventListener('resize', scheduleAndroidNativeBrowserBoundsSync);
