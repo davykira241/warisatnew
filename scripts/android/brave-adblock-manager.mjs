@@ -436,6 +436,34 @@ export class BraveAdblockManager {
     this.onStatusChange(this.getStatus());
   }
 
+  async release() {
+    if (this.loading) {
+      try { await this.loading; } catch (_) {}
+    }
+    const native = this.bridge();
+    try {
+      if (native && typeof native.setProtectionOptions === "function") native.setProtectionOptions(false, false);
+      if (native && typeof native.close === "function") native.close();
+    } catch (error) {
+      console.warn("[WariSat] Libération du moteur Brave impossible :", error);
+    }
+    this.ready = false;
+    this.error = null;
+    this.loadedLists = 0;
+    this.failedLists = 0;
+    this.missingLists = [];
+    this.refreshFailedLists = [];
+    this.resourcesError = null;
+    this.blockedRequests = 0;
+    this.categoryReady = { ads: false, trackers: false };
+    this.resourcesReady = false;
+    this.cachedLists.clear();
+    this.cacheMode = "inactive";
+    this.refreshingInBackground = false;
+    this.onStatusChange(this.getStatus());
+    return this.getStatus();
+  }
+
   setOptions(options = {}) {
     this.options = normalizeOptions({ ...this.options, ...options });
     const native = this.bridge();
