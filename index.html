@@ -2958,7 +2958,7 @@
                 document.documentElement.classList.add('android-native-browser-active');
 
                 try {
-                    await window.WarisatAndroidBrowser.open(url);
+                    await window.WarisatAndroidBrowser.open(url, { filmsServer: activeServerKey === 'FILMS' });
                     scheduleAndroidNativeBrowserBoundsSync();
                     return true;
                 } catch (error) {
