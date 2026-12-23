@@ -109,9 +109,12 @@ async function ensureBraveAdblock() {
 }
 
 async function applyBraveCosmeticFilters(webViewId, pageUrl) {
-    if (!webViewId || !pageUrl) return;
+    // Brave cosmetic work is strictly Films-only. Other servers receive no
+    // injected observer, DOM inventory scan, or cosmetic script at all.
+    if (!webViewId || !pageUrl || !filmsProtectionActive || !adBlockEnabled) return;
     const options = getProtectionOptions();
-    const hasCosmeticProtection = filmsProtectionActive && adBlockEnabled && (options.ads || options.trackers) && braveAdblock.getStatus().ready;
+    if (!options.ads && !options.trackers) return;
+    const hasCosmeticProtection = braveAdblock.getStatus().ready;
     const resources = hasCosmeticProtection
         ? braveAdblock.cosmeticResources(pageUrl, options)
         : null;

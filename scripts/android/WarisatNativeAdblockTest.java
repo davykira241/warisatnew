@@ -24,6 +24,17 @@ public final class WarisatNativeAdblockTest {
         assertFalse(WarisatNativeAdblock.isActiveInstanceForTesting(filter));
     }
     @Test
+    public void releaseFreesEnginesButKeepsTheRequestInterceptorRegisteredAndDisabled() {
+        WarisatNativeAdblock filter = new WarisatNativeAdblock();
+        filter.setProtectionOptions(true, true);
+
+        filter.release();
+
+        assertTrue(WarisatNativeAdblock.isActiveInstanceForTesting(filter));
+        assertTrue(filter.areProtectionOptionsDisabledForTesting());
+    }
+
+    @Test
     public void blocksKnownAdvertisingHostsAndTheirSubdomains() {
         assertTrue(WarisatNativeAdblock.isKnownAdHostForTesting("doubleclick.net"));
         assertTrue(WarisatNativeAdblock.isKnownAdHostForTesting("secure.adsrvr.org"));

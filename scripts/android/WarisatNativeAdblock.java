@@ -338,6 +338,24 @@ public final class WarisatNativeAdblock {
         }
     }
 
+    /**
+     * Releases Brave engines while keeping this object registered for WebView
+     * request interception. With both categories disabled and no handles,
+     * requests are passed through untouched on non-Films servers.
+     */
+    @JavascriptInterface
+    public synchronized void release() {
+        adsEnabled = false;
+        trackersEnabled = false;
+        if (LIBRARY_LOADED) closeHandles();
+        lastError = null;
+        activeInstance = this;
+    }
+
+    boolean areProtectionOptionsDisabledForTesting() {
+        return !adsEnabled && !trackersEnabled;
+    }
+
     public synchronized void close() {
         if (LIBRARY_LOADED) closeHandles();
         if (activeInstance == this) activeInstance = null;

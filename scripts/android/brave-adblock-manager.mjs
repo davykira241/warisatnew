@@ -443,7 +443,10 @@ export class BraveAdblockManager {
     const native = this.bridge();
     try {
       if (native && typeof native.setProtectionOptions === "function") native.setProtectionOptions(false, false);
-      if (native && typeof native.close === "function") native.close();
+      // Release the JNI engines without detaching the static request-interceptor
+      // instance used by the host WebView for all servers.
+      if (native && typeof native.release === "function") native.release();
+      else if (native && typeof native.close === "function") native.close();
     } catch (error) {
       console.warn("[WariSat] Libération du moteur Brave impossible :", error);
     }

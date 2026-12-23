@@ -194,6 +194,16 @@ test("native Media3 scopes cookies to each redirect request and enforces HTTP co
   assert.ok(patcher.includes("media3-datasource-okhttp"));
 });
 
+test("Brave cosmetic scripts are never injected outside the Films server", () => {
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  const start = browser.indexOf("async function applyBraveCosmeticFilters(webViewId, pageUrl)");
+  const end = browser.indexOf("function clearGenericCosmeticSelectors", start);
+  assert.ok(start >= 0 && end > start);
+  const cosmetic = browser.slice(start, end);
+  assert.ok(cosmetic.includes("!filmsProtectionActive || !adBlockEnabled"));
+  assert.ok(cosmetic.includes("if (!options.ads && !options.trackers) return;"));
+});
+
 test("Android native adblock category options are wired to separate Brave engines", () => {
   const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");

@@ -48,12 +48,19 @@ class FakeNativeBrave {
     this.options = { ads, trackers };
   }
 
+  release() {
+    this.released = true;
+    this.closed = false;
+    this.options = { ads: false, trackers: false };
+  }
+
   close() {
     this.closed = true;
   }
 
   initialize(adsFilters, trackerFilters, resourcesJson) {
     this.closed = false;
+    this.released = false;
     this.filters = { ads: JSON.parse(adsFilters), trackers: JSON.parse(trackerFilters) };
     this.resources = JSON.parse(resourcesJson);
     return JSON.stringify({
@@ -252,7 +259,8 @@ test("Android TV libère le moteur Brave et désactive les catégories en quitta
     assert.deepEqual(nativeBridge.options, { ads: true, trackers: true });
 
     await manager.release();
-    assert.equal(nativeBridge.closed, true);
+    assert.equal(nativeBridge.released, true);
+    assert.equal(nativeBridge.closed, false, "release must keep the native request-interceptor object attached");
     assert.deepEqual(nativeBridge.options, { ads: false, trackers: false });
     assert.equal(manager.getStatus().ready, false);
     assert.equal(manager.getStatus().loadedLists, 0);
