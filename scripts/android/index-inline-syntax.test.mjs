@@ -48,6 +48,35 @@ test("Android login screen avoids startup animation and expensive backdrop compo
   assert.match(html, /html\.android-native-app #auth-screen #auth-brand-logo,[\s\S]*?#auth-bg-image\s*\{[^}]*transform:\s*none !important/s);
 });
 
+test("Android phone stays portrait on login and switches to landscape for authenticated sessions", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_PORTRAIT"));
+  assert.ok(patcher.includes("public void setOrientation(String orientation)"));
+  assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_LANDSCAPE"));
+  assert.ok(patcher.includes("if (isAndroidTV()) {\\n            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);"));
+  assert.ok(!patcher.includes("SCREEN_ORIENTATION_SENSOR);"));
+
+  const orientationHelperStart = html.indexOf("function setAndroidOrientation(orientation)");
+  const orientationHelperEnd = html.indexOf("function setAndroidImmersiveMode(enabled)", orientationHelperStart);
+  assert.ok(orientationHelperStart >= 0 && orientationHelperEnd > orientationHelperStart);
+  assert.ok(html.slice(orientationHelperStart, orientationHelperEnd).includes("setOrientation?.(nextOrientation)"));
+
+  const authStart = html.indexOf("async function enterAuthenticatedSession(");
+  const authEnd = html.indexOf("async function restoreSupabaseSession()", authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart);
+  assert.ok(html.slice(authStart, authEnd).includes("setAndroidOrientation('landscape')"));
+
+  const logoutStart = html.indexOf("async function logoutSession(");
+  const logoutEnd = html.indexOf("// ==================== FONCTIONS ADMINISTRATEUR", logoutStart);
+  assert.ok(logoutStart >= 0 && logoutEnd > logoutStart);
+  assert.ok(html.slice(logoutStart, logoutEnd).includes("setAndroidOrientation('portrait')"));
+
+  const initStart = html.indexOf("async function initWarisatTV()");
+  const initEnd = html.indexOf("window.addEventListener('pageshow'", initStart);
+  assert.ok(initStart >= 0 && initEnd > initStart);
+  assert.ok(html.slice(initStart, initEnd).includes("setAndroidOrientation('portrait')"));
+});
+
 test("low-memory Android TV reduces subscription polling without changing the device heartbeat", () => {
   assert.ok(html.includes("const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 6 * 60 * 60 * 1000 : 10 * 1000;"));
   assert.ok(html.includes("const DEVICE_HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;"));
