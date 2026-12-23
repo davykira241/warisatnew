@@ -100,7 +100,7 @@ test("streamProxy tries Android DNS first and caches validated answers briefly",
 
 test("Android browsing keeps native DNS for ordinary pages while media uses streamProxy DNS", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const resolver = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
   const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
@@ -132,7 +132,12 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   const dnsFallbackEnd = streamProxy.indexOf("private static WebResourceResponse createNavigationRedirectResponse", dnsFallbackStart);
   assert.ok(dnsFallbackStart >= 0 && dnsFallbackEnd > dnsFallbackStart);
   assert.ok(!streamProxy.slice(dnsFallbackStart, dnsFallbackEnd).includes('Accept-Encoding", "identity'));
-  assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
+  assert.ok(player.includes('--socks=127.0.0.1:'));
+  assert.ok(player.includes('--socks-user='));
+  assert.ok(player.includes('--socks-pwd='));
+  assert.ok(streamProxy.includes("handleSocks5Client(client, rawInput, output)"));
+  assert.ok(streamProxy.includes("dnsResolver.lookup(host)"));
+  assert.ok(streamProxy.includes("connectToPublicAddress(addresses, destinationPort)"));
   assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
   assert.ok(browser.includes("outboundProxyRules: []"));
 
@@ -200,37 +205,37 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   assert.ok(browser.includes("Redirection publicitaire de pop-up bloquée"));
 });
 
-test("Media3 native player is wired into the generated Android activity", () => {
+test("LibVLC native player is wired into the generated Android activity", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  assert.ok(patcher.includes("new WarisatMediaPlayer(this, getBridge())"));
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
+  assert.ok(patcher.includes("new WarisatVlcPlayer(this, getBridge())"));
   assert.ok(patcher.includes("WarisatNativeMedia"));
-  assert.ok(patcher.includes("media3-exoplayer-hls"));
-  assert.ok(player.includes("new ExoPlayer.Builder(activity)"));
-  assert.ok(player.includes("application/x-mpegURL"));
-  assert.ok(player.includes("application/dash+xml"));
+  assert.ok(patcher.includes("org.videolan.android:libvlc-all:"));
+  assert.ok(player.includes("new LibVLC(activity.getApplicationContext(), options)"));
+  assert.ok(player.includes("new Media(libVlc, uri)"));
+  assert.ok(player.includes("media.addOption(\":preferred-resolution=720\")"));
 });
-test("native Media3 JavaScript and Android interfaces use the same 4-argument play contract", () => {
-  const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-media-entry.js"), "utf8");
+test("native LibVLC JavaScript and Android interfaces use the same 4-argument play contract", () => {
+  const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-vlc-entry.js"), "utf8");
   const browserEntry = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
 
-  assert.ok(browserEntry.includes("android-native-media-entry.js"));
+  assert.ok(browserEntry.includes("android-native-vlc-entry.js"));
   assert.ok(bridge.includes("bridge.play(media.url, title, allowHttp, referer)"));
   assert.ok(patcher.includes("public void play(String url, String title, boolean allowHttp, String referer)"));
   assert.ok(player.includes("public void play(String rawUrl, String title, boolean allowHttp, String referer)"));
 });
 
-test("native Media3 scopes cookies to each redirect request and enforces HTTP consent", () => {
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
-  assert.ok(player.includes("new OkHttpClient.Builder()"));
-  assert.ok(player.includes("CookieManager.getInstance().getCookie(original.url().toString())"));
-  assert.ok(player.includes('response.headers("Set-Cookie")'));
-  assert.ok(player.includes("!allowHttpForActivePlayback"));
-  assert.ok(player.includes("followSslRedirects(allowHttpForActivePlayback)"));
-  assert.ok(patcher.includes("media3-datasource-okhttp"));
+test("LibVLC direct playback keeps HTTP opt-in and documents WebView cookie fallback", () => {
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
+  const proxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
+  const docs = fs.readFileSync(path.join(repositoryRoot, "ANDROID_BUILD.md"), "utf8");
+  assert.ok(player.includes('if ("http".equals(scheme) && !allowHttp)'));
+  assert.ok(player.includes("streamProxy.setSocksHttpAllowed(allowHttp)"));
+  assert.ok(proxy.includes("setSocksHttpAllowed(boolean allowed)"));
+  assert.ok(proxy.includes("socksHttpAllowed"));
+  assert.ok(docs.includes("Les cookies de la WebView ne sont pas encore synchronisés vers LibVLC"));
 });
 
 test("Brave cosmetic scripts are never injected outside the Films server", () => {
@@ -329,7 +334,7 @@ test("Android DNS fallback hook is injected with real Java line breaks, not a co
 test("Android WebView keeps native networking and applies WariSat DNS only when required", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
   const streamProxy = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatStreamProxy.java"), "utf8");
   const dnsResolver = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
 
@@ -384,9 +389,9 @@ test("Android phone and TV stay immersive without forcing phone landscape", () =
   assert.ok(!html.includes("setAndroidImmersiveMode(isAndroidTVDevice());"));
 });
 
-test("Android player exposes selectable aspect ratios and maximum stream resolutions", () => {
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
-  const mediaBridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-media-entry.js"), "utf8");
+test("LibVLC TV player exposes selectable aspect ratios and stream resolutions", () => {
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
+  const mediaBridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-vlc-entry.js"), "utf8");
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   for (const ratio of ["screen", "auto", "16:9", "16:10", "21:9", "4:3", "19:9", "19:10"]) {
     assert.ok(html.includes(`<option value="${ratio}">`), `Missing video aspect option: ${ratio}`);
@@ -396,11 +401,11 @@ test("Android player exposes selectable aspect ratios and maximum stream resolut
     assert.ok(html.includes(`value="${resolution}"`), `Missing resolution option: ${resolution}`);
     assert.ok(mediaBridge.includes(`"${resolution}"`), `Missing JS resolution mapping: ${resolution}`);
   }
-  assert.ok(player.includes("DefaultTrackSelector"));
-  assert.ok(player.includes(".setMaxVideoSize(maximumVideoWidth, maximumVideoHeight)"));
   assert.ok(player.includes("private String preferredAspectRatio = \"auto\";"));
-  assert.ok(player.includes("AspectRatioFrameLayout.RESIZE_MODE_ZOOM"));
-  assert.ok(player.includes("AspectRatioFrameLayout.RESIZE_MODE_FIT"));
+  assert.ok(player.includes("private String normalizeAspectRatio(String value)"));
+  assert.ok(player.includes('player.setAspectRatio(ratio)'));
+  assert.ok(player.includes(":preferred-resolution=720"));
+  assert.ok(player.includes(":preferred-resolution=1080"));
   assert.ok(patcher.includes("public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight)"));
   assert.ok(html.includes("settings.videoAspect || 'auto'"));
   assert.ok(html.includes("settings.videoResolution || '1920x1080'"));
@@ -602,16 +607,19 @@ test("Android TV transmet les relâchements et répétitions du D-pad", () => {
   assert.ok(html.includes("menuHidden && isAndroidNativeBrowserOpen()"));
 });
 
-test("Android TV à faible mémoire diffère le préchargement Brave et libère le lecteur inactif", () => {
+test("Android TV à faible mémoire diffère le préchargement Brave et libère LibVLC inactif", () => {
   const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
   const manager = fs.readFileSync(path.join(repositoryRoot, "scripts/android/brave-adblock-manager.mjs"), "utf8");
-  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
+  const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
   assert.ok(browser.includes("Les listes Brave ne sont chargées qu\'à l\'ouverture du serveur Films."));
   assert.ok(browser.includes("filmsProtectionActive = Boolean(filmsServer)"));
   assert.ok(browser.includes("await braveAdblock.release()"));
   assert.ok(browser.includes("fetchConcurrency: () => isLowMemoryTV() ? 2 : 6"));
   assert.ok(manager.includes("Math.min(concurrency, downloadPending.length)"));
-  assert.ok(player.includes("setBufferDurationsMs(8000, 30000, 800, 1500)"));
+  assert.ok(player.includes("isLowMemoryTV()"));
+  assert.ok(player.includes('media.addOption(":network-caching=" + networkCachingMs)'));
+  assert.ok(player.includes('media.addOption(":live-caching=" + networkCachingMs)'));
+  assert.ok(player.includes('media.addOption(":preferred-resolution=720")'));
   assert.ok(player.includes("releasePlayerInstance()"));
   assert.ok(player.includes("public void trimMemory()"));
 });
