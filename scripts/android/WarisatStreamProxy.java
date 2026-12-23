@@ -7,10 +7,13 @@ import android.webkit.WebResourceResponse;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -44,17 +47,18 @@ import okhttp3.Route;
 import org.json.JSONObject;
 
 /**
- * Loopback-only HTTP forward proxy used by WariSat Media3.
+ * Loopback-only HTTP and authenticated SOCKS5 proxy used by WariSat.
  *
- * HTTP requests are relayed through a DNS-checked OkHttp client. HTTPS is
- * transported with CONNECT: TLS stays end-to-end between Media3 and the
- * original server, so the proxy never decrypts HTTPS or rewrites its headers.
+ * HTTP requests are relayed through a DNS-checked OkHttp client. CONNECT and
+ * SOCKS5 tunnels keep TLS end-to-end; every destination is resolved and
+ * checked against private/reserved address ranges before it is connected.
  */
 public final class WarisatStreamProxy {
     private static final int MAX_HEADER_BYTES = 32 * 1024;
     private static final int STREAM_BUFFER_SIZE = 64 * 1024;
     private static final int MAX_CONNECTIONS = 32;
     private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final String SOCKS_USERNAME = "warisat";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Set<String> HOP_BY_HOP_HEADERS;
     private static final InetAddress LOOPBACK = loopbackAddress();
@@ -78,6 +82,7 @@ public final class WarisatStreamProxy {
     private volatile boolean running;
     private volatile String accessToken;
     private volatile int port;
+    private volatile boolean socksHttpAllowed = false;
     private volatile OkHttpClient webViewProxyClient;
 
     public WarisatStreamProxy(Context context) {
@@ -137,6 +142,23 @@ public final class WarisatStreamProxy {
 
     public int getPort() {
         return port;
+    }
+
+    public String getSocksUsername() {
+        return SOCKS_USERNAME;
+    }
+
+    public String getSocksPassword() {
+        String token = accessToken;
+        if (!isRunning() || token == null) {
+            throw new IllegalStateException("streamProxy SOCKS5 n’est pas démarré.");
+        }
+        return token;
+    }
+
+    /** Enables conventional cleartext HTTP ports only after explicit user consent. */
+    public void setSocksHttpAllowed(boolean allowed) {
+        socksHttpAllowed = allowed;
     }
 
     public Proxy createProxy() {
@@ -550,9 +572,17 @@ public final class WarisatStreamProxy {
 
     private void handleClient(Socket client) throws IOException {
         client.setSoTimeout(15000);
-        InputStream input = client.getInputStream();
+        InputStream rawInput = client.getInputStream();
         OutputStream output = client.getOutputStream();
+        int firstByte = rawInput.read();
+        if (firstByte < 0) return;
+        if (firstByte == 0x05) {
+            handleSocks5Client(client, rawInput, output);
+            return;
+        }
 
+        PushbackInputStream input = new PushbackInputStream(rawInput, 1);
+        input.unread(firstByte);
         String requestLine = readLine(input, 8192);
         if (requestLine == null || requestLine.trim().isEmpty()) return;
         String[] requestParts = requestLine.split(" ", 3);
@@ -570,9 +600,9 @@ public final class WarisatStreamProxy {
         }
 
         if (!isAuthorized(firstHeader(headers, "proxy-authorization"))) {
-            output.write(("HTTP/1.1 407 Proxy Authentication Required\r\n"
-                + "Proxy-Authenticate: Bearer realm=\"WariSat streamProxy\"\r\n"
-                + "Content-Length: 0\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            output.write(("HTTP/1.1 407 Proxy Authentication Required\\r\\n"
+                + "Proxy-Authenticate: Bearer realm=\\"WariSat streamProxy\\"\\r\\n"
+                + "Content-Length: 0\\r\\nConnection: close\\r\\n\\r\\n").getBytes(StandardCharsets.ISO_8859_1));
             output.flush();
             return;
         }
@@ -582,7 +612,6 @@ public final class WarisatStreamProxy {
             handleConnect(client, output, target);
             return;
         }
-
         if (!"GET".equals(method) && !"HEAD".equals(method)) {
             sendError(output, 405, "Méthode autorisée : GET ou HEAD.");
             return;
@@ -593,6 +622,149 @@ public final class WarisatStreamProxy {
         }
 
         handleHttpRequest(output, method, target, headers);
+    }
+
+    /**
+     * SOCKS5 with RFC 1929 username/password auth. Only CONNECT is accepted;
+     * DNS is performed by WarisatDnsResolver, then public IPs are checked again
+     * immediately before opening the upstream socket.
+     */
+    private void handleSocks5Client(Socket client, InputStream rawInput, OutputStream rawOutput)
+        throws IOException {
+        DataInputStream input = new DataInputStream(rawInput);
+        DataOutputStream output = new DataOutputStream(rawOutput);
+
+        int version = input.readUnsignedByte();
+        int methodCount = input.readUnsignedByte();
+        if (version != 5 || methodCount < 1 || methodCount > 32) return;
+
+        boolean supportsPasswordAuth = false;
+        for (int i = 0; i < methodCount; i++) {
+            if (input.readUnsignedByte() == 0x02) supportsPasswordAuth = true;
+        }
+        if (!supportsPasswordAuth) {
+            output.write(new byte[] { 0x05, (byte) 0xff });
+            output.flush();
+            return;
+        }
+        output.write(new byte[] { 0x05, 0x02 });
+        output.flush();
+
+        int authVersion = input.readUnsignedByte();
+        int usernameLength = input.readUnsignedByte();
+        if (authVersion != 1 || usernameLength < 1) {
+            output.write(new byte[] { 0x01, 0x01 });
+            output.flush();
+            return;
+        }
+        byte[] usernameBytes = new byte[usernameLength];
+        input.readFully(usernameBytes);
+        int passwordLength = input.readUnsignedByte();
+        byte[] passwordBytes = new byte[passwordLength];
+        input.readFully(passwordBytes);
+
+        String suppliedUsername = new String(usernameBytes, StandardCharsets.UTF_8);
+        String suppliedPassword = new String(passwordBytes, StandardCharsets.UTF_8);
+        if (!isSocksAuthorized(suppliedUsername, suppliedPassword)) {
+            output.write(new byte[] { 0x01, 0x01 });
+            output.flush();
+            return;
+        }
+        output.write(new byte[] { 0x01, 0x00 });
+        output.flush();
+
+        int requestVersion = input.readUnsignedByte();
+        int command = input.readUnsignedByte();
+        int reserved = input.readUnsignedByte();
+        int addressType = input.readUnsignedByte();
+        if (requestVersion != 5 || command != 1 || reserved != 0) {
+            sendSocksReply(output, 0x07);
+            return;
+        }
+
+        final String host;
+        if (addressType == 0x01) {
+            byte[] address = new byte[4];
+            input.readFully(address);
+            host = InetAddress.getByAddress(address).getHostAddress();
+        } else if (addressType == 0x04) {
+            byte[] address = new byte[16];
+            input.readFully(address);
+            host = InetAddress.getByAddress(address).getHostAddress();
+        } else if (addressType == 0x03) {
+            int length = input.readUnsignedByte();
+            if (length < 1) {
+                sendSocksReply(output, 0x08);
+                return;
+            }
+            byte[] address = new byte[length];
+            input.readFully(address);
+            host = new String(address, StandardCharsets.UTF_8);
+        } else {
+            sendSocksReply(output, 0x08);
+            return;
+        }
+
+        int destinationPort = (input.readUnsignedByte() << 8) | input.readUnsignedByte();
+        if (destinationPort < 1 || destinationPort > 65535) {
+            sendSocksReply(output, 0x01);
+            return;
+        }
+        if (!socksHttpAllowed && (destinationPort == 80 || destinationPort == 8000
+            || destinationPort == 8080 || destinationPort == 8081 || destinationPort == 8888)) {
+            sendSocksReply(output, 0x02);
+            return;
+        }
+
+        final List<InetAddress> addresses;
+        try {
+            addresses = dnsResolver.lookup(host);
+        } catch (Exception dnsError) {
+            sendSocksReply(output, 0x04);
+            return;
+        }
+
+        client.setSoTimeout(0);
+        final Socket upstream;
+        try {
+            upstream = connectToPublicAddress(addresses, destinationPort);
+        } catch (IOException connectError) {
+            sendSocksReply(output, 0x05);
+            return;
+        }
+
+        activeSockets.add(upstream);
+        try {
+            sendSocksReply(output, 0x00);
+            relayTunnel(client, upstream);
+        } finally {
+            activeSockets.remove(upstream);
+            closeQuietly(upstream);
+        }
+    }
+
+    private boolean isSocksAuthorized(String username, String password) {
+        String expected = accessToken;
+        if (expected == null || username == null || password == null) return false;
+        boolean userMatches = constantTimeMatches(SOCKS_USERNAME, username);
+        boolean passwordMatches = constantTimeMatches(expected, password);
+        return userMatches && passwordMatches;
+    }
+
+    static boolean constantTimeMatches(String expected, String supplied) {
+        if (expected == null || supplied == null) return false;
+        return MessageDigest.isEqual(
+            expected.getBytes(StandardCharsets.UTF_8),
+            supplied.getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    private static void sendSocksReply(DataOutputStream output, int replyCode) throws IOException {
+        output.write(new byte[] {
+            0x05, (byte) replyCode, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        });
+        output.flush();
     }
 
     private void handleConnect(Socket client, OutputStream clientOutput, String authority)
