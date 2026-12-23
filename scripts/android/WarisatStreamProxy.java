@@ -52,6 +52,7 @@ import org.json.JSONObject;
  */
 public final class WarisatStreamProxy {
     private static final int MAX_HEADER_BYTES = 32 * 1024;
+    private static final int STREAM_BUFFER_SIZE = 64 * 1024;
     private static final int MAX_CONNECTIONS = 32;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -198,7 +199,8 @@ public final class WarisatStreamProxy {
                 for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
                     builder.header(entry.getKey(), entry.getValue());
                 }
-                builder.header("Accept-Encoding", "identity");
+                // Let OkHttp negotiate gzip/br-compatible upstream compression where applicable.
+                // Requests carrying Range remain uncompressed by OkHttp automatically.
 
                 String cookies = CookieManager.getInstance().getCookie(currentUrl);
                 if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
@@ -289,7 +291,8 @@ public final class WarisatStreamProxy {
                 for (Map.Entry<String, String> entry : forwardedHeaders.entrySet()) {
                     builder.header(entry.getKey(), entry.getValue());
                 }
-                builder.header("Accept-Encoding", "identity");
+                // Let OkHttp negotiate gzip/br-compatible upstream compression where applicable.
+                // Requests carrying Range remain uncompressed by OkHttp automatically.
 
                 String cookies = CookieManager.getInstance().getCookie(currentUrl);
                 if (cookies != null && !cookies.trim().isEmpty()) builder.header("Cookie", cookies);
@@ -632,21 +635,20 @@ public final class WarisatStreamProxy {
 
         Request.Builder request = new Request.Builder().url(target.toString()).method(method, null);
         boolean hasUserAgent = false;
-        boolean hasAcceptEncoding = false;
 
         for (Map.Entry<String, List<String>> entry : incomingHeaders.entrySet()) {
             String name = entry.getKey();
             if (HOP_BY_HOP_HEADERS.contains(name)) continue;
             if ("content-length".equals(name) || "expect".equals(name)) continue;
             if ("user-agent".equals(name)) hasUserAgent = true;
-            if ("accept-encoding".equals(name)) hasAcceptEncoding = true;
             for (String value : entry.getValue()) {
                 try { request.addHeader(name, value); } catch (IllegalArgumentException ignored) {}
             }
         }
 
         if (!hasUserAgent) request.header("User-Agent", "WariSat Android streamProxy");
-        if (!hasAcceptEncoding) request.header("Accept-Encoding", "identity");
+        // If the caller did not choose an encoding, OkHttp adds gzip transparently.
+        // Range requests are kept byte-exact by OkHttp's BridgeInterceptor.
 
         try (Response upstream = upstreamClient.newCall(request.build()).execute()) {
             writeResponse(clientOutput, upstream, method);
@@ -677,12 +679,12 @@ public final class WarisatStreamProxy {
         if (body == null) return;
 
         try (InputStream stream = body.byteStream()) {
-            byte[] buffer = new byte[16 * 1024];
+            byte[] buffer = new byte[STREAM_BUFFER_SIZE];
             int read;
             while ((read = stream.read(buffer)) != -1) {
                 output.write(buffer, 0, read);
-                output.flush();
             }
+            output.flush();
         }
     }
 
@@ -729,12 +731,12 @@ public final class WarisatStreamProxy {
         try {
             InputStream input = source.getInputStream();
             OutputStream output = destination.getOutputStream();
-            byte[] buffer = new byte[16 * 1024];
+            byte[] buffer = new byte[STREAM_BUFFER_SIZE];
             int read;
             while ((read = input.read(buffer)) != -1) {
                 output.write(buffer, 0, read);
-                output.flush();
             }
+            output.flush();
         } catch (IOException ignored) {
             // A closed half of the tunnel ends only that direction.
         } finally {
