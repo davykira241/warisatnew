@@ -6,7 +6,7 @@ WariSat Android n'est pas un simple emballage de la version Desktop. Il doit dev
 - **Mobile** : interaction tactile, gestes, commandes rapprochées, orientation paysage après authentification et affichage immersif.
 - **Android TV** : interface à distance de visionnage, focus D-pad explicite, navigation sans écran tactile et commandes multimédia.
 
-La branche `android-smarttv` reste isolée de `main`. Aucun code Android ne doit fragiliser la version Desktop stable.
+La branche `tv-smart-only` reste isolée des branches smartphone et Desktop. Aucun code Android ne doit fragiliser la version Desktop stable.
 
 ## 2. Architecture par domaines
 
@@ -23,20 +23,20 @@ Les schémas dangereux ou non HTTP(S) ne doivent jamais être ouverts arbitraire
 Responsabilités : lecture, pause, recherche, piste audio, sous-titres, plein écran, reprise et commandes télécommande.
 Stratégie à deux voies :
 1. conserver le lecteur du site lorsque celui-ci dépend de DRM, d'une session Web complexe ou d'un mécanisme propriétaire ;
-2. proposer le lecteur natif Media3/ExoPlayer pour les URL de médias directes et autorisées que WariSat peut lire de façon fiable.
+2. proposer le lecteur natif LibVLC pour les URL de médias directes et autorisées que WariSat peut lire de façon fiable.
 Ne pas tenter d'extraire ou de contourner un flux DRM. Ne pas annoncer une compatibilité universelle : codecs, profils, DRM et appareil restent déterminants.
 
-**Premier lot Media3 implémenté dans la branche :** ExoPlayer avec les modules HLS, DASH, `media3-datasource-okhttp` et UI en version stable **1.11.1**. Le lecteur natif est un overlay Android `PlayerView` qui reçoit les URL directes saisies par l'utilisateur. Les commandes natives, l'état de lecture et les erreurs remontent à l'interface WariSat ; la télécommande D-pad et le bouton Retour sont routés vers le lecteur quand il est visible. Le lecteur du site reste le chemin de compatibilité pour les pages qui exigent leur session, leur DRM ou leur lecteur propriétaire.
+**Lecteur natif de test LibVLC 3.7.8 :** un overlay Android `VLCVideoLayout` reçoit les URL directes saisies par l'utilisateur. Il gère HLS, DASH et les formats progressifs pris en charge par les codecs disponibles sur l'appareil. Les commandes de lecture, l'état et les erreurs remontent à l'interface WariSat ; le bouton Retour et les touches média sont routés vers le lecteur lorsqu'il est visible. Cette intégration remplace l'ancien lecteur natif Media3/ExoPlayer sur `tv-smart-only`. Les lecteurs appartenant aux sites distants restent inchangés dans leurs WebViews.
 
-La couche réseau OkHttp applique le User-Agent, le Referer et l'Origin du site source. Elle récupère les cookies pour l'URL réelle de chaque requête, y compris après une redirection vers un CDN, puis enregistre les cookies de réponse dans le magasin partagé avec WebView. Les cookies ne sont donc pas recopiés en bloc vers un hôte tiers.
+LibVLC reçoit le User-Agent du WebView Android et le Referer du site source. Dans ce lot de test, la synchronisation des cookies du WebView vers LibVLC n'est pas implémentée ; les pages dépendantes de cookies de session doivent donc conserver leur lecteur intégré. Le lecteur direct ne doit pas être utilisé pour contourner un mécanisme de session ou de DRM.
 
-Les requêtes de Media3 passent par le serveur HTTP local **streamProxy**, lié exclusivement à 127.0.0.1 sur un port éphémère. Le proxy exige un jeton aléatoire conservé en mémoire. Les requêtes HTTP sont relayées par OkHttp ; les connexions HTTPS utilisent la méthode CONNECT et conservent le chiffrement TLS de bout en bout. Le proxy ne déchiffre pas le HTTPS et ne modifie donc pas les en-têtes à l'intérieur d'une session TLS : ceux-ci sont injectés côté client Media3 avant le tunnel.
+Les requêtes LibVLC passent par le serveur local **streamProxy**, lié exclusivement à 127.0.0.1 sur un port éphémère. Pour les flux directs, le proxy accepte SOCKS5 avec authentification RFC 1929 ; le mot de passe est un jeton aléatoire conservé uniquement en mémoire. La méthode CONNECT ouvre un tunnel TCP sans déchiffrer TLS : le chiffrement HTTPS reste de bout en bout. Le User-Agent et le Referer sont transmis au moteur LibVLC avant l'ouverture du flux. Le même service conserve son interface HTTP/OkHttp pour les ressources médias des WebViews.
 
 Pour les WebView Capgo, seul le trafic reconnu comme média (manifestes, extensions audio/vidéo, demandes Range et types Accept audio/vidéo) est intercepté et transmis au même streamProxy. La réponse est remise à WebView à l'adresse d'origine ; les références relatives des manifestes HLS/DASH continuent ainsi à fonctionner et chaque segment repasse par la même protection. Les pages, formulaires, appels API et autres ressources gardent le réseau natif Android : aucun proxy global n'est appliqué à la navigation.
 
 Chaque destination est résolue et contrôlée avant la connexion. Les adresses loopback, privées, link-local, uniques locales IPv6, multicast et plages réservées sont refusées ; cette validation est répétée à chaque nouvelle connexion et redirection. Le DNS fournit les adresses vérifiées directement au transport pour éviter une seconde résolution non contrôlée. Le proxy n'accepte que les connexions entrantes provenant de loopback et refuse les méthodes autres que GET/HEAD pour les flux.
 
-Le lecteur accepte HTTPS par défaut. L'utilisateur peut activer explicitement « Autoriser les flux HTTP non chiffrés » pour les serveurs qui ne proposent que HTTP. Cette option a un risque réseau : le flux peut être intercepté ou modifié. Le manifeste autorise le cleartext au niveau applicatif pour les sources legacy, mais WariSat n'envoie une requête HTTP au Media3 qu'après ce consentement. Ce paramètre doit rester désactivé par défaut.
+Le lecteur direct accepte HTTPS par défaut. L'utilisateur peut activer explicitement « Autoriser les flux HTTP non chiffrés » pour les serveurs qui ne proposent que HTTP. Cette option comporte un risque réseau : le flux peut être intercepté ou modifié. Le proxy bloque les ports HTTP conventionnels lorsque cette option reste désactivée. Ce paramètre doit rester désactivé par défaut.
 
 **À valider sur appareils physiques :** HLS, DASH, MP4, pistes audio, sous-titres, télécommande TV, fermeture et retour au serveur. Cette intégration est un premier lecteur direct, pas une extraction automatique des flux depuis les pages Web. Ne pas utiliser de version RC en production.
 
@@ -68,9 +68,9 @@ Le DNS n'est pas appliqué à toute la navigation : les pages et API non média 
 |---|---|---|
 | Catalogue / site interactif | Browser Engine | Écran d'erreur réseau explicite |
 | Lecteur intégré au site | WebView du site | Diagnostic du site / codec |
-| URL média directe HLS | Media3 HLS | Lecteur du site |
-| URL média directe DASH | Media3 DASH | Lecteur du site |
-| MP4 / progressive | Media3 | Lecteur du site |
+| URL média directe HLS | LibVLC | Lecteur du site |
+| URL média directe DASH | LibVLC | Lecteur du site |
+| MP4 / progressive | LibVLC | Lecteur du site |
 | Flux protégé DRM | Lecteur du fournisseur | Ne pas contourner le DRM |
 | Pop-up publicitaire connu | Bloqué | Journal de diagnostic |
 | Pop-up lecteur sur autre domaine | WebView gérée dans WariSat | Navigation intégrée au parent si la fenêtre ne peut être affichée |
@@ -138,10 +138,10 @@ Ce découpage est une cible progressive. Ne pas déplacer massivement les fichie
 - Compilation APK et tests unitaires verts dans CI (validation des tests de politique ; les essais vidéo sur matériel réel restent obligatoires).
 
 ### Phase B — Diagnostic et lecture
-- **Lecteur natif Media3 initial intégré** : ExoPlayer, HLS, DASH, UI native, commandes, télécommande et retour au navigateur.
+- **Lecteur natif LibVLC intégré pour test** : HLS, DASH, formats progressifs, UI native, commandes, télécommande et retour au navigateur.
 - **Saisie d'URL directe intégrée** au lecteur WariSat. L'intégration automatique avec la détection des flux des pages sera un lot séparé.
 - **Consentement HTTP explicite** dans le lecteur ; HTTPS reste le choix par défaut.
-- **streamProxy natif intégré** à Media3 et aux sous-requêtes média identifiées des WebView ; les pages et API ordinaires ne sont pas proxifiées.
+- **streamProxy natif intégré** à LibVLC via SOCKS5 authentifié et aux sous-requêtes média identifiées des WebView ; les pages et API ordinaires ne sont pas proxifiées.
 - À valider par tests automatisés et sur appareils physiques : ordre DNS, refus SSRF, redirections, cookies, en-têtes, requêtes Range, HLS/DASH, MP4, navigation non média, pistes audio/sous-titres, reprise et stabilité mémoire.
 - À réaliser : journal structuré DNS/TLS/HTTP/codec/DRM et matrice de diagnostic des serveurs.
 - Le lecteur du site reste le repli en cas d'incompatibilité ou de DRM.
@@ -167,7 +167,7 @@ Ce découpage est une cible progressive. Ne pas déplacer massivement les fichie
 ## 7. Qualité / livraison
 
 Chaque changement doit :
-1. être isolé dans `android-smarttv` ;
+1. être isolé dans `tv-smart-only` ;
 2. inclure des tests de logique lorsque possible ;
 3. passer la compilation CI ;
 4. produire un artefact clairement identifié comme debug ou release ;
