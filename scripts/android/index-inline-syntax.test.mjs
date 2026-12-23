@@ -24,7 +24,8 @@ test("all inline application scripts compile without syntax errors", () => {
 
 test("low-memory Android TV uses generated local Tailwind CSS instead of the Play CDN runtime", () => {
   assert.ok(html.includes("window.__WARISAT_USE_COMPILED_TAILWIND__ = true;"));
-  assert.ok(html.includes("stylesheet.href = './tailwind.css';"));
+  assert.ok(html.includes("document.write('<link rel=\"stylesheet\" href=\"./tailwind.css\" data-warisat-tailwind=\"compiled\">')"));
+  assert.ok(!html.includes("document.head.appendChild(stylesheet)"));
   assert.ok(html.includes("if (!window.__WARISAT_USE_COMPILED_TAILWIND__)"));
   assert.ok(!html.includes('<script src="https://cdn.tailwindcss.com"></script>'));
 
@@ -274,6 +275,17 @@ test("Android protection controls persist their state and call the native bridge
   assert.ok(html.includes("Aperçu Web : préférences mémorisées"));
   assert.ok(!html.includes("La protection native est disponible dans WariSat Desktop."));
   assert.ok(html.includes("protectionOptions: {"));
+});
+
+test("Android DNS fallback hook is injected with real Java line breaks, not a commented literal escape", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  const start = patcher.indexOf("const dnsFallbackHook = [");
+  const end = patcher.indexOf("inAppBrowserDialog = inAppBrowserDialog.replace(dnsFallbackAnchor", start);
+  assert.ok(start >= 0 && end > start, "DNS fallback hook generator is present");
+  const hook = patcher.slice(start, end);
+  assert.ok(hook.includes("].join(String.fromCharCode(10));"));
+  assert.doesNotMatch(hook, /\.join\('\\\\n'\)/);
+  assert.ok(hook.includes("interceptDnsFallbackRequest(request)"));
 });
 
 test("Android WebView keeps native networking and applies WariSat DNS only when required", () => {

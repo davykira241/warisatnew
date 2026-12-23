@@ -26,11 +26,8 @@
             });
             if (window.__WARISAT_DEVICE_PROFILE__.lowMemoryTV) {
                 window.__WARISAT_USE_COMPILED_TAILWIND__ = true;
-                const stylesheet = document.createElement('link');
-                stylesheet.rel = 'stylesheet';
-                stylesheet.href = './tailwind.css';
-                stylesheet.setAttribute('data-warisat-tailwind', 'compiled');
-                document.head.appendChild(stylesheet);
+                // Parser-inserted stylesheets block the first paint until the TV CSS is ready.
+                document.write('<link rel="stylesheet" href="./tailwind.css" data-warisat-tailwind="compiled">');
             }
         })();
     </script>
