@@ -234,7 +234,8 @@ test("Android native adblock category options are wired to separate Brave engine
   assert.ok(workflow.includes("aarch64-linux-android"));
   assert.ok(policy.includes("options.enabled !== false"));
   assert.ok(policy.includes("options.enabled !== false"));
-  assert.ok(bridge.includes("enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups"));
+  assert.ok(bridge.includes("enabled: adBlockEnabled && getProtectionOptions().popups"));
+  assert.ok(!bridge.includes("enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups"));
 });
 
 test("Android adblock counters refresh while the settings drawer is open", () => {

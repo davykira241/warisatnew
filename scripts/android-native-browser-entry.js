@@ -324,7 +324,7 @@ function registerListeners() {
             const parentId = popupParents.get(changedWebViewId);
             const parentUrl = webViewUrls.get(parentId) || activeUrl;
             const decision = classifyAndroidPopup(event.url, parentUrl, {
-                enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups
+                enabled: adBlockEnabled && getProtectionOptions().popups
             });
             if (decision.action === 'block') {
                 console.info('[WariSat] Redirection publicitaire de pop-up bloquée :', decision.reason, decision.hostname || event.url);
@@ -359,7 +359,7 @@ function registerListeners() {
         if (!popupId) return;
 
         const decision = classifyAndroidPopup(popupUrl, activeUrl, {
-            enabled: filmsProtectionActive && adBlockEnabled && getProtectionOptions().popups
+            enabled: adBlockEnabled && getProtectionOptions().popups
         });
         if (decision.action === 'block') {
             console.info('[WariSat] Pop-up bloqué :', decision.reason, decision.hostname || popupUrl);
@@ -516,9 +516,12 @@ async function open(value, { filmsServer = false } = {}) {
         useBraveNativeFilter = Boolean(engineStatus.ready && selectedCategoryReady);
     }
 
+    // Keep the lightweight known-ad popup guard available to catalogue servers:
+    // their content launchers may open a player window after an advertising redirect.
+    // The full Brave request engine and cosmetic filtering remain Films-only.
     const requestedProxyMode = filmsProtectionActive && useBraveNativeFilter
         ? 'brave-native'
-        : (filmsProtectionActive && adBlockEnabled && protectionOptions.popups ? 'fallback' : 'off');
+        : (adBlockEnabled && protectionOptions.popups ? 'popup-guard' : 'off');
 
     // Une WebView existante conserve les règles de proxy définies à sa création.
     // On la recrée uniquement lorsque le mode de protection change.
