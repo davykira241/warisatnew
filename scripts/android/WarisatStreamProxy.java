@@ -600,9 +600,9 @@ public final class WarisatStreamProxy {
         }
 
         if (!isAuthorized(firstHeader(headers, "proxy-authorization"))) {
-            output.write(("HTTP/1.1 407 Proxy Authentication Required\\r\\n"
-                + "Proxy-Authenticate: Bearer realm=\\"WariSat streamProxy\\"\\r\\n"
-                + "Content-Length: 0\\r\\nConnection: close\\r\\n\\r\\n").getBytes(StandardCharsets.ISO_8859_1));
+            output.write(("HTTP/1.1 407 Proxy Authentication Required\r\n"
+                + "Proxy-Authenticate: Bearer realm=\"WariSat streamProxy\"\r\n"
+                + "Content-Length: 0\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
             output.flush();
             return;
         }
