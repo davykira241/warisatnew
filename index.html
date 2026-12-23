@@ -24,10 +24,24 @@
                 appMemoryClassMb: Number(profile.appMemoryClassMb) || 0,
                 lowRamDevice: profile.lowRamDevice === true
             });
+            if (window.__WARISAT_DEVICE_PROFILE__.lowMemoryTV) {
+                window.__WARISAT_USE_COMPILED_TAILWIND__ = true;
+                const stylesheet = document.createElement('link');
+                stylesheet.rel = 'stylesheet';
+                stylesheet.href = './tailwind.css';
+                stylesheet.setAttribute('data-warisat-tailwind', 'compiled');
+                document.head.appendChild(stylesheet);
+            }
         })();
     </script>
     <title>Warisat - Navigateur Smart TV Minimaliste</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        if (!window.__WARISAT_USE_COMPILED_TAILWIND__) {
+            const tailwindRuntime = document.createElement('script');
+            tailwindRuntime.src = 'https://cdn.tailwindcss.com';
+            document.head.appendChild(tailwindRuntime);
+        }
+    </script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module" src="./android-bridge.js"></script>
@@ -1737,7 +1751,7 @@
         };
         const DAY_MS = 24 * 60 * 60 * 1000;
         const SUBSCRIPTION_NOTICE_WINDOW_MS = 5 * DAY_MS;
-        const SUBSCRIPTION_CHECK_INTERVAL_MS = 10 * 1000;
+        const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 60 * 1000 : 10 * 1000;
         const DEVICE_HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;
         let currentDeviceSessionRegistered = false;
         let deviceHeartbeatTimer = null;

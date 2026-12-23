@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const esbuild = require('esbuild');
 
 const root = path.resolve(__dirname, '..');
@@ -27,6 +28,22 @@ async function main() {
     fs.copyFileSync(requireFile('index.html'), path.join(output, 'index.html'));
     fs.copyFileSync(requireFile('supabase-config.js'), path.join(output, 'supabase-config.js'));
     copyDirectory(path.join(root, 'image'), path.join(output, 'image'));
+    // Low-memory Android TV uses precompiled utility CSS; no Tailwind browser runtime.
+    const tailwindCli = path.join(root, 'node_modules', 'tailwindcss', 'lib', 'cli.js');
+    if (!fs.existsSync(tailwindCli)) {
+        throw new Error('Tailwind CLI introuvable. Installez les dépendances avec npm ci.');
+    }
+    execFileSync(process.execPath, [
+        tailwindCli,
+        '--config', path.join(root, 'tailwind.config.cjs'),
+        '--input', path.join(root, 'styles', 'tailwind.css'),
+        '--output', path.join(output, 'tailwind.css'),
+        '--minify'
+    ], { cwd: root, stdio: 'inherit' });
+    if (!fs.existsSync(path.join(output, 'tailwind.css')) || fs.statSync(path.join(output, 'tailwind.css')).size === 0) {
+        throw new Error('La feuille Tailwind compilée est absente ou vide.');
+    }
+
     copyDirectory(
         requireFile('brave-adblock-android/Cargo.toml') && path.join(root, 'brave-adblock-android', 'jniLibs'),
         path.join(output, 'jniLibs')

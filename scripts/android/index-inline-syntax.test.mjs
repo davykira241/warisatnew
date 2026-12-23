@@ -22,6 +22,27 @@ test("all inline application scripts compile without syntax errors", () => {
   });
 });
 
+test("low-memory Android TV uses generated local Tailwind CSS instead of the Play CDN runtime", () => {
+  assert.ok(html.includes("window.__WARISAT_USE_COMPILED_TAILWIND__ = true;"));
+  assert.ok(html.includes("stylesheet.href = './tailwind.css';"));
+  assert.ok(html.includes("if (!window.__WARISAT_USE_COMPILED_TAILWIND__)"));
+  assert.ok(!html.includes('<script src="https://cdn.tailwindcss.com"></script>'));
+
+  const build = fs.readFileSync(path.join(repositoryRoot, "scripts/build-android.cjs"), "utf8");
+  const config = fs.readFileSync(path.join(repositoryRoot, "tailwind.config.cjs"), "utf8");
+  const pkg = JSON.parse(fs.readFileSync(path.join(repositoryRoot, "package.json"), "utf8"));
+  assert.ok(build.includes("tailwindcss', 'lib', 'cli.js"));
+  assert.ok(build.includes("tailwind.css"));
+  assert.ok(config.includes("./index.html"));
+  assert.equal(pkg.devDependencies.tailwindcss, "3.4.17");
+});
+
+test("low-memory Android TV reduces subscription polling without changing the device heartbeat", () => {
+  assert.ok(html.includes("const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 60 * 1000 : 10 * 1000;"));
+  assert.ok(html.includes("const DEVICE_HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;"));
+});
+
+
 test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
   const start = html.indexOf("async function toggleTVFullscreen()");
   const end = html.indexOf("function updateFullscreenButton()", start);
