@@ -18,7 +18,7 @@ test("detects progressive MP4", () => {
   assert.equal(resolveAndroidMediaUrl("https://cdn.example/movie.mp4").format, "mp4");
 });
 
-test("allows unknown HTTP media extensions for Media3 auto-detection", () => {
+test("allows unknown HTTP media extensions for LibVLC auto-detection", () => {
   assert.deepEqual(resolveAndroidMediaUrl("https://cdn.example/video.webm"), {
     url: "https://cdn.example/video.webm", mimeType: null, format: "auto"
   });
