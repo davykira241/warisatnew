@@ -53,7 +53,7 @@ test("Android phone stays portrait on login and switches to landscape for authen
   assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_PORTRAIT"));
   assert.ok(patcher.includes("public void setOrientation(String orientation)"));
   assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_LANDSCAPE"));
-  assert.ok(patcher.includes("if (isAndroidTV()) {\\n            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);"));
+  assert.match(patcher, /if \(isAndroidTV\(\)\) \{\s*setRequestedOrientation\(ActivityInfo\.SCREEN_ORIENTATION_LANDSCAPE\);/);
   assert.ok(!patcher.includes("SCREEN_ORIENTATION_SENSOR);"));
 
   const orientationHelperStart = html.indexOf("function setAndroidOrientation(orientation)");
@@ -413,10 +413,12 @@ test("Android app uses a fitted viewport and a compact full-bleed login card", (
   assert.ok(patcher.includes("_webView.setInitialScale(0);"));
 });
 
-test("Android phone and TV stay immersive without forcing phone landscape", () => {
+test("Android phone and TV stay immersive with state-aware orientation", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
-  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_PORTRAIT"));
+  assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_LANDSCAPE"));
+  assert.ok(!patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
   assert.ok(!patcher.includes("enabled\n                    ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
@@ -467,7 +469,9 @@ test("Android TV keeps system bars hidden before login and has an accessible men
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(patcher.includes("setImmersiveMode(true);"));
   assert.ok(patcher.includes("public boolean isAndroidTV()"));
-  assert.ok(patcher.includes("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);"));
+  assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_PORTRAIT"));
+  assert.ok(patcher.includes("SCREEN_ORIENTATION_SENSOR_LANDSCAPE"));
+  assert.match(patcher, /if \(isAndroidTV\(\)\) \{\s*setRequestedOrientation\(ActivityInfo\.SCREEN_ORIENTATION_LANDSCAPE\);/);
   assert.ok(html.includes("function isAndroidTVDevice()"));
   assert.ok(html.includes("setAndroidImmersiveMode(isAndroid);"));
   assert.ok(html.includes("setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');"));
