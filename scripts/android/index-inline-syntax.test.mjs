@@ -138,7 +138,9 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(streamProxy.includes("handleSocks5Client(client, rawInput, output)"));
   assert.ok(streamProxy.includes("dnsResolver.lookup(host)"));
   assert.ok(streamProxy.includes("connectToPublicAddress(addresses, destinationPort)"));
-  assert.ok(player.includes(".proxyAuthenticator(streamProxy.createProxyAuthenticator())"));
+  assert.ok(streamProxy.includes("isSocksAuthorized(suppliedUsername, suppliedPassword)"));
+  assert.ok(streamProxy.includes("constantTimeMatches(SOCKS_USERNAME, username)"));
+  assert.ok(streamProxy.includes("constantTimeMatches(expected, password)"));
   assert.ok(browser.includes("outboundProxyRules: []"));
 
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)"));
