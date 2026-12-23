@@ -4124,7 +4124,7 @@
             mode.textContent = window.warisatDesktop
                 ? 'Les flux s’ouvrent dans le lecteur MPV fourni avec WariSat Desktop.'
                 : isAndroid
-                    ? 'Lecteur natif WariSat · Media3 prend en charge les flux directs HLS, DASH et les formats progressifs compatibles. Le lecteur du site reste disponible.'
+                    ? 'Lecteur natif WariSat · LibVLC prend en charge les flux directs HLS, DASH et les formats progressifs compatibles. Le lecteur du site reste disponible.'
                     : 'Lecteur intégré au navigateur · collez une URL directe de vidéo ou de flux HLS.';
             const mpvControls = document.getElementById('desktop-mpv-controls');
             if (mpvControls) {
@@ -4250,7 +4250,7 @@
 
             if (window.Capacitor?.getPlatform?.() === 'android') {
                 if (!window.WarisatAndroidMedia?.supported?.()) {
-                    status.textContent = 'Le lecteur natif Media3 n’est pas disponible dans cette version.';
+                    status.textContent = 'Le lecteur natif LibVLC n’est pas disponible dans cette version.';
                     return;
                 }
                 const settings = getTVSettings();
@@ -4260,7 +4260,7 @@
                     settings.videoAspect || 'auto',
                     settings.videoResolution || '1920x1080'
                 );
-                status.textContent = 'Préparation du lecteur natif WariSat…';
+                status.textContent = 'Préparation du lecteur LibVLC…';
                 try {
                     const result = window.WarisatAndroidMedia.play(url, {
                         title: document.title || 'WariSat',
