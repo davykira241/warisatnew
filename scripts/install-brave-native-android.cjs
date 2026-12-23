@@ -48,8 +48,8 @@ function main() {
     }
 
     if (!source.includes('WARISAT_BRAVE_NATIVE_V1')) {
-        const field = '    private WarisatMediaPlayer warisatMediaPlayer;';
-        if (!source.includes(field)) throw new Error('Champ WarisatMediaPlayer introuvable dans MainActivity.java.');
+        const field = '    private WarisatVlcPlayer warisatVlcPlayer;';
+        if (!source.includes(field)) throw new Error('Champ WarisatVlcPlayer introuvable dans MainActivity.java.');
         source = source.replace(field, field + '\n    private ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock warisatNativeAdblock;');
 
         const mediaBridge = `            getBridge().getWebView().addJavascriptInterface(
@@ -67,7 +67,7 @@ function main() {
                 "WarisatNativeAdblock"
             );`);
 
-        const releaseCall = '        if (warisatMediaPlayer != null) warisatMediaPlayer.release();';
+        const releaseCall = '        if (warisatVlcPlayer != null) warisatVlcPlayer.release();';
         if (!source.includes(releaseCall)) throw new Error('Point de libération des ressources MainActivity introuvable.');
         source = source.replace(
             releaseCall,
