@@ -60,6 +60,9 @@ public class MainActivity extends BridgeActivity {
 
         if (isAndroidTV()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        } else {
+            // L'écran de connexion démarre en portrait sur téléphone.
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
         }
 
         if (getBridge() != null && getBridge().getWebView() != null) {
@@ -142,6 +145,19 @@ public class MainActivity extends BridgeActivity {
         public void setImmersive(boolean enabled) {
             runOnUiThread(() -> setImmersiveMode(enabled));
         }
+
+        @JavascriptInterface
+        public void setOrientation(String orientation) {
+            runOnUiThread(() -> {
+                if (MainActivity.this.isAndroidTV()) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                } else if ("landscape".equalsIgnoreCase(orientation)) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                } else {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                }
+            });
+        }
     }
 
     private final class WarisatNativeMedia {
@@ -191,11 +207,10 @@ public class MainActivity extends BridgeActivity {
         immersiveRequested = enabled;
         barsRevealEventSent = false;
 
+        // L'orientation mobile est pilotée séparément selon l'état de connexion.
+        // Le mode immersif ne doit pas annuler le paysage après authentification.
         if (isAndroidTV()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        } else {
-            // Le plein écran ne doit jamais verrouiller un téléphone en paysage.
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         }
 
         applySystemBarsMode();
@@ -864,4 +879,4 @@ if (!inAppBrowserDialog.includes('WARISAT_ANDROID_TV_DESKTOP_UA_V1')) {
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 }
 
-console.log('MainActivity configurée : affichage plein écran bord à bord sur Android, orientation mobile libre et Android TV en paysage.');
+console.log('MainActivity configurée : connexion mobile en portrait, session mobile en paysage et Android TV toujours en paysage.');
