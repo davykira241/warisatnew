@@ -38,7 +38,7 @@ test("low-memory Android TV uses generated local Tailwind CSS instead of the Pla
 });
 
 test("low-memory Android TV reduces subscription polling without changing the device heartbeat", () => {
-  assert.ok(html.includes("const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 60 * 1000 : 10 * 1000;"));
+  assert.ok(html.includes("const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 6 * 60 * 60 * 1000 : 10 * 1000;"));
   assert.ok(html.includes("const DEVICE_HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;"));
 });
 

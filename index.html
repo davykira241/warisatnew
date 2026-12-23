@@ -1751,7 +1751,8 @@
         };
         const DAY_MS = 24 * 60 * 60 * 1000;
         const SUBSCRIPTION_NOTICE_WINDOW_MS = 5 * DAY_MS;
-        const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 60 * 1000 : 10 * 1000;
+        // On low-memory TVs, refresh full subscription state every six hours; device heartbeat remains independent.
+        const SUBSCRIPTION_CHECK_INTERVAL_MS = window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV === true ? 6 * 60 * 60 * 1000 : 10 * 1000;
         const DEVICE_HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;
         let currentDeviceSessionRegistered = false;
         let deviceHeartbeatTimer = null;
