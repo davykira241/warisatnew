@@ -346,7 +346,10 @@ test("Android WebView keeps native networking and applies WariSat DNS only when 
   assert.ok(patcher.includes("WARISAT_DNS_FALLBACK_WEBVIEW_HOOK_V1"));
   assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request)"));
   assert.ok(!browser.includes("addProxyHandler"));
-  assert.ok(player.includes(".proxy(streamProxy.createProxy())"));
+  assert.ok(player.includes('--socks=127.0.0.1:'));
+  assert.ok(player.includes('--socks-user='));
+  assert.ok(player.includes('--socks-pwd='));
+  assert.ok(streamProxy.includes("handleSocks5Client(client, rawInput, output)"));
   assert.ok(streamProxy.includes("public WebResourceResponse interceptMediaRequest(WebResourceRequest request)"));
   assert.ok(streamProxy.includes("public WebResourceResponse interceptDnsFallbackRequest(WebResourceRequest request)"));
   assert.ok(streamProxy.includes("request.isForMainFrame()"));
