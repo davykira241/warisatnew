@@ -52,7 +52,7 @@ import com.getcapacitor.JSObject;
 public class MainActivity extends BridgeActivity {
     private boolean immersiveRequested = false;
     private boolean barsRevealEventSent = false;
-    private WarisatMediaPlayer warisatMediaPlayer;
+    private WarisatVlcPlayer warisatVlcPlayer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -76,7 +76,7 @@ public class MainActivity extends BridgeActivity {
                 new WarisatNativeUI(),
                 "WarisatNativeUI"
             );
-            warisatMediaPlayer = new WarisatMediaPlayer(this, getBridge());
+            warisatVlcPlayer = new WarisatVlcPlayer(this, getBridge());
             getBridge().getWebView().addJavascriptInterface(
                 new WarisatNativeMedia(),
                 "WarisatNativeMedia"
@@ -147,39 +147,39 @@ public class MainActivity extends BridgeActivity {
     private final class WarisatNativeMedia {
         @JavascriptInterface
         public void play(String url, String title, boolean allowHttp, String referer) {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.play(url, title, allowHttp, referer);
+            if (warisatVlcPlayer != null) warisatVlcPlayer.play(url, title, allowHttp, referer);
         }
 
         @JavascriptInterface
         public void pause() {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.pause();
+            if (warisatVlcPlayer != null) warisatVlcPlayer.pause();
         }
 
         @JavascriptInterface
         public void resume() {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.resume();
+            if (warisatVlcPlayer != null) warisatVlcPlayer.resume();
         }
 
         @JavascriptInterface
         public void seekTo(double positionMs) {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.seekTo((long) positionMs);
+            if (warisatVlcPlayer != null) warisatVlcPlayer.seekTo((long) positionMs);
         }
 
         @JavascriptInterface
         public void setVolume(float volume) {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.setVolume(volume);
+            if (warisatVlcPlayer != null) warisatVlcPlayer.setVolume(volume);
         }
 
         @JavascriptInterface
         public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight) {
-            if (warisatMediaPlayer != null) {
-                warisatMediaPlayer.setDisplaySettings(aspectRatio, maxWidth, maxHeight);
+            if (warisatVlcPlayer != null) {
+                warisatVlcPlayer.setDisplaySettings(aspectRatio, maxWidth, maxHeight);
             }
         }
 
         @JavascriptInterface
         public void close() {
-            if (warisatMediaPlayer != null) warisatMediaPlayer.close();
+            if (warisatVlcPlayer != null) warisatVlcPlayer.close();
         }
     }
 
@@ -339,16 +339,13 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        // Navigation TV volontairement désactivée : le pointeur souris/air-mouse
-        // est le seul mode de navigation de l'interface.
-        if (isAndroidTV() && isWarisatDpadNavigationKey(event.getKeyCode())) return true;
-
-        if (warisatMediaPlayer != null && warisatMediaPlayer.isVisible()) {
-            if (warisatMediaPlayer.dispatchKeyEvent(event)) return true;
-            // Do not leak TV D-pad/media commands into the WariSat toolbar while
-            // the native player owns the screen.
+        // Keep the app interface mouse-only, but route media/transport keys to the
+        // native player before globally suppressing D-pad navigation.
+        if (warisatVlcPlayer != null && warisatVlcPlayer.isVisible()) {
+            if (warisatVlcPlayer.dispatchKeyEvent(event)) return true;
             if (getWarisatRemoteKey(event.getKeyCode()) != null) return true;
         }
+        if (isAndroidTV() && isWarisatDpadNavigationKey(event.getKeyCode())) return true;
 
         String key = getWarisatRemoteKey(event.getKeyCode());
         if (isAndroidTV() && key != null &&
@@ -362,8 +359,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (warisatMediaPlayer != null && warisatMediaPlayer.isVisible()) {
-            warisatMediaPlayer.close();
+        if (warisatVlcPlayer != null && warisatVlcPlayer.isVisible()) {
+            warisatVlcPlayer.close();
             return;
         }
         if (!dispatchWarisatRemoteKey("Escape")) {
@@ -374,22 +371,22 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (isWarisatLowMemoryTV() && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && warisatMediaPlayer != null) {
-            warisatMediaPlayer.trimMemory();
+        if (isWarisatLowMemoryTV() && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && warisatVlcPlayer != null) {
+            warisatVlcPlayer.trimMemory();
         }
     }
 
     @Override
     public void onDestroy() {
-        if (warisatMediaPlayer != null) warisatMediaPlayer.release();
+        if (warisatVlcPlayer != null) warisatVlcPlayer.release();
         super.onDestroy();
     }
 }
 // WARISAT_IMMERSIVE_V1
-// WARISAT_MEDIA3_V1
+// WARISAT_LIBVLC_V1
 `;
 
-if (!currentSource.includes('WARISAT_MEDIA3_V1')) {
+if (!currentSource.includes('WARISAT_LIBVLC_V1')) {
     fs.writeFileSync(activityPath, activitySource, 'utf8');
 }
 
@@ -459,27 +456,39 @@ if (!fs.existsSync(appGradlePath)) {
     throw new Error('android/app/build.gradle introuvable : le projet Android doit être généré avec Capacitor avant le patch.');
 }
 let appGradle = fs.readFileSync(appGradlePath, 'utf8');
-const media3Version = '1.11.1';
-const media3Artifacts = ['media3-exoplayer', 'media3-exoplayer-hls', 'media3-exoplayer-dash', 'media3-datasource-okhttp', 'media3-ui'];
-for (const artifact of media3Artifacts) {
-    const dependency = 'implementation "androidx.media3:' + artifact + ':' + media3Version + '"';
-    if (!appGradle.includes('androidx.media3:' + artifact + ':')) {
-        const dependenciesIndex = appGradle.indexOf('dependencies {');
-        if (dependenciesIndex < 0) throw new Error('Bloc dependencies introuvable dans android/app/build.gradle.');
-        const insertionPoint = appGradle.indexOf('{', dependenciesIndex) + 1;
-        appGradle = appGradle.slice(0, insertionPoint) + '\n    ' + dependency + appGradle.slice(insertionPoint);
-    }
+// LibVLC is the only native direct-stream engine in the TV build.
+const libVlcVersion = '3.7.8';
+// Remove stale ExoPlayer dependencies when rebuilding over an older generated Android project.
+appGradle = appGradle.replace(/^\s*implementation\s+[\"']androidx\.media3:[^\"']+[\"']\s*;?\r?\n/gm, '');
+const libVlcDependency = 'implementation "org.videolan.android:libvlc-all:' + libVlcVersion + '"';
+if (!appGradle.includes('org.videolan.android:libvlc-all:')) {
+    const dependenciesIndex = appGradle.indexOf('dependencies {');
+    if (dependenciesIndex < 0) throw new Error('Bloc dependencies introuvable dans android/app/build.gradle.');
+    const insertionPoint = appGradle.indexOf('{', dependenciesIndex) + 1;
+    appGradle = appGradle.slice(0, insertionPoint)
+        + String.fromCharCode(10) + '    ' + libVlcDependency + appGradle.slice(insertionPoint);
+}
+
+// Package only Android ARM ABIs used by televisions and TV boxes.
+if (!appGradle.includes('abiFilters')) {
+    const defaultConfigIndex = appGradle.indexOf('defaultConfig {');
+    if (defaultConfigIndex < 0) throw new Error('Bloc defaultConfig introuvable dans android/app/build.gradle.');
+    const insertionPoint = defaultConfigIndex + 'defaultConfig {'.length;
+    appGradle = appGradle.slice(0, insertionPoint)
+        + String.fromCharCode(10) + "        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }"
+        + String.fromCharCode(10) + appGradle.slice(insertionPoint);
 }
 fs.writeFileSync(appGradlePath, appGradle, 'utf8');
 
-const mediaPlayerTemplatePath = path.join(root, 'scripts', 'android', 'WarisatMediaPlayer.java');
-if (!fs.existsSync(mediaPlayerTemplatePath)) {
-    throw new Error('Template scripts/android/WarisatMediaPlayer.java introuvable.');
+const vlcPlayerTemplatePath = path.join(root, 'scripts', 'android', 'WarisatVlcPlayer.java');
+if (!fs.existsSync(vlcPlayerTemplatePath)) {
+    throw new Error('Template scripts/android/WarisatVlcPlayer.java introuvable.');
 }
-const mediaPlayerOutputDirectory = path.join(javaRoot, ...packageName.split('.'));
-fs.mkdirSync(mediaPlayerOutputDirectory, { recursive: true });
-const mediaPlayerSource = fs.readFileSync(mediaPlayerTemplatePath, 'utf8').replace('__PACKAGE_NAME__', packageName);
-fs.writeFileSync(path.join(mediaPlayerOutputDirectory, 'WarisatMediaPlayer.java'), mediaPlayerSource, 'utf8');
+const playerOutputDirectory = path.join(javaRoot, ...packageName.split('.'));
+fs.mkdirSync(playerOutputDirectory, { recursive: true });
+const vlcPlayerSource = fs.readFileSync(vlcPlayerTemplatePath, 'utf8').replace('__PACKAGE_NAME__', packageName);
+fs.writeFileSync(path.join(playerOutputDirectory, 'WarisatVlcPlayer.java'), vlcPlayerSource, 'utf8');
+fs.rmSync(path.join(playerOutputDirectory, 'WarisatMediaPlayer.java'), { force: true });
 
 const inAppBrowserAndroid = path.join(root, 'node_modules', '@capgo', 'capacitor-inappbrowser', 'android');
 const inAppBrowserJavaRoot = path.join(inAppBrowserAndroid, 'src', 'main', 'java', 'ee', 'forgr', 'capacitor_inappbrowser');
@@ -502,7 +511,7 @@ for (const templateName of ['WarisatDnsResolver.java', 'WarisatStreamProxy.java'
 
 const pluginTestRoot = path.join(inAppBrowserAndroid, 'src', 'test', 'java', ...pluginJavaPackage.split('.'));
 fs.mkdirSync(pluginTestRoot, { recursive: true });
-for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest.java']) {
+for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest.java', 'WarisatStreamProxyTest.java']) {
     const testTemplate = path.join(root, 'scripts', 'android', testName);
     if (!fs.existsSync(testTemplate)) {
         throw new Error('Test Android introuvable : ' + testName);
@@ -510,7 +519,7 @@ for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest
     fs.copyFileSync(testTemplate, path.join(pluginTestRoot, testName));
 }
 
-// The plugin module needs the same OkHttp API used by Media3 for its scoped media interception.
+// The plugin module needs OkHttp for WariSat's DNS-checked HTTP media relay.
 let inAppBrowserGradle = fs.readFileSync(inAppBrowserGradlePath, 'utf8');
 const okhttpDependency = "    implementation 'com.squareup.okhttp3:okhttp:4.12.0'";
 
