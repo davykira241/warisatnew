@@ -22,12 +22,16 @@ test("all inline application scripts compile without syntax errors", () => {
   });
 });
 
-test("low-memory Android TV uses generated local Tailwind CSS instead of the Play CDN runtime", () => {
-  assert.ok(html.includes("window.__WARISAT_USE_COMPILED_TAILWIND__ = true;"));
-  assert.ok(html.includes("document.write('<link rel=\"stylesheet\" href=\"./tailwind.css\" data-warisat-tailwind=\"compiled\">')"));
-  assert.ok(!html.includes("document.head.appendChild(stylesheet)"));
+test("Android app always uses generated local Tailwind CSS before first paint", () => {
+  const bootstrap = html.slice(0, html.indexOf("</head>"));
+  assert.ok(bootstrap.includes("if (!/Android/i.test(navigator.userAgent)) return;"));
+  assert.ok(bootstrap.includes("window.__WARISAT_USE_COMPILED_TAILWIND__ = true;"));
+  assert.ok(bootstrap.includes("document.write('<link rel=\"stylesheet\" href=\"./tailwind.css\" data-warisat-tailwind=\"compiled\">')"));
+  assert.ok(!bootstrap.includes("document.head.appendChild(stylesheet)"));
   assert.ok(html.includes("if (!window.__WARISAT_USE_COMPILED_TAILWIND__)"));
   assert.ok(!html.includes('<script src="https://cdn.tailwindcss.com"></script>'));
+  assert.ok(html.includes('<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>'));
+  assert.ok(html.includes('<script defer src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>'));
 
   const build = fs.readFileSync(path.join(repositoryRoot, "scripts/build-android.cjs"), "utf8");
   const config = fs.readFileSync(path.join(repositoryRoot, "tailwind.config.cjs"), "utf8");
@@ -36,6 +40,12 @@ test("low-memory Android TV uses generated local Tailwind CSS instead of the Pla
   assert.ok(build.includes("tailwind.css"));
   assert.ok(config.includes("./index.html"));
   assert.equal(pkg.devDependencies.tailwindcss, "3.4.17");
+});
+
+test("Android login screen avoids startup animation and expensive backdrop compositing", () => {
+  assert.match(html, /html\.android-native-app #auth-screen \.auth-card\s*\{[^}]*animation:\s*none !important/s);
+  assert.match(html, /html\.android-native-app #auth-screen \.auth-card\s*\{[^}]*backdrop-filter:\s*none !important/s);
+  assert.match(html, /html\.android-native-app #auth-screen #auth-brand-logo,[\s\S]*?#auth-bg-image\s*\{[^}]*transform:\s*none !important/s);
 });
 
 test("low-memory Android TV reduces subscription polling without changing the device heartbeat", () => {

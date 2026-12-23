@@ -24,11 +24,10 @@
                 appMemoryClassMb: Number(profile.appMemoryClassMb) || 0,
                 lowRamDevice: profile.lowRamDevice === true
             });
-            if (window.__WARISAT_DEVICE_PROFILE__.lowMemoryTV) {
-                window.__WARISAT_USE_COMPILED_TAILWIND__ = true;
-                // Parser-inserted stylesheets block the first paint until the TV CSS is ready.
-                document.write('<link rel="stylesheet" href="./tailwind.css" data-warisat-tailwind="compiled">');
-            }
+            // Every Android APK ships the compiled stylesheet locally. Do not depend on
+            // an early native-profile bridge response or a remote Tailwind CDN at first paint.
+            window.__WARISAT_USE_COMPILED_TAILWIND__ = true;
+            document.write('<link rel="stylesheet" href="./tailwind.css" data-warisat-tailwind="compiled">');
         })();
     </script>
     <title>Warisat - Navigateur Smart TV Minimaliste</title>
@@ -40,7 +39,7 @@
         }
     </script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module" src="./android-bridge.js"></script>
     <script>
         if (!window.__WARISAT_DEVICE_PROFILE__?.lowMemoryTV) {
@@ -310,6 +309,21 @@
             content: none;
             animation: none;
         }
+        /* Android login must be visually stable before any native bridge/network work. */
+        html.android-native-app #auth-screen .auth-card {
+            animation: none !important;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+            background: rgba(18, 20, 27, 0.94);
+        }
+        html.android-native-app #auth-screen #auth-brand-logo,
+        html.android-native-app #auth-screen #auth-bg-image {
+            animation: none !important;
+            transform: none !important;
+            filter: none !important;
+            will-change: auto !important;
+        }
+
         /* Android TV rendering profile for 1–2 GB HDMI boxes. */
         html.android-tv :focus-visible,
         html.android-tv .warisat-tv-focused {
@@ -1709,7 +1723,7 @@
     ></div>
 
     <script src="supabase-config.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
     <script>
         const SUPABASE_CONFIG = {
             url: window.WARISAT_SUPABASE_URL || '',
