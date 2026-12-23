@@ -28,7 +28,8 @@ public final class WarisatDnsResolverTest {
 
     @Test
     public void routesOnlyEligibleWebViewRequestsThroughDnsFallback() {
-        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+        assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, true));
+        assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", true, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("http", "GET", false, false));
         assertTrue(WarisatStreamProxy.shouldAttemptDnsFallback("https", "HEAD", false, false));
         assertFalse(WarisatStreamProxy.shouldAttemptDnsFallback("https", "GET", false, true));

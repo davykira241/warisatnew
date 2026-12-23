@@ -119,6 +119,11 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(streamProxy.includes("handleConnect"));
   assert.ok(streamProxy.includes("isAuthorized"));
   assert.ok(streamProxy.includes("isPublicAddress(address)"));
+  const dnsPolicyStart = streamProxy.indexOf("static boolean shouldAttemptDnsFallback");
+  const dnsPolicyEnd = streamProxy.indexOf("private synchronized OkHttpClient getWebViewProxyClient", dnsPolicyStart);
+  assert.ok(dnsPolicyStart >= 0 && dnsPolicyEnd > dnsPolicyStart);
+  assert.ok(streamProxy.slice(dnsPolicyStart, dnsPolicyEnd).includes("return !systemDnsResolved;"));
+  assert.ok(!streamProxy.slice(dnsPolicyStart, dnsPolicyEnd).includes("return mainFrame ||"));
   assert.ok(streamProxy.includes("STREAM_BUFFER_SIZE = 64 * 1024"));
   assert.ok(!streamProxy.includes('builder.header("Accept-Encoding", "identity")'));
   assert.ok(!streamProxy.includes('request.header("Accept-Encoding", "identity")'));
