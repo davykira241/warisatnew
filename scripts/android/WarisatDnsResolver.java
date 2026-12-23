@@ -53,6 +53,9 @@ public final class WarisatDnsResolver implements Dns {
     private static final byte[] LAN_DNS = new byte[] { (byte) 192, (byte) 168, 1, (byte) 254 };
     private static final long SYSTEM_DNS_SUCCESS_TTL_MS = 20000L;
     private static final long SYSTEM_DNS_FAILURE_TTL_MS = 4000L;
+    // Short positive cache avoids repeating DNS work for page assets and stream segments.
+    private static final long DNS_RESULT_CACHE_TTL_MS = 30000L;
+    private static final long DNS_FAILURE_CACHE_TTL_MS = 2000L;
 
     // Fixed-IP bootstrap keeps DoH usable even when the mobile carrier DNS fails.
     private static final OkHttpClient GOOGLE_DOH_CLIENT = createDohClient(
@@ -72,6 +75,8 @@ public final class WarisatDnsResolver implements Dns {
 
     private final Context context;
     private final ConcurrentHashMap<String, SystemDnsProbe> systemDnsProbeCache =
+        new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DnsCacheEntry> dnsResultCache =
         new ConcurrentHashMap<>();
 
     public WarisatDnsResolver(Context context) {
@@ -199,35 +204,65 @@ public final class WarisatDnsResolver implements Dns {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
 
-        // Primary: Google Public DNS over HTTPS, which avoids carrier UDP/53 blocking.
+        // Fast path: Android's configured resolver is usually the lowest-latency choice.
+        // Cache only short-lived, validated public answers; fallback resolvers remain available.
+        long now = System.currentTimeMillis();
+        DnsCacheEntry cached = dnsResultCache.get(asciiHost.toLowerCase(java.util.Locale.ROOT));
+        if (cached != null && cached.expiresAt > now) {
+            if (cached.addresses.isEmpty()) {
+                throw new UnknownHostException("Résolution DNS temporairement indisponible pour " + host);
+            }
+            return new ArrayList<>(cached.addresses);
+        }
+
+        try {
+            List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
+            if (system != null && !system.isEmpty()) {
+                return cacheAndReturn(asciiHost, validateAnswers(system, host));
+            }
+        } catch (UnknownHostException ignored) {
+            // Android DNS failed: use the independent WariSat resolver chain below.
+        }
+
+        // Secondary: Google Public DNS over HTTPS, independent of carrier UDP/53.
         List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
-        if (!googleDoh.isEmpty()) return validateAnswers(googleDoh, host);
+        if (!googleDoh.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(googleDoh, host));
 
         // Legacy UDP/53 to Google remains a transport fallback.
         List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
-        if (!google.isEmpty()) return validateAnswers(google, host);
+        if (!google.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(google, host));
 
         // Secondary: local LAN DNS, but only when this Wi-Fi route reaches it.
         if (isLanDnsReachable()) {
             List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
-            if (!lan.isEmpty()) return validateAnswers(lan, host);
+            if (!lan.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(lan, host));
         }
 
-        // Tertiary: independent Cloudflare DoH for carrier or resolver failures.
+        // Last independent fallback: Cloudflare DoH.
         List<InetAddress> cloudflareDoh = queryDoh(
             asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
         );
-        if (!cloudflareDoh.isEmpty()) return validateAnswers(cloudflareDoh, host);
-
-        try {
-            List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
-            if (system != null && !system.isEmpty()) return validateAnswers(system, host);
-        } catch (UnknownHostException ignored) {
-            // The Android resolver is the final fallback, not the primary resolver.
-        }
+        if (!cloudflareDoh.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(cloudflareDoh, host));
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
             + " (Google DoH/UDP, DNS local Wi-Fi, Cloudflare DoH, puis DNS Android).");
+    }
+
+    private List<InetAddress> cacheAndReturn(String hostname, List<InetAddress> addresses) {
+        String key = hostname.toLowerCase(java.util.Locale.ROOT);
+        List<InetAddress> safeCopy = java.util.Collections.unmodifiableList(new ArrayList<>(addresses));
+        dnsResultCache.put(key, new DnsCacheEntry(safeCopy,
+            System.currentTimeMillis() + DNS_RESULT_CACHE_TTL_MS));
+        return new ArrayList<>(safeCopy);
+    }
+
+    private static final class DnsCacheEntry {
+        final List<InetAddress> addresses;
+        final long expiresAt;
+        DnsCacheEntry(List<InetAddress> addresses, long expiresAt) {
+            this.addresses = addresses;
+            this.expiresAt = expiresAt;
+        }
     }
 
     private static final class SystemDnsProbe {

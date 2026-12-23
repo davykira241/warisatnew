@@ -73,6 +73,21 @@ test("Android touch layout keeps native browser gestures separate from horizonta
   assert.match(html, /-webkit-overflow-scrolling:\s*touch/);
 });
 
+test("streamProxy tries Android DNS first and caches validated answers briefly", () => {
+  const resolver = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatDnsResolver.java"), "utf8");
+  const lookupStart = resolver.indexOf("public List<InetAddress> lookup(String hostname)");
+  const lookupEnd = resolver.indexOf("private List<InetAddress> cacheAndReturn", lookupStart);
+  assert.ok(lookupStart >= 0 && lookupEnd > lookupStart);
+  const lookup = resolver.slice(lookupStart, lookupEnd);
+  assert.ok(lookup.indexOf("Dns.SYSTEM.lookup(asciiHost)") < lookup.indexOf("queryDoh(asciiHost, \"dns.google\""));
+  assert.ok(lookup.includes("dnsResultCache.get"));
+  assert.ok(resolver.includes("DNS_RESULT_CACHE_TTL_MS = 30000L"));
+  assert.ok(lookup.includes("validateAnswers(system, host)"));
+  assert.ok(lookup.includes("queryDoh(asciiHost, \"dns.google\""));
+  assert.ok(lookup.includes("queryServer(inetAddress(GOOGLE_DNS), asciiHost)"));
+  assert.ok(lookup.includes("queryDoh(\n            asciiHost, \"cloudflare-dns.com\""));
+});
+
 test("Android browsing keeps native DNS for ordinary pages while media uses streamProxy DNS", () => {
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatMediaPlayer.java"), "utf8");
