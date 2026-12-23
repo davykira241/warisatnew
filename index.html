@@ -1863,6 +1863,16 @@
             }
         }
 
+        function setAndroidOrientation(orientation) {
+            if (window.Capacitor?.getPlatform?.() !== 'android') return;
+            const nextOrientation = orientation === 'landscape' ? 'landscape' : 'portrait';
+            try {
+                window.WarisatNativeUI?.setOrientation?.(nextOrientation);
+            } catch (error) {
+                console.warn('Changement de l’orientation Android impossible :', error);
+            }
+        }
+
         function setAndroidImmersiveMode(enabled) {
             if (window.Capacitor?.getPlatform?.() !== 'android') return;
             try {
@@ -2359,6 +2369,7 @@
             const cachedProfiles = getUsersDB().filter(user => user.id !== profile.id);
             saveUsersDB([...cachedProfiles, profile]);
             currentSession = { ...profile, isAdmin, accessToken: authSession.access_token };
+            setAndroidOrientation('landscape');
 
             if (isAdmin) {
                 document.getElementById('auth-screen')?.classList.add('hidden');
@@ -2513,6 +2524,7 @@
             clearInterval(deviceHeartbeatTimer);
             deviceHeartbeatTimer = null;
             currentSession = null;
+            setAndroidOrientation('portrait');
             setAndroidImmersiveMode(window.Capacitor?.getPlatform?.() === 'android');
             clearTimeout(inactivityTimer);
             clearInterval(subscriptionCheckTimer);
@@ -4408,6 +4420,7 @@
             document.getElementById('tv-interface')?.classList.add('hidden');
             document.getElementById('auth-screen')?.classList.remove('hidden');
             setAndroidImmersiveMode(isAndroid);
+            setAndroidOrientation('portrait');
             setAuthMode('login');
 
             closeVypnDrawer();
