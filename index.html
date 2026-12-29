@@ -40,13 +40,19 @@
     </script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
     <script>
-        // Email confirmation opened in a browser must never silently register that browser as a device.
-        // Remove Supabase's one-time signup tokens before the SDK initializes.
+        // Auth callbacks must be consumed by the native app, not by the browser shell.
+        // Strip one-time tokens before Supabase JS initializes to avoid creating a Web device session.
         window.__WARISAT_EMAIL_CONFIRMATION_LANDING__ = (() => {
             try {
-                const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-                if (params.get('type') !== 'signup' || !params.get('access_token')) return false;
-                window.history.replaceState(window.history.state, document.title, window.location.pathname + window.location.search);
+                const query = new URLSearchParams(window.location.search);
+                const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+                const hasSignupTokens = [query, hash].some(params =>
+                    params.has('code') ||
+                    params.has('access_token') ||
+                    (params.get('type') === 'signup' && params.has('token_hash'))
+                );
+                if (!hasSignupTokens) return false;
+                window.history.replaceState(window.history.state, document.title, window.location.pathname);
                 return true;
             } catch (_) { return false; }
         })();
@@ -2424,7 +2430,7 @@
                 let session = null;
                 const code = queryParams.get('code');
                 if (code) {
-                    const { data, error } = await supabaseClient.auth.exchangeCodeForSession(link);
+                    const { data, error } = await supabaseClient.auth.exchangeCodeForSession(code);
                     if (error) throw error;
                     session = data.session;
                 } else {
@@ -4614,7 +4620,7 @@
             });
 
             if (window.__WARISAT_EMAIL_CONFIRMATION_LANDING__) {
-                showAuthAlert('Adresse e-mail confirmée. Revenez dans WariSat et connectez-vous avec votre adresse et votre mot de passe.');
+                showAuthAlert('Adresse e-mail confirmée. Vous pouvez maintenant vous connecter dans WariSat.');
             } else {
                 void restoreSupabaseSession();
             }
