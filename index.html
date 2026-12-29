@@ -1716,6 +1716,67 @@
             enterTVInterface();
         }
 
+        let warisatAuthDeepLinkBusy = false;
+        let lastWarisatAuthDeepLink = '';
+
+        async function handleWarisatAuthDeepLink(rawUrl) {
+            const link = String(rawUrl || '');
+            if (!link || link === lastWarisatAuthDeepLink || warisatAuthDeepLinkBusy) return;
+            let callbackUrl;
+            try { callbackUrl = new URL(link); } catch (_) { return; }
+            if (callbackUrl.protocol !== 'warisat:' ||
+                callbackUrl.hostname !== 'auth' ||
+                callbackUrl.pathname !== '/callback') return;
+            lastWarisatAuthDeepLink = link;
+            warisatAuthDeepLinkBusy = true;
+            try {
+                if (!supabaseClient || !isSupabaseReady) {
+                    throw new Error('Supabase n’est pas encore prêt. Rouvrez WariSat puis réessayez.');
+                }
+                const hashParams = new URLSearchParams(callbackUrl.hash.replace(/^#/, ''));
+                const queryParams = callbackUrl.searchParams;
+                const callbackError = queryParams.get('error_description') || hashParams.get('error_description') ||
+                    queryParams.get('error') || hashParams.get('error');
+                if (callbackError) throw new Error(callbackError.replace(/\+/g, ' '));
+
+                let session = null;
+                const code = queryParams.get('code');
+                if (code) {
+                    const { data, error } = await supabaseClient.auth.exchangeCodeForSession(link);
+                    if (error) throw error;
+                    session = data.session;
+                } else {
+                    const access_token = queryParams.get('access_token') || hashParams.get('access_token');
+                    const refresh_token = queryParams.get('refresh_token') || hashParams.get('refresh_token');
+                    if (!access_token || !refresh_token) {
+                        throw new Error('Le lien de confirmation ne contient pas de session valide. Demandez un nouveau lien.');
+                    }
+                    const { data, error } = await supabaseClient.auth.setSession({ access_token, refresh_token });
+                    if (error) throw error;
+                    session = data.session;
+                }
+                if (!session?.access_token) throw new Error('Supabase n’a pas créé de session après confirmation.');
+                const { data: userData, error: userError } = await supabaseClient.auth.getUser(session.access_token);
+                if (userError) throw userError;
+                if (!userData.user) throw new Error('Le compte confirmé est introuvable.');
+                await enterAuthenticatedSession(userData.user, session);
+                showToast('Adresse e-mail confirmée · Bienvenue sur WariSat');
+            } catch (error) {
+                console.error('Traitement du lien de confirmation WariSat impossible :', error);
+                showAuthAlert(error.message || 'Impossible de terminer la confirmation du compte.');
+            } finally {
+                warisatAuthDeepLinkBusy = false;
+            }
+        }
+
+        function bindWarisatAuthDeepLinks() {
+            if (!window.warisatDesktop || window.__WARISAT_DESKTOP_AUTH_LINK_BOUND__) return;
+            window.__WARISAT_DESKTOP_AUTH_LINK_BOUND__ = true;
+            window.warisatDesktop.onAuthDeepLink(event => {
+                void handleWarisatAuthDeepLink(event?.url);
+            });
+        }
+
         async function restoreSupabaseSession() {
             if (!supabaseClient) return;
             try {
@@ -1750,7 +1811,9 @@
                 if (currentAuthMode === 'register') {
                     const signupRedirectTo = window.Capacitor?.getPlatform?.() === 'android'
                         ? 'com.warisat.android://auth/callback'
-                        : window.location.origin;
+                        : window.warisatDesktop
+                            ? 'warisat://auth/callback'
+                            : window.location.origin;
                     const { data, error } = await supabaseClient.auth.signUp({
                         email,
                         password,
@@ -2979,6 +3042,7 @@
             initDesktopWindowControls();
             initializeRememberMe();
             initSupabaseBackend();
+            bindWarisatAuthDeepLinks();
             cachedUsers = getUsersDB();
             currentSession = null;
             const webFrame = document.getElementById('tv-frame-web');

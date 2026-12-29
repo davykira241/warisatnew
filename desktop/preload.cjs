@@ -8,6 +8,7 @@ function subscribe(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('warisatDesktop', {
+    onAuthDeepLink: callback => subscribe('warisat-auth-deep-link', callback),
     onPopupRequested: callback => subscribe('popup-requested', callback),
     onMediaStreamDetected: callback => subscribe('media-stream-detected', callback),
     onPlayerStateChanged: callback => subscribe('mpv-state-changed', callback),

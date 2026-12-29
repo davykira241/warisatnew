@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu, dialog } =
 const path = require('node:path');
 const { existsSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const { parseWarisatAuthDeepLink, findWarisatAuthDeepLink } = require('./auth-deep-link.cjs');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
 const { isTrustedMainFrame } = require('./security/ipc-security.cjs');
 const { isDirectMediaUrl } = require('./media-url.cjs');
@@ -36,6 +37,9 @@ if (process.platform === 'win32') {
 }
 
 let mainWindow;
+let mainWindowRendererReady = false;
+let pendingWarisatAuthDeepLink = findWarisatAuthDeepLink(process.argv);
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let mpvWindow;
 let monitor;
 let filmMonitor;
@@ -49,6 +53,41 @@ let vpnManager;
 let tabManager;
 let navigationManager;
 let filmViewManager;
+
+
+function dispatchWarisatAuthDeepLink() {
+    if (!pendingWarisatAuthDeepLink || !mainWindow || mainWindow.isDestroyed() || !mainWindowRendererReady) return false;
+    const url = pendingWarisatAuthDeepLink;
+    pendingWarisatAuthDeepLink = null;
+    mainWindow.webContents.send('warisat-auth-deep-link', { url });
+    return true;
+}
+
+function queueWarisatAuthDeepLink(rawUrl) {
+    const validUrl = parseWarisatAuthDeepLink(rawUrl);
+    if (!validUrl) return false;
+    pendingWarisatAuthDeepLink = validUrl;
+    dispatchWarisatAuthDeepLink();
+    return true;
+}
+
+if (hasSingleInstanceLock) {
+    app.on('second-instance', (_event, commandLine) => {
+        const authUrl = findWarisatAuthDeepLink(commandLine);
+        if (authUrl) queueWarisatAuthDeepLink(authUrl);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.focus();
+        } else {
+            createWindow();
+        }
+    });
+    app.on('open-url', (event, url) => {
+        event.preventDefault();
+        queueWarisatAuthDeepLink(url);
+    });
+}
 
 function closeMpvWindow() {
     const window = mpvWindow;
@@ -184,6 +223,8 @@ function createWindow() {
     });
 
     mainWindow.webContents.once('did-finish-load', () => {
+        mainWindowRendererReady = true;
+        dispatchWarisatAuthDeepLink();
         monitor = new DevtoolsMonitor(mainWindow.webContents, {
             onMediaDetected: stream => sendToMain('media-stream-detected', stream),
             onError: () => sendToMain('network-monitor-status', { status: 'limited' })
@@ -228,6 +269,7 @@ function createWindow() {
         filmMonitor?.detach();
         filmMonitor = null;
         mainWindow = null;
+        mainWindowRendererReady = false;
     });
 }
 
@@ -390,7 +432,12 @@ ipcMain.handle('open-external-url', async (event, value) => {
     return { success: true };
 });
 
-app.whenReady().then(async () => {
+if (hasSingleInstanceLock) app.whenReady().then(async () => {
+    if (process.defaultApp && process.argv.length >= 2) {
+        app.setAsDefaultProtocolClient('warisat', process.execPath, [path.resolve(process.argv[1])]);
+    } else {
+        app.setAsDefaultProtocolClient('warisat');
+    }
     const browserSession = session.fromPartition(browserPartition, { cache: true });
     browserSession.setPermissionRequestHandler((_webContents, permission, callback) => {
         const allowed = ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);

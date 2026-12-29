@@ -69,6 +69,14 @@
     },
     "asarUnpack": [
       "**/*.node"
+    ],
+    "protocols": [
+      {
+        "name": "WariSat Authentication",
+        "schemes": [
+          "warisat"
+        ]
+      }
     ]
   },
   "dependencies": {
