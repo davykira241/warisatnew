@@ -98,6 +98,25 @@ function main() {
         'utf8'
     );
 
+    // The InAppBrowser owns a separate WebView from the Capacitor host WebView.
+    // Install the native filter in its request interception hook as well.
+    const webViewDialogPath = path.join(pluginJavaRoot, 'WebViewDialog.java');
+    if (!fs.existsSync(webViewDialogPath)) {
+        throw new Error('WebViewDialog.java introuvable dans @capgo/capacitor-inappbrowser.');
+    }
+    const {
+        patchWebViewDialog,
+        WEBVIEW_HOOK_MARKER
+    } = require('./android/patch-brave-inappbrowser.cjs');
+    const webViewDialogSource = fs.readFileSync(webViewDialogPath, 'utf8');
+    const patchedWebViewDialog = patchWebViewDialog(webViewDialogSource);
+    if (patchedWebViewDialog !== webViewDialogSource) {
+        fs.writeFileSync(webViewDialogPath, patchedWebViewDialog, 'utf8');
+    }
+    if (!fs.readFileSync(webViewDialogPath, 'utf8').includes(WEBVIEW_HOOK_MARKER)) {
+        throw new Error('Le filtre Brave natif n’a pas été injecté dans WebViewDialog.java.');
+    }
+
     copyDirectory(nativeLibraries, outputLibraries);
     for (const abi of ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
         const library = path.join(outputLibraries, abi, 'libwarisat_brave_adblock.so');
