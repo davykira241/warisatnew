@@ -79,7 +79,7 @@ if (hasSingleInstanceLock) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.show();
             mainWindow.focus();
-        } else {
+        } else if (app.isReady()) {
             createWindow();
         }
     });
