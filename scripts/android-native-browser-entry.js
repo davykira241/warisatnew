@@ -1,7 +1,7 @@
 import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
 import { App } from '@capacitor/app';
 import './android-native-vlc-entry.js';
-import { classifyAndroidPopup, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
+import { classifyAndroidPopup, isRenderablePopupSignal, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
 import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
 import { buildMouseMoveScript, buildRemoteKeyScript } from './android/tv-navigation.mjs';
@@ -317,6 +317,32 @@ function emit(name, detail = {}) {
     window.dispatchEvent(new CustomEvent(name, { detail }));
 }
 
+async function activatePopupWebView(popupId, popupUrl = null) {
+    const parentId = popupParents.get(popupId);
+    if (!popupId || !parentId || popupId === activeWebViewId) return false;
+    try {
+        await InAppBrowser.hide({ id: parentId });
+        activeWebViewId = popupId;
+        const knownUrl = popupUrl || webViewUrls.get(popupId);
+        activeUrl = knownUrl && knownUrl !== 'about:blank' ? knownUrl : (webViewUrls.get(parentId) || activeUrl);
+        await InAppBrowser.show({ id: popupId });
+        await InAppBrowser.sendToBack({ id: popupId, transparentBackground: true });
+        await updateDimensions();
+        emit('warisatNativeBrowserPopupActivated', { id: popupId, parentId, url: knownUrl || activeUrl, transient: !knownUrl || knownUrl === 'about:blank' });
+        return true;
+    } catch (error) {
+        console.warn('[WariSat] Activation du pop-up du lecteur impossible :', error);
+        return false;
+    }
+}
+
+async function installPopupReadinessWatcher(popupId) {
+    if (!popupId) return;
+    const code = "(() => { let notified = false; const notify = () => { if (notified || !document.querySelector('video,audio,iframe,canvas,object,embed')) return; if (!window.mobileApp || typeof window.mobileApp.postMessage !== 'function') return; notified = true; window.mobileApp.postMessage({ action: 'warisat-popup-renderable', hasMedia: true }); }; const start = () => { notify(); const root = document.documentElement || document; try { new MutationObserver(notify).observe(root, { childList: true, subtree: true }); } catch (_) {} }; if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start(); setTimeout(notify, 250); setTimeout(notify, 1000); })();";
+    try { await InAppBrowser.executeScript({ id: popupId, code }); }
+    catch (error) { console.debug('[WariSat] Surveillance du lecteur pop-up indisponible :', error); }
+}
+
 function registerListeners() {
     if (listenersRegistered) return;
     listenersRegistered = true;
@@ -325,6 +351,7 @@ function registerListeners() {
         const id = event?.id || activeWebViewId;
         const url = webViewUrls.get(id) || (id === activeWebViewId ? activeUrl : '');
         emit('warisatNativeBrowserLoaded', { id, url });
+        if (id && popupParents.has(id)) void installPopupReadinessWatcher(id);
         void applyBraveCosmeticFilters(id, url);
     });
 
@@ -366,20 +393,8 @@ function registerListeners() {
             // expanding. Keep the original player visible until it has a real
             // HTTP(S) destination; otherwise a blank WebView covers playback.
             if (decision.action === 'allow-in-app' && changedWebViewId !== activeWebViewId) {
-                try {
-                    await InAppBrowser.hide({ id: parentId });
-                    activeWebViewId = changedWebViewId;
-                    activeUrl = decision.url;
-                    webViewUrls.set(changedWebViewId, decision.url);
-                    await InAppBrowser.show({ id: changedWebViewId });
-                    await InAppBrowser.sendToBack({ id: changedWebViewId, transparentBackground: true });
-                    await updateDimensions();
-                    emit('warisatNativeBrowserPopupActivated', {
-                        id: changedWebViewId, parentId, url: decision.url
-                    });
-                } catch (error) {
-                    console.warn('[WariSat] Activation du pop-up du lecteur impossible :', error);
-                }
+                webViewUrls.set(changedWebViewId, decision.url);
+                void activatePopupWebView(changedWebViewId, decision.url);
             }
         }
 
@@ -423,6 +438,7 @@ function registerListeners() {
         // about:blank is a temporary shell on many players. Keep it hidden;
         // a later urlChangeEvent will activate it if it navigates to HTTP(S).
         if (decision.action === 'allow-transient' || decision.action === 'defer') {
+            void installPopupReadinessWatcher(popupId);
             emit('warisatNativeBrowserPopupOpened', {
                 id: popupId, parentId, url: decision.url || popupUrl || null,
                 external: false, transient: true, deferred: true
@@ -431,12 +447,7 @@ function registerListeners() {
         }
 
         try {
-            await InAppBrowser.hide({ id: parentId });
-            activeWebViewId = popupId;
-            activeUrl = decision.url || webViewUrls.get(parentId) || activeUrl;
-            await InAppBrowser.show({ id: popupId });
-            await InAppBrowser.sendToBack({ id: popupId, transparentBackground: true });
-            await updateDimensions();
+            await activatePopupWebView(popupId, decision.url || popupUrl);
             emit('warisatNativeBrowserPopupOpened', {
                 id: popupId, parentId, url: decision.url || popupUrl || null,
                 external: Boolean(decision.external), transient: decision.action === 'allow-transient'
@@ -499,6 +510,9 @@ function registerListeners() {
     });
 
     void InAppBrowser.addListener('messageFromWebview', event => {
+        if (isRenderablePopupSignal(event?.detail) && event?.id && popupParents.has(event.id)) {
+            void activatePopupWebView(event.id);
+        }
         void applyBraveGenericCosmeticFilters(event).catch(error => {
             console.debug('[WariSat] Traitement de l’inventaire cosmétique Brave impossible :', error);
         });
