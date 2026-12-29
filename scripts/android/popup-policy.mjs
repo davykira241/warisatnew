@@ -68,6 +68,10 @@ export function classifyAndroidPopup(rawUrl, baseUrl, options = {}) {
  * array contains any rule. Popup decisions are handled by classifyAndroidPopup;
  * Brave network filtering runs directly in JNI.
  */
+export function isRenderablePopupSignal(detail) {
+  return detail?.action === "warisat-popup-renderable" && detail?.hasMedia === true;
+}
+
 export function buildAndroidAdblockRules(_settings) {
   return [];
 }
