@@ -100,6 +100,10 @@ public class MainActivity extends BridgeActivity {
         return !getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
     }
 
+    public boolean isWarisatAndroidTV() {
+        return isAndroidTV();
+    }
+
     public boolean isWarisatLowMemoryTV() {
         if (!isAndroidTV()) return false;
         ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);

@@ -233,6 +233,10 @@ public final class WarisatVlcPlayer {
         player.attachViews(videoLayout, null, false, false);
     }
 
+    private boolean isAndroidTV() {
+        return activity instanceof MainActivity && ((MainActivity) activity).isWarisatAndroidTV();
+    }
+
     private boolean isLowMemoryTV() {
         return activity instanceof MainActivity && ((MainActivity) activity).isWarisatLowMemoryTV();
     }
@@ -452,7 +456,7 @@ public final class WarisatVlcPlayer {
 
         // A repeated buffering pattern informs the next stream session. We do not
         // interrupt the current movie or pretend to increase the Internet bandwidth.
-        if (smartBufferingEpisodes >= 2 && !criticalMemory) {
+        if (isAndroidTV() && smartBufferingEpisodes >= 2 && !criticalMemory) {
             networkCachingMs = Math.min(lowMemoryTv ? 4500 : 4000, networkCachingMs + 750);
             preferredResolution = lowMemoryTv ? 576 : 720;
         }
@@ -464,6 +468,7 @@ public final class WarisatVlcPlayer {
     }
 
     private void recordBufferingEpisode() {
+        if (!isAndroidTV()) return;
         long now = System.currentTimeMillis();
         if (smartBufferingWindowStartedAt == 0L || now - smartBufferingWindowStartedAt > SMART_BUFFERING_WINDOW_MS) {
             smartBufferingWindowStartedAt = now;
@@ -475,7 +480,7 @@ public final class WarisatVlcPlayer {
     }
 
     private void emitSmartProfile(String reason) {
-        if (bridge == null || activeSmartProfile == null) return;
+        if (!isAndroidTV() || bridge == null || activeSmartProfile == null) return;
         JSObject detail = new JSObject();
         detail.put("type", "smart");
         detail.put("state", "adaptive-profile");

@@ -240,7 +240,10 @@ test("LibVLC native player is wired into the generated Android activity", () => 
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   const player = fs.readFileSync(path.join(repositoryRoot, "scripts/android/WarisatVlcPlayer.java"), "utf8");
   assert.ok(patcher.includes("new WarisatVlcPlayer(this, getBridge())"));
+  assert.ok(patcher.includes("public boolean isWarisatAndroidTV()"));
   assert.ok(patcher.includes("WarisatNativeMedia"));
+  assert.ok(player.includes("if (isAndroidTV() && smartBufferingEpisodes >= 2 && !criticalMemory)"));
+  assert.ok(player.includes("if (!isAndroidTV()) return;"));
   assert.ok(patcher.includes("org.videolan.android:libvlc-all:"));
   assert.ok(player.includes("new LibVLC(activity.getApplicationContext(), options)"));
   assert.ok(player.includes("new Media(libVlc, uri)"));
