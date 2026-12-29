@@ -99,10 +99,20 @@ class FakeNativeBrave {
 
 test("Android uses the native Brave engine and keeps ads and trackers independently configurable", async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async url => ({
-    ok: true,
-    text: async () => String(url).includes(BRAVE_RESOURCES_URL) ? "[]" : String(url)
-  });
+  const primaryEasyList = "https://easylist.to/easylist/easylist.txt";
+  const mirrorEasyList = "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt";
+  let mirrorRequested = false;
+  globalThis.fetch = async url => {
+    const requested = String(url);
+    if (requested === primaryEasyList) return { ok: false, status: 503, text: async () => "" };
+    if (requested === mirrorEasyList) mirrorRequested = true;
+    return {
+      ok: true,
+      text: async () => requested.includes(BRAVE_RESOURCES_URL)
+        ? "[]"
+        : (requested === mirrorEasyList ? "||easylist.to/easylist/easylist.txt^" : requested)
+    };
+  };
 
   try {
     const nativeBridge = new FakeNativeBrave();
@@ -115,6 +125,11 @@ test("Android uses the native Brave engine and keeps ads and trackers independen
     assert.equal(status.categoryReady.ads, true);
     assert.equal(status.categoryReady.trackers, true);
     assert.equal(status.loadedLists, BRAVE_FILTER_LISTS.length);
+    assert.equal(mirrorRequested, true, "EasyList must fall back to its official GitHub mirror");
+    assert.equal(
+      status.loadedListSources.find(entry => entry.name === "EasyList")?.sourceUrl,
+      mirrorEasyList
+    );
     assert.equal(nativeBridge.resources.length, 0);
 
     let result = manager.check(
