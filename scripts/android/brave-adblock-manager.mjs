@@ -189,10 +189,12 @@ async function fetchTextWithRetry(url) {
 }
 
 async function fetchDefinitionWithFallback(definition) {
+  const explicitFallbacks = Array.isArray(definition.fallbackUrls) ? definition.fallbackUrls : [];
   const urls = [...new Set([
     definition.url,
-    ...(Array.isArray(definition.fallbackUrls) ? definition.fallbackUrls : []),
-    jsDelivrFallback(definition.url)
+    ...explicitFallbacks,
+    jsDelivrFallback(definition.url),
+    ...explicitFallbacks.map(jsDelivrFallback)
   ].filter(Boolean))];
   const failures = [];
   for (const url of urls) {

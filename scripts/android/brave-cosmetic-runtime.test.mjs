@@ -61,8 +61,8 @@ test("Brave runtime bounds native cosmetic resources and generic selectors", () 
   const encodedRules = code.split("var encodedRules = ")[1].split(";")[0];
   assert.ok(code.includes(".ad-2999"));
   assert.ok(!code.includes(".ad-3000"));
-  assert.ok(encodedRules.includes(".ad-999"));
-  assert.ok(!encodedRules.includes(".ad-1000"));
+  assert.ok(encodedRules.includes(".ad-749"));
+  assert.ok(!encodedRules.includes(".ad-750"));
   assert.doesNotThrow(() => new Function(code));
 
   const generic = buildBraveGenericCosmeticScript([".generic-ad", "#sponsor"]);
