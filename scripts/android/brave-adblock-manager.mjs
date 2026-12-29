@@ -19,7 +19,6 @@ export const BRAVE_RESOURCES_URL = "https://raw.githubusercontent.com/brave/adbl
 
 export const BRAVE_FILTER_LISTS = Object.freeze([
   { name: "uAssets filters", url: UASSETS + "filters.txt", categories: ["ads"], required: true },
-  { name: "uAssets filters 2020", url: UASSETS + "filters-2020.txt", categories: ["ads"] },
   { name: "uAssets filters 2021", url: UASSETS + "filters-2021.txt", categories: ["ads"] },
   { name: "uAssets filters 2022", url: UASSETS + "filters-2022.txt", categories: ["ads"] },
   { name: "uAssets filters 2023", url: UASSETS + "filters-2023.txt", categories: ["ads"] },

@@ -187,8 +187,8 @@ test("Android uses the native Brave engine and keeps ads and trackers independen
 
 test("Android retries incomplete filter lists through the jsDelivr mirror and loads the full catalog", async () => {
   const originalFetch = globalThis.fetch;
-  const rawList = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2020.txt";
-  const cdnMirror = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssets@master/filters/filters-2020.txt";
+  const rawList = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2026.txt";
+  const cdnMirror = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssets@master/filters/filters-2026.txt";
   let mirrorRequested = false;
   globalThis.fetch = async url => {
     const requested = String(url);
@@ -214,7 +214,7 @@ test("Android retries incomplete filter lists through the jsDelivr mirror and lo
     assert.equal(status.failedLists, 0);
     assert.equal(mirrorRequested, true);
     assert.equal(
-      status.loadedListSources.find(entry => entry.name === "uAssets filters 2020")?.sourceUrl,
+      status.loadedListSources.find(entry => entry.name === "uAssets filters 2026")?.sourceUrl,
       cdnMirror
     );
     assert.equal(
