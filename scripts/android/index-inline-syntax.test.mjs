@@ -578,6 +578,7 @@ test("Brave Android catalogue contains 31 unique filter lists", () => {
   assert.equal(new Set(BRAVE_FILTER_LISTS.map(definition => definition.url)).size, 31);
   assert.ok(BRAVE_FILTER_LISTS.some(definition => definition.url.endsWith("/filters-mobile.txt")));
   assert.ok(BRAVE_FILTER_LISTS.some(definition => definition.url.endsWith("/brave-firstparty-cname.txt")));
+  assert.ok(BRAVE_FILTER_LISTS.some(definition => definition.url.endsWith("/brave-android-specific.txt")));
   assert.ok(BRAVE_FILTER_LISTS.some(definition => definition.url.endsWith("/brave-unbreak.txt")));
 });
 

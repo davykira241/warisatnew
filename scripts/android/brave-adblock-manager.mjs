@@ -19,7 +19,6 @@ export const BRAVE_RESOURCES_URL = "https://raw.githubusercontent.com/brave/adbl
 
 export const BRAVE_FILTER_LISTS = Object.freeze([
   { name: "uAssets filters", url: UASSETS + "filters.txt", categories: ["ads"], required: true },
-  { name: "uAssets filters 2021", url: UASSETS + "filters-2021.txt", categories: ["ads"] },
   { name: "uAssets filters 2022", url: UASSETS + "filters-2022.txt", categories: ["ads"] },
   { name: "uAssets filters 2023", url: UASSETS + "filters-2023.txt", categories: ["ads"] },
   { name: "uAssets filters 2024", url: UASSETS + "filters-2024.txt", categories: ["ads"] },
@@ -39,6 +38,7 @@ export const BRAVE_FILTER_LISTS = Object.freeze([
   { name: "Brave first-party CNAME", url: BRAVE_LISTS + "brave-lists/brave-firstparty-cname.txt", categories: ["trackers"] },
   { name: "Brave first party", url: BRAVE_LISTS + "brave-lists/brave-firstparty.txt", categories: ["ads"] },
   { name: "Brave first party regional", url: BRAVE_LISTS + "brave-lists/brave-firstparty-regional.txt", categories: ["ads"] },
+  { name: "Brave Android-specific", url: BRAVE_LISTS + "brave-lists/brave-android-specific.txt", categories: ["ads"] },
   { name: "Brave unbreak", url: "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", categories: ["ads"] },
   { name: "Brave sugarcoat", url: BRAVE_LISTS + "brave-lists/brave-sugarcoat.txt", categories: ["ads"] },
   { name: "Fanboy cookie monster", url: "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt", categories: ["ads"] },
