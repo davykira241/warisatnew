@@ -1,4 +1,10 @@
 project_id = "warisat"
 
+[auth]
+additional_redirect_urls = [
+  "com.warisat.android://auth/callback",
+  "warisat://auth/callback"
+]
+
 [functions.admin-user-management]
 verify_jwt = true
