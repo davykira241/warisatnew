@@ -9,6 +9,8 @@ const PROTECTION_CATEGORIES = Object.freeze(["ads", "trackers"]);
 const DEFAULT_OPTIONS = Object.freeze({ ads: true, trackers: true });
 const UASSETS = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/";
 const BRAVE_LISTS = "https://raw.githubusercontent.com/brave/adblock-lists/master/";
+const EASYLIST_MIRROR = "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt";
+const EASYPRIVACY_MIRROR = "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easyprivacy.txt";
 const REQUIRED_BY_CATEGORY = Object.freeze({
   ads: Object.freeze([UASSETS + "filters.txt", "https://easylist.to/easylist/easylist.txt"]),
   trackers: Object.freeze(["https://easylist.to/easylist/easyprivacy.txt", UASSETS + "privacy.txt"])
@@ -30,7 +32,7 @@ export const BRAVE_FILTER_LISTS = Object.freeze([
   { name: "uAssets unbreak", url: UASSETS + "unbreak.txt", categories: ["ads"] },
   { name: "uAssets quick fixes", url: UASSETS + "quick-fixes.txt", categories: ["ads"] },
   { name: "uAssets link shorteners", url: UASSETS + "ubo-link-shorteners.txt", categories: ["ads"] },
-  { name: "EasyList", url: "https://easylist.to/easylist/easylist.txt", categories: ["ads"], required: true },
+  { name: "EasyList", url: "https://easylist.to/easylist/easylist.txt", fallbackUrls: [EASYLIST_MIRROR], categories: ["ads"], required: true },
   { name: "URLHaus", url: "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt", categories: ["ads"] },
   { name: "uAssets mobile filters", url: UASSETS + "filters-mobile.txt", categories: ["ads"] },
   { name: "Brave specific", url: BRAVE_LISTS + "brave-lists/brave-specific.txt", categories: ["ads"] },
@@ -45,7 +47,7 @@ export const BRAVE_FILTER_LISTS = Object.freeze([
   { name: "Brave cookie exceptions", url: BRAVE_LISTS + "brave-lists/brave-cookie-notice-blocker-exceptions.txt", categories: ["ads"] },
   { name: "Fanboy mobile notifications", url: "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt", categories: ["ads"] },
   { name: "AdGuard annoyances", url: "https://filters.adtidy.org/extension/ublock/filters/16.txt", categories: ["ads"] },
-  { name: "EasyPrivacy", url: "https://easylist.to/easylist/easyprivacy.txt", categories: ["trackers"], required: true },
+  { name: "EasyPrivacy", url: "https://easylist.to/easylist/easyprivacy.txt", fallbackUrls: [EASYPRIVACY_MIRROR], categories: ["trackers"], required: true },
   { name: "uAssets privacy", url: UASSETS + "privacy.txt", categories: ["trackers"], required: true }
 ]);
 
@@ -139,6 +141,9 @@ async function fetchText(url) {
     if (typeof text !== "string" || text.trim().length < 5) {
       throw new Error("Ressource vide ou invalide.");
     }
+    if (/^\s*<(?:!doctype\s+html|html|head|body)\b/i.test(text)) {
+      throw new Error("Le serveur a renvoyé une page HTML au lieu d'une liste de filtres.");
+    }
     return { text, updatedAt: Date.now() };
   } finally {
     clearTimeout(timeout);
@@ -158,6 +163,23 @@ async function fetchTextWithRetry(url) {
     }
   }
   throw lastError || new Error("Téléchargement de la liste impossible.");
+}
+
+async function fetchDefinitionWithFallback(definition) {
+  const urls = [
+    definition.url,
+    ...(Array.isArray(definition.fallbackUrls) ? definition.fallbackUrls : [])
+  ];
+  const failures = [];
+  for (const url of urls) {
+    try {
+      const downloaded = await fetchTextWithRetry(url);
+      return { ...downloaded, sourceUrl: url };
+    } catch (error) {
+      failures.push(url + ": " + (error?.message || String(error)));
+    }
+  }
+  throw new Error(failures.join(" | ") || "Téléchargement de la liste impossible.");
 }
 
 function mergeUnique(target, values) {
@@ -181,6 +203,7 @@ export class BraveAdblockManager {
     this.loading = null;
     this.error = null;
     this.loadedLists = 0;
+    this.loadedListSources = [];
     this.failedLists = 0;
     this.missingLists = [];
     this.refreshFailedLists = [];
@@ -218,6 +241,7 @@ export class BraveAdblockManager {
       error: this.error,
       engine: "Brave adblock-rust (Android JNI native)",
       loadedLists: this.loadedLists,
+      loadedListSources: this.loadedListSources.map(entry => ({ ...entry })),
       totalLists: BRAVE_FILTER_LISTS.length,
       failedLists: this.failedLists,
       missingLists: [...this.missingLists],
@@ -317,7 +341,7 @@ export class BraveAdblockManager {
           const definition = downloadPending[pendingIndex];
           pendingIndex += 1;
           try {
-            const downloaded = await fetchTextWithRetry(definition.url);
+            const downloaded = await fetchDefinitionWithFallback(definition);
             const entry = { url: definition.url, name: definition.name, ...downloaded };
             if (definition.resources) {
               const parsed = JSON.parse(entry.text);
@@ -369,7 +393,10 @@ export class BraveAdblockManager {
     }
 
     for (const category of PROTECTION_CATEGORIES) {
-      const hasRequired = REQUIRED_BY_CATEGORY[category].some(url => cached.has(url));
+      const hasRequired = REQUIRED_BY_CATEGORY[category].some(url => {
+        const text = cached.get(url)?.text;
+        return typeof text === "string" && text.trim().length > 5;
+      });
       if (!hasRequired) filterText[category] = [];
     }
 
@@ -391,6 +418,14 @@ export class BraveAdblockManager {
     this.ready = this.categoryReady.ads || this.categoryReady.trackers;
     if (!this.ready) throw new Error("Aucune catégorie du moteur Brave natif n'est prête.");
     this.loadedLists = available.length;
+    this.loadedListSources = BRAVE_FILTER_LISTS
+      .map(definition => {
+        const entry = cached.get(definition.url);
+        return entry && typeof entry.text === "string" && entry.text.trim().length > 5
+          ? { name: definition.name, sourceUrl: entry.sourceUrl || definition.url }
+          : null;
+      })
+      .filter(Boolean);
     this.resourcesReady = Boolean(resourcesEntry);
     const timestamps = [...available, ...(resourcesEntry ? [resourcesEntry] : [])]
       .map(entry => Number(entry.updatedAt) || 0);
@@ -413,7 +448,7 @@ export class BraveAdblockManager {
       while (index < definitions.length) {
         const definition = definitions[index++];
         try {
-          const downloaded = await fetchTextWithRetry(definition.url);
+          const downloaded = await fetchDefinitionWithFallback(definition);
           const entry = { url: definition.url, name: definition.name, ...downloaded };
           if (definition.resources) {
             const parsed = JSON.parse(entry.text);
@@ -453,6 +488,7 @@ export class BraveAdblockManager {
     this.ready = false;
     this.error = null;
     this.loadedLists = 0;
+    this.loadedListSources = [];
     this.failedLists = 0;
     this.missingLists = [];
     this.refreshFailedLists = [];
