@@ -6,6 +6,20 @@
     <title>Warisat - Navigateur Smart TV Minimaliste</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
+    <script>
+        // Email confirmation opened in a browser must never silently register that browser as a device.
+        // Remove Supabase's one-time signup tokens before the SDK initializes.
+        window.__WARISAT_EMAIL_CONFIRMATION_LANDING__ = (() => {
+            try {
+                const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+                if (params.get('type') !== 'signup' || !params.get('access_token')) return false;
+                window.history.replaceState(window.history.state, document.title, window.location.pathname + window.location.search);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        })();
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1734,7 +1748,14 @@
             if (submitButton) submitButton.disabled = true;
             try {
                 if (currentAuthMode === 'register') {
-                    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+                    const signupRedirectTo = window.Capacitor?.getPlatform?.() === 'android'
+                        ? 'com.warisat.android://auth/callback'
+                        : window.location.origin;
+                    const { data, error } = await supabaseClient.auth.signUp({
+                        email,
+                        password,
+                        options: { emailRedirectTo: signupRedirectTo }
+                    });
                     if (error) throw error;
                     if (!data.session || !data.user) {
                         showAuthAlert('Compte créé. Confirmez votre adresse e-mail, puis connectez-vous. L’essai commence à la création du compte.');
@@ -3062,7 +3083,11 @@
                 }
             });
 
-            void restoreSupabaseSession();
+            if (window.__WARISAT_EMAIL_CONFIRMATION_LANDING__) {
+                showAuthAlert('Adresse e-mail confirmée. Revenez dans WariSat et connectez-vous avec votre adresse et votre mot de passe.');
+            } else {
+                void restoreSupabaseSession();
+            }
         }
 
         window.addEventListener('DOMContentLoaded', initWarisatTV);

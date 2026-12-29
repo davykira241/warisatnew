@@ -168,7 +168,9 @@ begin
            last_seen_at = pg_catalog.now(),
            revoked_at = null;
 
-    if not exists (
+    -- Web browsers may occupy a device slot, but may never become the account's primary device.
+    if v_platform in ('android', 'windows', 'macos', 'linux')
+       and not exists (
         select 1 from public.device_sessions primary_row
          where primary_row.user_id = v_user_id and primary_row.is_primary = true
            and primary_row.revoked_at is null
@@ -268,6 +270,7 @@ begin
            and device_id = (
                select candidate.device_id from public.device_sessions candidate
                 where candidate.user_id = v_user_id and candidate.revoked_at is null
+                  and candidate.platform in ('android', 'windows', 'macos', 'linux')
                   and candidate.last_seen_at >= pg_catalog.now() - interval '30 days'
                 order by candidate.last_seen_at desc, candidate.created_at asc limit 1
            );
