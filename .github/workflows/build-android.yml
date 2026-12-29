@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - android-tv-beta
+      - android-tv-beta-three-device-only
   pull_request:
     branches:
       - android-tv-beta
