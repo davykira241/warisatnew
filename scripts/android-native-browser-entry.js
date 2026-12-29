@@ -78,6 +78,7 @@ function getAdblockStatus() {
         settings: { enabled: adBlockEnabled, ...options },
         blockedDomains: BLOCKED_POPUP_HOSTS.length,
         loadedLists: engineStatus.loadedLists,
+        loadedListSources: engineStatus.loadedListSources,
         totalLists: engineStatus.totalLists,
         failedLists: engineStatus.failedLists,
         missingLists: engineStatus.missingLists,
