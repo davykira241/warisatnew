@@ -97,6 +97,7 @@ function getAdblockStatus() {
         loadedListSources: engineStatus.loadedListSources,
         totalLists: engineStatus.totalLists,
         failedLists: engineStatus.failedLists,
+        failedListDetails: engineStatus.failedListDetails,
         missingLists: engineStatus.missingLists,
         refreshFailedLists: engineStatus.refreshFailedLists,
         resourcesError: engineStatus.resourcesError,
