@@ -72,7 +72,7 @@ function parseBridgeResult(value, fallback = null) {
 }
 
 function isUsableFilterListText(value) {
-  if (typeof value !== "string" || value.trim().length < 20) return false;
+  if (typeof value !== "string" || value.trim().length < 5) return false;
   return value.split(/\r?\n/).some(line => {
     const candidate = line.trim();
     return candidate.length > 0 && !candidate.startsWith("!") && !candidate.startsWith("[");
