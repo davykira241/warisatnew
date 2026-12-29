@@ -465,10 +465,19 @@ if (!manifest.includes(leanbackCategory)) {
 }
 
 if (!manifest.includes('WARISAT_AUTH_DEEP_LINK_V1')) {
-    const activityOpen = manifest.match(/<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>/s) ||
-        manifest.match(/<activity\\b[^>]*>/s);
-    if (!activityOpen) throw new Error('Activité principale introuvable pour le lien de confirmation WariSat.');
-    const activityStart = activityOpen.index;
+    let activityStart = -1;
+    let activityScan = 0;
+    while ((activityScan = manifest.indexOf('<activity', activityScan)) >= 0) {
+        const tagEnd = manifest.indexOf('>', activityScan);
+        if (tagEnd < 0) break;
+        const activityTag = manifest.slice(activityScan, tagEnd + 1);
+        if (activityTag.includes('MainActivity')) {
+            activityStart = activityScan;
+            break;
+        }
+        activityScan = tagEnd + 1;
+    }
+    if (activityStart < 0) throw new Error('Activité principale introuvable pour le lien de confirmation WariSat.');
     const activityEnd = manifest.indexOf('</activity>', activityStart);
     if (activityEnd < 0) throw new Error('Fermeture de l’activité principale introuvable.');
     const deepLinkFilter = [
