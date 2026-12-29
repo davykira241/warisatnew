@@ -244,7 +244,7 @@ test("LibVLC native player is wired into the generated Android activity", () => 
   assert.ok(patcher.includes("org.videolan.android:libvlc-all:"));
   assert.ok(player.includes("new LibVLC(activity.getApplicationContext(), options)"));
   assert.ok(player.includes("new Media(libVlc, uri)"));
-  assert.ok(player.includes("media.addOption(\":preferred-resolution=720\")"));
+  assert.ok(player.includes('media.addOption(":preferred-resolution=" + preferredResolution)'));
 });
 test("native LibVLC JavaScript and Android interfaces use the same 4-argument play contract", () => {
   const bridge = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-vlc-entry.js"), "utf8");
