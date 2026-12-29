@@ -440,8 +440,8 @@ test("LibVLC TV player exposes selectable aspect ratios and stream resolutions",
   assert.ok(player.includes("private String preferredAspectRatio = \"auto\";"));
   assert.ok(player.includes("private String normalizeAspectRatio(String value)"));
   assert.ok(player.includes('player.setAspectRatio(ratio)'));
-  assert.ok(player.includes(":preferred-resolution=720"));
-  assert.ok(player.includes(":preferred-resolution=1080"));
+  assert.ok(player.includes("criticalMemory ? 576 : (lowMemoryTv ? 720 : 1080)"));
+  assert.ok(player.includes('media.addOption(":preferred-resolution=" + preferredResolution)'));
   assert.ok(patcher.includes("public void setDisplaySettings(String aspectRatio, int maxWidth, int maxHeight)"));
   assert.ok(html.includes("settings.videoAspect || 'auto'"));
   assert.ok(html.includes("settings.videoResolution || '1920x1080'"));
@@ -652,12 +652,12 @@ test("Android TV à faible mémoire diffère le préchargement Brave et libère 
   assert.ok(browser.includes("Les listes Brave ne sont chargées qu\'à l\'ouverture du serveur Films."));
   assert.ok(browser.includes("filmsProtectionActive = Boolean(filmsServer)"));
   assert.ok(browser.includes("await braveAdblock.release()"));
-  assert.ok(browser.includes("fetchConcurrency: () => isLowMemoryTV() ? 2 : 6"));
+  assert.ok(browser.includes("fetchConcurrency: () => getTvSmartPolicy().fetchConcurrency"));
   assert.ok(manager.includes("Math.min(concurrency, downloadPending.length)"));
   assert.ok(player.includes("isLowMemoryTV()"));
-  assert.ok(player.includes('media.addOption(":network-caching=" + networkCachingMs)'));
-  assert.ok(player.includes('media.addOption(":live-caching=" + networkCachingMs)'));
-  assert.ok(player.includes('media.addOption(":preferred-resolution=720")'));
+  assert.ok(player.includes('media.addOption(":network-caching=" + activeSmartProfile.networkCachingMs)'));
+  assert.ok(player.includes('media.addOption(":live-caching=" + activeSmartProfile.networkCachingMs)'));
+  assert.ok(player.includes('media.addOption(":preferred-resolution=" + preferredResolution)'));
   assert.ok(player.includes("releasePlayerInstance()"));
   assert.ok(player.includes("public void trimMemory()"));
 });

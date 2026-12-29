@@ -447,14 +447,14 @@ public final class WarisatVlcPlayer {
             systemLowMemory || (availableRamMb > 0L && availableRamMb <= 96L)
         );
         int networkCachingMs = criticalMemory ? 1800 : (lowMemoryTv ? 2500 : 1500);
-        int preferredResolution = criticalMemory ? 480 : (lowMemoryTv ? 720 : 1080);
+        int preferredResolution = criticalMemory ? 576 : (lowMemoryTv ? 720 : 1080);
         String memoryPressure = criticalMemory ? "critical" : (lowMemoryTv ? "constrained" : "normal");
 
         // A repeated buffering pattern informs the next stream session. We do not
         // interrupt the current movie or pretend to increase the Internet bandwidth.
         if (smartBufferingEpisodes >= 2 && !criticalMemory) {
             networkCachingMs = Math.min(lowMemoryTv ? 4500 : 4000, networkCachingMs + 750);
-            preferredResolution = lowMemoryTv ? 480 : 720;
+            preferredResolution = lowMemoryTv ? 576 : 720;
         }
 
         return new SmartPlaybackProfile(
