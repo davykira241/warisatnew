@@ -661,3 +661,23 @@ test("Android TV à faible mémoire diffère le préchargement Brave et libère 
   assert.ok(player.includes("releasePlayerInstance()"));
   assert.ok(player.includes("public void trimMemory()"));
 });
+
+
+test("email confirmation never silently registers a browser and Android returns to the native app", () => {
+  assert.ok(html.includes("window.__WARISAT_EMAIL_CONFIRMATION_LANDING__"));
+  assert.ok(html.includes("window.history.replaceState"));
+  assert.ok(html.includes("emailRedirectTo: signupRedirectTo"));
+  assert.ok(html.includes("window.location.origin"));
+  assert.ok(html.includes("com.warisat.android://auth/callback"));
+  assert.ok(html.includes("showAuthAlert('Adresse e-mail confirmée."));
+  const pkg = JSON.parse(fs.readFileSync(path.join(repositoryRoot, "package.json"), "utf8"));
+  assert.equal(pkg.dependencies["@capacitor/app"], "^8.0.0");
+  const browser = fs.readFileSync(path.join(repositoryRoot, "scripts/android-native-browser-entry.js"), "utf8");
+  assert.ok(browser.includes("import { App } from '@capacitor/app'"));
+  assert.ok(browser.includes("App.addListener('appUrlOpen'"));
+  assert.ok(browser.includes("App.getLaunchUrl()"));
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  assert.ok(patcher.includes("WARISAT_AUTH_DEEP_LINK_V1"));
+  assert.ok(patcher.includes('android:scheme="com.warisat.android"'));
+});
+
