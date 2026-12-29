@@ -1,13 +1,15 @@
 export function buildBraveCosmeticScript(resources = {}, options = {}) {
-  const lowMemoryMode = options.lowMemory === true;
-  const inventoryNodeLimit = lowMemoryMode ? 2000 : 5000;
-  const inventoryDelayMs = lowMemoryMode ? 1200 : 200;
-  const mutationWorkDelayMs = lowMemoryMode ? 450 : 0;
+  const criticalMemoryMode = options.criticalMemory === true;
+  const lowMemoryMode = options.lowMemory === true || criticalMemoryMode;
+  const inventoryNodeLimit = criticalMemoryMode ? 800 : (lowMemoryMode ? 2000 : 5000);
+  const inventoryDelayMs = criticalMemoryMode ? 1800 : (lowMemoryMode ? 1200 : 200);
+  const mutationWorkDelayMs = criticalMemoryMode ? 900 : (lowMemoryMode ? 450 : 0);
+  const proceduralActionLimit = criticalMemoryMode ? 500 : 1000;
   const selectors = Array.isArray(resources.hideSelectors)
     ? resources.hideSelectors.filter(value => typeof value === "string" && value.length > 0 && value.length < 1000).slice(0, 3000)
     : [];
   const proceduralActions = Array.isArray(resources.proceduralActions)
-    ? resources.proceduralActions.filter(value => typeof value === "string" && value.length > 0).slice(0, 1000)
+    ? resources.proceduralActions.filter(value => typeof value === "string" && value.length > 0).slice(0, proceduralActionLimit)
     : [];
   const exceptions = Array.isArray(resources.exceptions)
     ? resources.exceptions.filter(value => typeof value === "string").slice(0, 5000)
@@ -18,6 +20,7 @@ export function buildBraveCosmeticScript(resources = {}, options = {}) {
   return `(function(){
     "use strict";
     var lowMemoryMode = ${JSON.stringify(lowMemoryMode)};
+    var criticalMemoryMode = ${JSON.stringify(criticalMemoryMode)};
     var inventoryNodeLimit = ${inventoryNodeLimit};
     var inventoryDelayMs = ${inventoryDelayMs};
     var mutationWorkDelayMs = ${mutationWorkDelayMs};

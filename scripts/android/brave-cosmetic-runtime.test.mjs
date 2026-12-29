@@ -87,3 +87,23 @@ test("Brave runtime batches DOM work and bounds inventory on low-memory TVs", ()
   assert.ok(code.includes("scheduleMutationWork();"));
   assert.doesNotThrow(() => new Function(code));
 });
+
+
+test("Brave critical-memory mode sharply reduces cosmetic DOM work without changing native request filtering", () => {
+  const code = buildBraveCosmeticScript({
+    hideSelectors: [".important-ad-slot"],
+    proceduralActions: Array.from({ length: 700 }, (_, index) => JSON.stringify({
+      selector: [{ type: "css-selector", arg: ".ad-" + index }]
+    }))
+  }, { lowMemory: true, criticalMemory: true });
+
+  const encodedRules = code.split("var encodedRules = ")[1].split(";")[0];
+  assert.ok(code.includes(".important-ad-slot"));
+  assert.ok(code.includes("var criticalMemoryMode = true;"));
+  assert.ok(code.includes("var inventoryNodeLimit = 800;"));
+  assert.ok(code.includes("var inventoryDelayMs = 1800;"));
+  assert.ok(code.includes("var mutationWorkDelayMs = 900;"));
+  assert.ok(encodedRules.includes(".ad-499"));
+  assert.ok(!encodedRules.includes(".ad-500"));
+  assert.doesNotThrow(() => new Function(code));
+});

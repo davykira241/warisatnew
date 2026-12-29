@@ -117,15 +117,22 @@ public class MainActivity extends BridgeActivity {
         ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
         if (manager != null) manager.getMemoryInfo(memoryInfo);
         long totalRamMb = memoryInfo.totalMem / (1024L * 1024L);
+        long availableRamMb = memoryInfo.availMem / (1024L * 1024L);
         int appMemoryClassMb = manager != null ? manager.getMemoryClass() : 0;
         boolean lowRamDevice = manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && manager.isLowRamDevice();
         boolean isTv = isAndroidTV();
+        boolean lowMemoryTv = isTv && (lowRamDevice || (totalRamMb > 0 && totalRamMb <= 2048) || appMemoryClassMb <= 192);
+        boolean criticalMemory = isTv && (memoryInfo.lowMemory || (availableRamMb > 0 && availableRamMb <= 96));
+        String memoryPressure = criticalMemory ? "critical" : (lowMemoryTv ? "constrained" : "normal");
         JSObject profile = new JSObject();
         profile.put("isTV", isTv);
-        profile.put("lowMemoryTV", isTv && (lowRamDevice || (totalRamMb > 0 && totalRamMb <= 2048) || appMemoryClassMb <= 192));
+        profile.put("lowMemoryTV", lowMemoryTv);
         profile.put("totalRamMb", totalRamMb);
+        profile.put("availableRamMb", availableRamMb);
         profile.put("appMemoryClassMb", appMemoryClassMb);
         profile.put("lowRamDevice", lowRamDevice);
+        profile.put("memoryLow", memoryInfo.lowMemory);
+        profile.put("memoryPressure", memoryPressure);
         profile.put("apiLevel", Build.VERSION.SDK_INT);
         return profile;
     }

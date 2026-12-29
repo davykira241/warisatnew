@@ -1,6 +1,7 @@
 package __PACKAGE_NAME__;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -68,6 +69,12 @@ public final class WarisatVlcPlayer {
     private boolean controlsVisible = true;
     private boolean userSeeking = false;
     private long lastKnownLength = 0L;
+    private int smartBufferingEpisodes = 0;
+    private long smartBufferingWindowStartedAt = 0L;
+    private boolean bufferingEpisodeActive = false;
+    private SmartPlaybackProfile activeSmartProfile;
+
+    private static final long SMART_BUFFERING_WINDOW_MS = 120000L;
 
     private final Runnable hideControlsRunnable = () -> setControlsVisible(false);
     private final Runnable progressRunnable = new Runnable() {
@@ -143,6 +150,8 @@ public final class WarisatVlcPlayer {
         activeTitle = title == null || title.trim().isEmpty() ? "WariSat" : title.trim();
         activeReferer = isHttpUrl(referer) ? referer.trim() : "";
         allowHttpForActivePlayback = allowHttp;
+        bufferingEpisodeActive = false;
+        activeSmartProfile = resolveSmartPlaybackProfile();
 
         try {
             ensurePlayerView();
@@ -155,9 +164,8 @@ public final class WarisatVlcPlayer {
 
             Media media = new Media(libVlc, uri);
             media.setHWDecoderEnabled(true, false);
-            int networkCachingMs = isLowMemoryTV() ? 2500 : 1500;
-            media.addOption(":network-caching=" + networkCachingMs);
-            media.addOption(":live-caching=" + networkCachingMs);
+            media.addOption(":network-caching=" + activeSmartProfile.networkCachingMs);
+            media.addOption(":live-caching=" + activeSmartProfile.networkCachingMs);
             media.addOption(":http-reconnect");
             media.addOption(":no-video-title-show");
 
@@ -171,11 +179,12 @@ public final class WarisatVlcPlayer {
             if (isHttpUrl(activeReferer)) {
                 media.addOption(":http-referrer=" + cleanOption(activeReferer));
             }
-            if (isLowMemoryTV() || maximumVideoWidth <= 1280 || maximumVideoHeight <= 720) {
-                media.addOption(":preferred-resolution=720");
-            } else {
-                media.addOption(":preferred-resolution=1080");
-            }
+            int preferredResolution = Math.min(
+                activeSmartProfile.preferredResolution,
+                Math.min(maximumVideoWidth, maximumVideoHeight) <= 720 ? 720 :
+                    (maximumVideoWidth <= 1280 ? 720 : activeSmartProfile.preferredResolution)
+            );
+            media.addOption(":preferred-resolution=" + preferredResolution);
 
             player.setMedia(media);
             media.release();
@@ -189,6 +198,7 @@ public final class WarisatVlcPlayer {
             if (activity instanceof MainActivity) {
                 ((MainActivity) activity).setWarisatImmersiveMode(true);
             }
+            emitSmartProfile("playback-start");
             emit("state", "preparing", "Préparation du flux avec LibVLC…");
             player.play();
             mainHandler.removeCallbacks(progressRunnable);
@@ -209,8 +219,10 @@ public final class WarisatVlcPlayer {
         options.add("--avcodec-hw=any");
         options.add("--drop-late-frames");
         options.add("--skip-frames");
-        options.add("--network-caching=" + (isLowMemoryTV() ? "2500" : "1500"));
-        options.add("--live-caching=" + (isLowMemoryTV() ? "2500" : "1500"));
+        SmartPlaybackProfile profile = activeSmartProfile != null
+            ? activeSmartProfile : resolveSmartPlaybackProfile();
+        options.add("--network-caching=" + profile.networkCachingMs);
+        options.add("--live-caching=" + profile.networkCachingMs);
         options.add("--socks=127.0.0.1:" + streamProxy.getPort());
         options.add("--socks-user=" + SOCKS_USER);
         options.add("--socks-pwd=" + streamProxy.getSocksPassword());
@@ -379,10 +391,15 @@ public final class WarisatVlcPlayer {
                 emit("state", "preparing", "Ouverture du flux…");
                 break;
             case MediaPlayer.Event.Buffering:
+                if (!bufferingEpisodeActive) {
+                    bufferingEpisodeActive = true;
+                    recordBufferingEpisode();
+                }
                 showState("Mise en mémoire tampon…");
                 emit("state", "buffering", "Mise en mémoire tampon…");
                 break;
             case MediaPlayer.Event.Playing:
+                bufferingEpisodeActive = false;
                 hideState();
                 updatePlayPauseLabel(true);
                 emit("state", "playing", null);
@@ -405,6 +422,91 @@ public final class WarisatVlcPlayer {
                 break;
             default:
                 break;
+        }
+    }
+
+    private SmartPlaybackProfile resolveSmartPlaybackProfile() {
+        boolean lowMemoryTv = isLowMemoryTV();
+        long availableRamMb = 0L;
+        boolean systemLowMemory = false;
+        if (lowMemoryTv) {
+            try {
+                ActivityManager manager = (ActivityManager) activity.getSystemService(Activity.ACTIVITY_SERVICE);
+                if (manager != null) {
+                    ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
+                    manager.getMemoryInfo(memoryInfo);
+                    availableRamMb = memoryInfo.availMem / (1024L * 1024L);
+                    systemLowMemory = memoryInfo.lowMemory;
+                }
+            } catch (Exception ignored) {
+                // Keep the conservative device-level profile if live memory data is unavailable.
+            }
+        }
+
+        boolean criticalMemory = lowMemoryTv && (
+            systemLowMemory || (availableRamMb > 0L && availableRamMb <= 96L)
+        );
+        int networkCachingMs = criticalMemory ? 1800 : (lowMemoryTv ? 2500 : 1500);
+        int preferredResolution = criticalMemory ? 480 : (lowMemoryTv ? 720 : 1080);
+        String memoryPressure = criticalMemory ? "critical" : (lowMemoryTv ? "constrained" : "normal");
+
+        // A repeated buffering pattern informs the next stream session. We do not
+        // interrupt the current movie or pretend to increase the Internet bandwidth.
+        if (smartBufferingEpisodes >= 2 && !criticalMemory) {
+            networkCachingMs = Math.min(lowMemoryTv ? 4500 : 4000, networkCachingMs + 750);
+            preferredResolution = lowMemoryTv ? 480 : 720;
+        }
+
+        return new SmartPlaybackProfile(
+            networkCachingMs, preferredResolution, memoryPressure, availableRamMb,
+            smartBufferingEpisodes
+        );
+    }
+
+    private void recordBufferingEpisode() {
+        long now = System.currentTimeMillis();
+        if (smartBufferingWindowStartedAt == 0L || now - smartBufferingWindowStartedAt > SMART_BUFFERING_WINDOW_MS) {
+            smartBufferingWindowStartedAt = now;
+            smartBufferingEpisodes = 0;
+        }
+        smartBufferingEpisodes++;
+        activeSmartProfile = resolveSmartPlaybackProfile();
+        if (smartBufferingEpisodes == 2) emitSmartProfile("repeated-buffering-next-session");
+    }
+
+    private void emitSmartProfile(String reason) {
+        if (bridge == null || activeSmartProfile == null) return;
+        JSObject detail = new JSObject();
+        detail.put("type", "smart");
+        detail.put("state", "adaptive-profile");
+        detail.put("reason", reason);
+        detail.put("url", activeUrl);
+        detail.put("title", activeTitle);
+        detail.put("memoryPressure", activeSmartProfile.memoryPressure);
+        detail.put("availableRamMb", activeSmartProfile.availableRamMb);
+        detail.put("networkCachingMs", activeSmartProfile.networkCachingMs);
+        detail.put("preferredResolution", activeSmartProfile.preferredResolution);
+        detail.put("bufferingEpisodes", activeSmartProfile.bufferingEpisodes);
+        detail.put("appliesTo", "next-playback");
+        activity.runOnUiThread(() ->
+            bridge.triggerJSEvent("warisatNativeMediaEvent", "window", detail.toString())
+        );
+    }
+
+    private static final class SmartPlaybackProfile {
+        final int networkCachingMs;
+        final int preferredResolution;
+        final String memoryPressure;
+        final long availableRamMb;
+        final int bufferingEpisodes;
+
+        SmartPlaybackProfile(int networkCachingMs, int preferredResolution,
+            String memoryPressure, long availableRamMb, int bufferingEpisodes) {
+            this.networkCachingMs = networkCachingMs;
+            this.preferredResolution = preferredResolution;
+            this.memoryPressure = memoryPressure;
+            this.availableRamMb = availableRamMb;
+            this.bufferingEpisodes = bufferingEpisodes;
         }
     }
 

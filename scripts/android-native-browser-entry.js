@@ -6,8 +6,24 @@ import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
 import { buildBraveCosmeticScript, buildBraveGenericCosmeticScript } from './android/brave-cosmetic-runtime.mjs';
 import { buildMouseMoveScript, buildRemoteKeyScript } from './android/tv-navigation.mjs';
 
-const deviceProfile = window.__WARISAT_DEVICE_PROFILE__ || {};
-const isLowMemoryTV = () => deviceProfile.isTV === true && deviceProfile.lowMemoryTV === true;
+import { resolveTvSmartPolicy } from './android/tv-smart-controller.mjs';
+
+const initialDeviceProfile = window.__WARISAT_DEVICE_PROFILE__ || {};
+function readDeviceProfile() {
+    try {
+        const raw = window.WarisatNativeUI?.getRuntimeProfile?.();
+        const nativeProfile = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (nativeProfile && typeof nativeProfile === 'object') {
+            return { ...initialDeviceProfile, ...nativeProfile };
+        }
+    } catch (error) {
+        console.debug('[WariSat] Profil mémoire dynamique indisponible, conservation du profil initial :', error);
+    }
+    return initialDeviceProfile;
+}
+const getTvSmartPolicy = () => resolveTvSmartPolicy(readDeviceProfile());
+const isLowMemoryTV = () => getTvSmartPolicy().lowMemoryTV === true;
+const isCriticalMemoryTV = () => getTvSmartPolicy().memoryPressure === 'critical';
 
 let activeWebViewId = null;
 let activeUrl = null;
@@ -29,7 +45,7 @@ let lastAdblockStatusEmitAt = 0;
 
 const braveAdblock = new BraveAdblockManager({
     onStatusChange: () => emit('warisatAndroidAdblockStatusChanged', getAdblockStatus()),
-    fetchConcurrency: () => isLowMemoryTV() ? 2 : 6,
+    fetchConcurrency: () => getTvSmartPolicy().fetchConcurrency,
     deferStaleRefresh: () => isLowMemoryTV()
 });
 
@@ -90,6 +106,7 @@ function getAdblockStatus() {
         refreshingInBackground: engineStatus.refreshingInBackground,
         inspectedRequests: engineStatus.inspectedRequests,
         blockedRequests: engineStatus.blockedRequests,
+        smartPerformance: getTvSmartPolicy(),
         scope: filmsProtectionActive
             ? (engineStatus.ready ? 'films-server-only' : 'films-server-fallback')
             : 'inactive-outside-films'
@@ -120,7 +137,11 @@ async function applyBraveCosmeticFilters(webViewId, pageUrl) {
     const resources = hasCosmeticProtection
         ? braveAdblock.cosmeticResources(pageUrl, options)
         : null;
-    const code = buildBraveCosmeticScript(resources || {}, { lowMemory: isLowMemoryTV() });
+    const smartPolicy = getTvSmartPolicy();
+    const code = buildBraveCosmeticScript(resources || {}, {
+        lowMemory: smartPolicy.lowMemoryTV,
+        criticalMemory: smartPolicy.memoryPressure === 'critical'
+    });
 
     try {
         await InAppBrowser.executeScript({ id: webViewId, code });
@@ -737,6 +758,20 @@ if (isAndroid()) {
         if (result?.url) forwardWarisatAuthDeepLink(result.url);
     }).catch(error => console.warn('[WariSat] Lecture du lien de lancement impossible :', error));
 }
+
+window.WarisatTvSmartAI = {
+    supported: initialDeviceProfile.isTV === true,
+    getStatus: () => ({
+        ...getTvSmartPolicy(),
+        adblock: {
+            enabled: adBlockEnabled,
+            filmsProtectionActive,
+            ready: braveAdblock.getStatus().ready,
+            loadedLists: braveAdblock.getStatus().loadedLists,
+            totalLists: braveAdblock.getStatus().totalLists
+        }
+    })
+};
 
 window.WarisatAndroidBrowser = {
     supported: isAndroid(),

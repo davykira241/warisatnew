@@ -21,8 +21,12 @@
                 isTV: isAndroidTV,
                 lowMemoryTV: isAndroidTV && profile.lowMemoryTV === true,
                 totalRamMb: Number(profile.totalRamMb) || 0,
+                availableRamMb: Number(profile.availableRamMb) || 0,
                 appMemoryClassMb: Number(profile.appMemoryClassMb) || 0,
-                lowRamDevice: profile.lowRamDevice === true
+                lowRamDevice: profile.lowRamDevice === true,
+                memoryLow: profile.memoryLow === true,
+                memoryPressure: profile.memoryPressure || 'normal',
+                apiLevel: Number(profile.apiLevel) || 0
             });
             // Every Android APK ships the compiled stylesheet locally. Do not depend on
             // an early native-profile bridge response or a remote Tailwind CDN at first paint.
