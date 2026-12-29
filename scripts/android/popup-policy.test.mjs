@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyAndroidPopup, buildAndroidAdblockRules } from "./popup-policy.mjs";
+import { classifyAndroidPopup, buildAndroidAdblockRules, isRenderablePopupSignal } from "./popup-policy.mjs";
 
 test("keeps a same-origin player popup inside WariSat", () => {
   assert.deepEqual(
@@ -36,4 +36,11 @@ test("defers popups whose URL is not available yet", () => {
 test("popup policy never enables the Android full-request proxy", () => {
   assert.deepEqual(buildAndroidAdblockRules(false), []);
   assert.deepEqual(buildAndroidAdblockRules(true), []);
+});
+
+
+test("recognizes only a popup that reports real media content", () => {
+  assert.equal(isRenderablePopupSignal({ action: "warisat-popup-renderable", hasMedia: true }), true);
+  assert.equal(isRenderablePopupSignal({ action: "warisat-popup-renderable", hasMedia: false }), false);
+  assert.equal(isRenderablePopupSignal({ action: "other", hasMedia: true }), false);
 });
