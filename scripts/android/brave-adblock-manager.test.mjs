@@ -104,7 +104,13 @@ test("Android uses the native Brave engine and keeps ads and trackers independen
   let mirrorRequested = false;
   globalThis.fetch = async url => {
     const requested = String(url);
-    if (requested === primaryEasyList) return { ok: false, status: 503, text: async () => "" };
+    if (requested === primaryEasyList) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "<!doctype html><html><body>Temporary gateway page</body></html>"
+      };
+    }
     if (requested === mirrorEasyList) mirrorRequested = true;
     return {
       ok: true,
