@@ -4076,8 +4076,10 @@
                 if (isAndroid) {
                     const missingLists = Array.isArray(status?.missingLists) ? status.missingLists : [];
                     const missingSummary = missingLists.length ? ' · listes manquantes : ' + missingLists.join(', ') : '';
+                    const failedDetails = Array.isArray(status?.failedListDetails) ? status.failedListDetails : [];
+                    const failureSummary = failedDetails.map(item => String(item.name || 'Liste') + ' : ' + String(item.message || 'échec inconnu').slice(0, 140)).join(' · ');
                     statistics.textContent = (status?.inspectedRequests || 0) + ' requêtes analysées · ' + (status?.blockedRequests || 0) + ' bloquées pendant cette session · ' + (status?.loadedLists || 0) + '/' + (status?.totalLists || 0) + ' listes Brave chargées · catégories : ' +
-                        (settings.ads ? 'publicités ' : '') + (settings.trackers ? 'trackers ' : '') + (settings.popups ? 'pop-ups' : '') + missingSummary;
+                        (settings.ads ? 'publicités ' : '') + (settings.trackers ? 'trackers ' : '') + (settings.popups ? 'pop-ups' : '') + missingSummary + (failureSummary ? ' · détails des échecs : ' + failureSummary : '');
                 } else {
                     const counts = status?.statistics;
                     statistics.textContent = counts
