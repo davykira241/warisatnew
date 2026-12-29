@@ -40,6 +40,7 @@ export const BRAVE_FILTER_LISTS = Object.freeze([
   { name: "Brave first-party CNAME", url: BRAVE_LISTS + "brave-lists/brave-firstparty-cname.txt", categories: ["trackers"] },
   { name: "Brave first party", url: BRAVE_LISTS + "brave-lists/brave-firstparty.txt", categories: ["ads"] },
   { name: "Brave first party regional", url: BRAVE_LISTS + "brave-lists/brave-firstparty-regional.txt", categories: ["ads"] },
+  { name: "Brave unbreak", url: "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt", categories: ["ads"] },
   { name: "Brave sugarcoat", url: BRAVE_LISTS + "brave-lists/brave-sugarcoat.txt", categories: ["ads"] },
   { name: "Fanboy cookie monster", url: "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt", categories: ["ads"] },
   { name: "uAssets cookie annoyances", url: UASSETS + "annoyances-cookies.txt", categories: ["ads"] },
@@ -71,6 +72,25 @@ function parseBridgeResult(value, fallback = null) {
   return value && typeof value === "object" ? value : fallback;
 }
 
+function isUsableFilterListText(value) {
+  if (typeof value !== "string" || value.trim().length < 20) return false;
+  return value.split(/\r?\n/).some(line => {
+    const candidate = line.trim();
+    return candidate.length > 0 && !candidate.startsWith("!") && !candidate.startsWith("[");
+  });
+}
+
+function isValidResourcesText(value) {
+  try { return Array.isArray(JSON.parse(String(value || ""))); }
+  catch { return false; }
+}
+
+function jsDelivrFallback(url) {
+  const match = String(url || "").match(/^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/);
+  if (!match) return null;
+  return "https://cdn.jsdelivr.net/gh/" + match[1] + "/" + match[2] + "@" + match[3] + "/" + match[4];
+}
+
 function openDatabase() {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
   if (databasePromise) return databasePromise;
@@ -100,7 +120,10 @@ async function readCachedLists() {
       request.onsuccess = () => {
         const entries = Array.isArray(request.result) ? request.result : [];
         resolve(new Map(entries.filter(entry =>
-          typeof entry?.url === "string" && typeof entry?.text === "string"
+          typeof entry?.url === "string" &&
+          (entry.url === BRAVE_RESOURCES_URL
+            ? isValidResourcesText(entry.text)
+            : isUsableFilterListText(entry.text))
         ).map(entry => [entry.url, entry])));
       };
       request.onerror = () => reject(request.error || new Error("Lecture du cache Brave impossible."));
@@ -166,14 +189,19 @@ async function fetchTextWithRetry(url) {
 }
 
 async function fetchDefinitionWithFallback(definition) {
-  const urls = [
+  const urls = [...new Set([
     definition.url,
-    ...(Array.isArray(definition.fallbackUrls) ? definition.fallbackUrls : [])
-  ];
+    ...(Array.isArray(definition.fallbackUrls) ? definition.fallbackUrls : []),
+    jsDelivrFallback(definition.url)
+  ].filter(Boolean))];
   const failures = [];
   for (const url of urls) {
     try {
       const downloaded = await fetchTextWithRetry(url);
+      const valid = definition.resources
+        ? isValidResourcesText(downloaded.text)
+        : isUsableFilterListText(downloaded.text);
+      if (!valid) throw new Error("Contenu de filtre vide, incomplet ou invalide.");
       return { ...downloaded, sourceUrl: url };
     } catch (error) {
       failures.push(url + ": " + (error?.message || String(error)));
@@ -205,6 +233,7 @@ export class BraveAdblockManager {
     this.loadedLists = 0;
     this.loadedListSources = [];
     this.failedLists = 0;
+    this.failedListDetails = [];
     this.missingLists = [];
     this.refreshFailedLists = [];
     this.resourcesError = null;
@@ -244,6 +273,7 @@ export class BraveAdblockManager {
       loadedListSources: this.loadedListSources.map(entry => ({ ...entry })),
       totalLists: BRAVE_FILTER_LISTS.length,
       failedLists: this.failedLists,
+      failedListDetails: this.failedListDetails.map(entry => ({ ...entry })),
       missingLists: [...this.missingLists],
       refreshFailedLists: [...this.refreshFailedLists],
       resourcesError: this.resourcesError,
@@ -291,6 +321,8 @@ export class BraveAdblockManager {
 
   async initializeEngine(refresh) {
     this.error = null;
+    this.failedListDetails = [];
+    this.refreshFailedLists = [];
     const native = this.bridge();
     if (!native || typeof native.initialize !== "function") {
       throw new Error("Le pont JNI du moteur Brave est absent. Vérifiez que l'APK contient les bibliothèques natives.");
@@ -313,7 +345,7 @@ export class BraveAdblockManager {
     const canStartFromCache = Object.values(REQUIRED_BY_CATEGORY).every(urls =>
       urls.some(url => {
         const entry = cached.get(url);
-        return typeof entry?.text === "string" && entry.text.trim().length > 5;
+        return isUsableFilterListText(entry?.text);
       })
     );
     // Sur les TV peu puissantes, on démarre immédiatement avec les listes
@@ -368,14 +400,14 @@ export class BraveAdblockManager {
     this.cacheMode = this.cacheEntries === 0 ? "empty" : (useStaleCache ? "stale-local" : (pending.length === 0 ? "fresh-local" : "updated"));
     const available = BRAVE_FILTER_LISTS
       .map(definition => cached.get(definition.url))
-      .filter(entry => typeof entry?.text === "string" && entry.text.trim().length > 5);
+      .filter(entry => isUsableFilterListText(entry?.text));
     this.missingLists = BRAVE_FILTER_LISTS
-      .filter(definition => {
-        const entry = cached.get(definition.url);
-        return typeof entry?.text !== "string" || entry.text.trim().length <= 5;
-      })
+      .filter(definition => !isUsableFilterListText(cached.get(definition.url)?.text))
       .map(definition => definition.name);
     this.failedLists = this.missingLists.length;
+    this.failedListDetails = failedFetches.map(failure => ({
+      name: failure.name, url: failure.url, message: failure.message
+    }));
     this.refreshFailedLists = failedFetches
       .filter(failure => !failure.resources && !this.missingLists.includes(failure.name))
       .map(failure => failure.name);
@@ -389,7 +421,7 @@ export class BraveAdblockManager {
       filterText[category] = BRAVE_FILTER_LISTS
         .filter(definition => definition.categories.includes(category))
         .map(definition => cached.get(definition.url)?.text)
-        .filter(text => typeof text === "string" && text.trim().length > 5)
+        .filter(text => isUsableFilterListText(text))
     }
 
     for (const category of PROTECTION_CATEGORIES) {
@@ -458,6 +490,9 @@ export class BraveAdblockManager {
           this.cachedLists.set(definition.url, entry);
         } catch (error) {
           this.refreshFailedLists = [...new Set([...this.refreshFailedLists, definition.name])];
+          this.failedListDetails = [...this.failedListDetails, {
+            name: definition.name, url: definition.url, message: error?.message || String(error)
+          }];
           console.warn("[WariSat] Actualisation différée d'une liste Brave impossible :", definition.name, error?.message || error);
         }
       }
@@ -490,6 +525,7 @@ export class BraveAdblockManager {
     this.loadedLists = 0;
     this.loadedListSources = [];
     this.failedLists = 0;
+    this.failedListDetails = [];
     this.missingLists = [];
     this.refreshFailedLists = [];
     this.resourcesError = null;

@@ -185,6 +185,47 @@ test("Android uses the native Brave engine and keeps ads and trackers independen
   }
 });
 
+test("Android retries incomplete filter lists through the jsDelivr mirror and loads the full catalog", async () => {
+  const originalFetch = globalThis.fetch;
+  const rawList = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2020.txt";
+  const cdnMirror = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssets@master/filters/filters-2020.txt";
+  let mirrorRequested = false;
+  globalThis.fetch = async url => {
+    const requested = String(url);
+    if (requested === rawList) {
+      return { ok: true, status: 200, text: async () => "! stale placeholder with no filter rules\\n! retry from mirror" };
+    }
+    if (requested === cdnMirror) {
+      mirrorRequested = true;
+      return { ok: true, status: 200, text: async () => "||cdn-mirror.example^" };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => requested === BRAVE_RESOURCES_URL ? "[]" : requested
+    };
+  };
+
+  try {
+    const manager = new BraveAdblockManager({ nativeBridge: new FakeNativeBrave() });
+    const status = await manager.initialize({ options: { ads: true, trackers: true } });
+    assert.equal(status.ready, true);
+    assert.equal(status.loadedLists, BRAVE_FILTER_LISTS.length);
+    assert.equal(status.failedLists, 0);
+    assert.equal(mirrorRequested, true);
+    assert.equal(
+      status.loadedListSources.find(entry => entry.name === "uAssets filters 2020")?.sourceUrl,
+      cdnMirror
+    );
+    assert.equal(
+      BRAVE_FILTER_LISTS.find(entry => entry.name === "Brave unbreak")?.url,
+      "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Android refuses to claim Brave is ready when the JNI bridge is missing", async () => {
   const manager = new BraveAdblockManager({ nativeBridge: null });
   await assert.rejects(manager.initialize(), /pont JNI/);

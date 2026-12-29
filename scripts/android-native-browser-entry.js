@@ -341,7 +341,7 @@ function registerListeners() {
         });
     });
 
-    void InAppBrowser.addListener('urlChangeEvent', event => {
+    void InAppBrowser.addListener('urlChangeEvent', async event => {
         const changedWebViewId = event?.id;
         if (changedWebViewId && event?.url && popupParents.has(changedWebViewId)) {
             const parentId = popupParents.get(changedWebViewId);
@@ -356,11 +356,30 @@ function registerListeners() {
                     url: event.url,
                     reason: decision.reason
                 });
-                // The existing closeEvent handler restores the parent WebView.
                 void InAppBrowser.close({ id: changedWebViewId }).catch(error => {
                     console.warn('[WariSat] Fermeture du pop-up publicitaire impossible :', error);
                 });
                 return;
+            }
+
+            // A popup may first report about:blank while a player is opening or
+            // expanding. Keep the original player visible until it has a real
+            // HTTP(S) destination; otherwise a blank WebView covers playback.
+            if (decision.action === 'allow-in-app' && changedWebViewId !== activeWebViewId) {
+                try {
+                    await InAppBrowser.hide({ id: parentId });
+                    activeWebViewId = changedWebViewId;
+                    activeUrl = decision.url;
+                    webViewUrls.set(changedWebViewId, decision.url);
+                    await InAppBrowser.show({ id: changedWebViewId });
+                    await InAppBrowser.sendToBack({ id: changedWebViewId, transparentBackground: true });
+                    await updateDimensions();
+                    emit('warisatNativeBrowserPopupActivated', {
+                        id: changedWebViewId, parentId, url: decision.url
+                    });
+                } catch (error) {
+                    console.warn('[WariSat] Activation du pop-up du lecteur impossible :', error);
+                }
             }
         }
 
@@ -400,6 +419,16 @@ function registerListeners() {
         // a different origin or start from about:blank before setting its URL.
         popupParents.set(popupId, parentId);
         if (decision.url) webViewUrls.set(popupId, decision.url);
+
+        // about:blank is a temporary shell on many players. Keep it hidden;
+        // a later urlChangeEvent will activate it if it navigates to HTTP(S).
+        if (decision.action === 'allow-transient' || decision.action === 'defer') {
+            emit('warisatNativeBrowserPopupOpened', {
+                id: popupId, parentId, url: decision.url || popupUrl || null,
+                external: false, transient: true, deferred: true
+            });
+            return;
+        }
 
         try {
             await InAppBrowser.hide({ id: parentId });

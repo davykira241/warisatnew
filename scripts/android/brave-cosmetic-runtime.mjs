@@ -1,10 +1,10 @@
 export function buildBraveCosmeticScript(resources = {}, options = {}) {
   const criticalMemoryMode = options.criticalMemory === true;
   const lowMemoryMode = options.lowMemory === true || criticalMemoryMode;
-  const inventoryNodeLimit = criticalMemoryMode ? 800 : (lowMemoryMode ? 2000 : 5000);
-  const inventoryDelayMs = criticalMemoryMode ? 1800 : (lowMemoryMode ? 1200 : 200);
-  const mutationWorkDelayMs = criticalMemoryMode ? 900 : (lowMemoryMode ? 450 : 0);
-  const proceduralActionLimit = criticalMemoryMode ? 500 : 1000;
+  const inventoryNodeLimit = criticalMemoryMode ? 800 : (lowMemoryMode ? 2000 : 3000);
+  const inventoryDelayMs = criticalMemoryMode ? 1800 : (lowMemoryMode ? 1200 : 500);
+  const mutationWorkDelayMs = criticalMemoryMode ? 900 : (lowMemoryMode ? 450 : 120);
+  const proceduralActionLimit = criticalMemoryMode ? 500 : (lowMemoryMode ? 600 : 750);
   const selectors = Array.isArray(resources.hideSelectors)
     ? resources.hideSelectors.filter(value => typeof value === "string" && value.length > 0 && value.length < 1000).slice(0, 3000)
     : [];
