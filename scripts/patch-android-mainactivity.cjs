@@ -464,6 +464,26 @@ if (!manifest.includes(leanbackCategory)) {
     manifest = manifest.replace(launcherCategory, `${launcherCategory}\n                ${leanbackCategory}`);
 }
 
+if (!manifest.includes('WARISAT_AUTH_DEEP_LINK_V1')) {
+    const activityOpen = manifest.match(/<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>/s) ||
+        manifest.match(/<activity\\b[^>]*>/s);
+    if (!activityOpen) throw new Error('Activité principale introuvable pour le lien de confirmation WariSat.');
+    const activityStart = activityOpen.index;
+    const activityEnd = manifest.indexOf('</activity>', activityStart);
+    if (activityEnd < 0) throw new Error('Fermeture de l’activité principale introuvable.');
+    const deepLinkFilter = [
+        '        <intent-filter>',
+        '            <action android:name="android.intent.action.VIEW" />',
+        '            <category android:name="android.intent.category.DEFAULT" />',
+        '            <category android:name="android.intent.category.BROWSABLE" />',
+        '            <data android:scheme="com.warisat.android" android:host="auth" android:path="/callback" />',
+        '        </intent-filter>',
+        '        <!-- WARISAT_AUTH_DEEP_LINK_V1 -->',
+        ''
+    ].join(String.fromCharCode(10));
+    manifest = manifest.slice(0, activityEnd) + deepLinkFilter + manifest.slice(activityEnd);
+}
+
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
 const appGradlePath = path.join(root, 'android', 'app', 'build.gradle');

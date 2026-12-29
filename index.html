@@ -39,6 +39,18 @@
         }
     </script>
     <!-- SDK officiel Supabase pour la gestion centralisée des comptes et abonnements -->
+    <script>
+        // Email confirmation opened in a browser must never silently register that browser as a device.
+        // Remove Supabase's one-time signup tokens before the SDK initializes.
+        window.__WARISAT_EMAIL_CONFIRMATION_LANDING__ = (() => {
+            try {
+                const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+                if (params.get('type') !== 'signup' || !params.get('access_token')) return false;
+                window.history.replaceState(window.history.state, document.title, window.location.pathname + window.location.search);
+                return true;
+            } catch (_) { return false; }
+        })();
+    </script>
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script type="module" src="./android-bridge.js"></script>
     <script>
@@ -2386,6 +2398,70 @@
             enterTVInterface();
         }
 
+        let warisatAuthDeepLinkBusy = false;
+        let lastWarisatAuthDeepLink = '';
+
+        async function handleWarisatAuthDeepLink(rawUrl) {
+            const link = String(rawUrl || '');
+            if (!link || link === lastWarisatAuthDeepLink || warisatAuthDeepLinkBusy) return;
+            let callbackUrl;
+            try { callbackUrl = new URL(link); } catch (_) { return; }
+            if (callbackUrl.protocol !== 'com.warisat.android:' ||
+                callbackUrl.hostname !== 'auth' ||
+                callbackUrl.pathname !== '/callback') return;
+            lastWarisatAuthDeepLink = link;
+            warisatAuthDeepLinkBusy = true;
+            try {
+                if (!supabaseClient || !isSupabaseReady) {
+                    throw new Error('Supabase n’est pas encore prêt. Rouvrez WariSat puis réessayez.');
+                }
+                const hashParams = new URLSearchParams(callbackUrl.hash.replace(/^#/, ''));
+                const queryParams = callbackUrl.searchParams;
+                const callbackError = queryParams.get('error_description') || hashParams.get('error_description') ||
+                    queryParams.get('error') || hashParams.get('error');
+                if (callbackError) throw new Error(callbackError.replace(/\+/g, ' '));
+
+                let session = null;
+                const code = queryParams.get('code');
+                if (code) {
+                    const { data, error } = await supabaseClient.auth.exchangeCodeForSession(link);
+                    if (error) throw error;
+                    session = data.session;
+                } else {
+                    const access_token = queryParams.get('access_token') || hashParams.get('access_token');
+                    const refresh_token = queryParams.get('refresh_token') || hashParams.get('refresh_token');
+                    if (!access_token || !refresh_token) {
+                        throw new Error('Le lien de confirmation ne contient pas de session valide. Demandez un nouveau lien.');
+                    }
+                    const { data, error } = await supabaseClient.auth.setSession({ access_token, refresh_token });
+                    if (error) throw error;
+                    session = data.session;
+                }
+                if (!session?.access_token) throw new Error('Supabase n’a pas créé de session après confirmation.');
+                const { data: userData, error: userError } = await supabaseClient.auth.getUser(session.access_token);
+                if (userError) throw userError;
+                if (!userData.user) throw new Error('Le compte confirmé est introuvable.');
+                await enterAuthenticatedSession(userData.user, session);
+                showToast('Adresse e-mail confirmée · Bienvenue sur WariSat');
+            } catch (error) {
+                console.error('Traitement du lien de confirmation WariSat impossible :', error);
+                showAuthAlert(error.message || 'Impossible de terminer la confirmation du compte.');
+            } finally {
+                warisatAuthDeepLinkBusy = false;
+                window.__WARISAT_PENDING_AUTH_DEEP_LINK__ = null;
+            }
+        }
+
+        function bindWarisatAuthDeepLinks() {
+            if (window.__WARISAT_AUTH_DEEP_LINK_BOUND__) return;
+            window.__WARISAT_AUTH_DEEP_LINK_BOUND__ = true;
+            window.addEventListener('warisatAuthDeepLink', event => {
+                void handleWarisatAuthDeepLink(event?.detail?.url);
+            });
+            const pendingUrl = window.__WARISAT_PENDING_AUTH_DEEP_LINK__;
+            if (pendingUrl) void handleWarisatAuthDeepLink(pendingUrl);
+        }
+
         async function restoreSupabaseSession() {
             if (!supabaseClient) return;
             try {
@@ -2418,7 +2494,14 @@
             if (submitButton) submitButton.disabled = true;
             try {
                 if (currentAuthMode === 'register') {
-                    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+                    const signupRedirectTo = window.Capacitor?.getPlatform?.() === 'android'
+                        ? 'com.warisat.android://auth/callback'
+                        : window.location.origin;
+                    const { data, error } = await supabaseClient.auth.signUp({
+                        email,
+                        password,
+                        options: { emailRedirectTo: signupRedirectTo }
+                    });
                     if (error) throw error;
                     if (!data.session || !data.user) {
                         showAuthAlert('Compte créé. Confirmez votre adresse e-mail, puis connectez-vous. L’essai commence à la création du compte.');
@@ -4403,6 +4486,7 @@
             if (isAndroid) window.addEventListener('warisatNativeMediaEvent', handleAndroidNativeMediaEvent);
             initializeRememberMe();
             initSupabaseBackend();
+            bindWarisatAuthDeepLinks();
             cachedUsers = getUsersDB();
             currentSession = null;
             const webFrame = document.getElementById('tv-frame-web');
@@ -4529,7 +4613,11 @@
                 }
             });
 
-            void restoreSupabaseSession();
+            if (window.__WARISAT_EMAIL_CONFIRMATION_LANDING__) {
+                showAuthAlert('Adresse e-mail confirmée. Revenez dans WariSat et connectez-vous avec votre adresse et votre mot de passe.');
+            } else {
+                void restoreSupabaseSession();
+            }
         }
 
         window.addEventListener('DOMContentLoaded', initWarisatTV);
