@@ -44,6 +44,20 @@ public final class WarisatNativeAdblockTest {
         assertFalse(WarisatNativeAdblock.isKnownAdHostForTesting("french-stream.net"));
     }
 
+    private static Map<String, String> singleHeader(String name, String value) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put(name, value);
+        return headers;
+    }
+
+    @Test
+    public void protectsHlsAndRangeMediaEvenWhenWebViewReportsXhr() {
+        assertTrue(WarisatNativeAdblock.isLikelyMediaRequestForTesting("https://cdn.example.test/film/index.m3u8", new HashMap<>(), "xmlhttprequest"));
+        assertTrue(WarisatNativeAdblock.isLikelyMediaRequestForTesting("https://cdn.example.test/film/segment", singleHeader("Range", "bytes=0-"), "xmlhttprequest"));
+        assertTrue(WarisatNativeAdblock.isLikelyMediaRequestForTesting("https://cdn.example.test/film", singleHeader("Accept", "video/mp4"), "xmlhttprequest"));
+        assertFalse(WarisatNativeAdblock.isLikelyMediaRequestForTesting("https://ads.example.test/pixel", singleHeader("Accept", "image/gif"), "image"));
+    }
+
     @Test
     public void classifiesHtmlSubframesAsSubdocuments() {
         Map<String, String> headers = new HashMap<>();

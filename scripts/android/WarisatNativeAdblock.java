@@ -153,7 +153,8 @@ public final class WarisatNativeAdblock {
                 return true;
             }
 
-            if (instance.adsEnabled && "media".equals(type)) {
+            if (instance.adsEnabled && isLikelyMediaRequestForTesting(
+                request.getUrl() == null ? "" : request.getUrl().toString(), headers, type)) {
                 WarisatDnsAiPolicy.recordMediaDomain(context != null ? context : dnsAiContext, host);
             }
 
@@ -193,6 +194,24 @@ public final class WarisatNativeAdblock {
     @JavascriptInterface
     public boolean allowDnsDomain(String domain) {
         return WarisatDnsAiPolicy.allowDomain(dnsAiContext, domain);
+    }
+
+    static boolean isLikelyMediaRequestForTesting(String rawUrl, Map<String, String> headers, String requestType) {
+        if ("media".equalsIgnoreCase(requestType)) return true;
+        String url = rawUrl == null ? "" : rawUrl.toLowerCase(Locale.ROOT);
+        int queryAt = url.indexOf('?');
+        String path = queryAt >= 0 ? url.substring(0, queryAt) : url;
+        for (String extension : new String[] { ".m3u8", ".mpd", ".mp4", ".m4v", ".m4s", ".ts", ".mts", ".cmfv", ".cmfa", ".aac", ".m4a", ".mp3", ".ogg", ".oga", ".wav", ".webm", ".mkv", ".mov", ".avi", ".flv", ".mpg", ".mpeg", ".vob", ".key" }) {
+            if (path.endsWith(extension)) return true;
+        }
+        String range = header(headers, "range");
+        if (!range.isEmpty()) return true;
+        String accept = header(headers, "accept").toLowerCase(Locale.ROOT);
+        if (accept.contains("video/") || accept.contains("audio/")
+            || accept.contains("application/x-mpegurl")
+            || accept.contains("application/vnd.apple.mpegurl")
+            || accept.contains("application/dash+xml")) return true;
+        return url.matches(".*(?:format|type|mime|output)=(?:hls|mpegurl|m3u8|dash|mpd|mp4|video)(?:&|$).*");
     }
 
     private boolean shouldBlock(long handle, String url, String source, String type, String method) {

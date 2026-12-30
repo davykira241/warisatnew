@@ -79,7 +79,7 @@ public final class WarisatDnsAiPolicy {
     public static synchronized void recordKnownAdDomain(Context context, String rawHost) {
         attachContext(context);
         String host = normalizeHost(rawHost);
-        if (host.isEmpty() || mediaHosts.contains(host) || allowedHosts.contains(host)) return;
+        if (host.isEmpty() || mediaHosts.contains(host) || allowedHosts.contains(host) || blocked.containsKey(host)) return;
         JSONObject record = new JSONObject();
         put(record, "domain", host);
         put(record, "status", "blocked");
@@ -107,6 +107,7 @@ public final class WarisatDnsAiPolicy {
         if (mediaHosts.contains(host) || allowedHosts.contains(host) || blocked.containsKey(host)) return;
 
         long now = System.currentTimeMillis();
+        boolean changed = false;
         JSONObject record = candidates.get(host);
         if (record == null) {
             record = new JSONObject();
@@ -118,18 +119,20 @@ public final class WarisatDnsAiPolicy {
             put(record, "status", "candidate");
             put(record, "reason", "En attente de confirmations croisées.");
             candidates.put(host, record);
+            changed = true;
         }
 
         long last = record.optLong("lastSignalAt", 0L);
         if (last == 0L || now - last >= MIN_SIGNAL_INTERVAL_MS) {
             put(record, "lastSignalAt", now);
             put(record, "signals", record.optInt("signals", 0) + 1);
+            changed = true;
         }
         JSONArray sites = record.optJSONArray("sites");
         if (sites == null) sites = new JSONArray();
-        if (!contains(sites, site)) sites.put(site);
+        if (!contains(sites, site)) { sites.put(site); changed = true; }
         put(record, "sites", sites);
-        put(record, "updatedAt", now);
+        if (changed) put(record, "updatedAt", now);
 
         int signals = record.optInt("signals", 0);
         long age = now - record.optLong("firstSeenAt", now);
@@ -147,8 +150,10 @@ public final class WarisatDnsAiPolicy {
             trimMap(blocked);
             addAction("auto-ban", host, "Banni après " + signals + " signaux sur " + sites.length() + " sites distincts.");
         }
-        trimMap(candidates);
-        persist();
+        if (changed) {
+            trimMap(candidates);
+            persist();
+        }
     }
 
     /** Media evidence has priority over an inferred advertising classification. */
