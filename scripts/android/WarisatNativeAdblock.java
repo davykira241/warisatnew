@@ -158,6 +158,9 @@ public final class WarisatNativeAdblock {
                 WarisatDnsAiPolicy.recordMediaDomain(context != null ? context : dnsAiContext, host);
             }
 
+            if (instance.adsEnabled && WarisatDnsAiPolicy.isAllowedDomain(host)) {
+                return false; // Explicit local allow overrides filter-list matches for this exact host.
+            }
             if (instance.adsEnabled && WarisatDnsAiPolicy.isBlocked(host)) {
                 BLOCKED_REQUESTS.incrementAndGet();
                 return true;

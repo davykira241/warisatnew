@@ -4101,7 +4101,7 @@
                     summary.textContent = 'TV Smart AI · ' + (ai.enabled ? 'active' : 'en pause') + ' · DNSGuard ' + (dnsGuard.coolingDown ? 'en secours temporaire' : (ai.enabled ? 'prioritaire' : 'inactif'));
                     aiPanel.append(summary);
                     const resolver = document.createElement('p');
-                    resolver.textContent = 'Résolveur : ' + String(ai.activeResolver || '—') + ' · délai DNSGuard : ' + String(dnsGuard.lastLatencyMs || 0) + ' ms · proxy WariSat';
+                    resolver.textContent = 'Actif : ' + String(ai.activeResolver || '—') + ' · ordre : ' + String(ai.resolverPriority || '—');
                     aiPanel.append(resolver);
                     const domains = Array.isArray(ai.domains) ? ai.domains.slice(-6).reverse() : [];
                     for (const entry of domains) {

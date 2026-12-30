@@ -76,6 +76,11 @@ public final class WarisatDnsAiPolicy {
         return !host.isEmpty() && mediaHosts.contains(host);
     }
 
+    public static synchronized boolean isAllowedDomain(String rawHost) {
+        String host = normalizeHost(rawHost);
+        return !host.isEmpty() && allowedHosts.contains(host);
+    }
+
     public static synchronized void recordKnownAdDomain(Context context, String rawHost) {
         attachContext(context);
         String host = normalizeHost(rawHost);

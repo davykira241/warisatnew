@@ -211,25 +211,34 @@ public final class WarisatDnsResolver implements Dns {
     public static String getTvSmartAiStatus() {
         try {
             JSONObject policy = new JSONObject(WarisatDnsAiPolicy.getStatus());
+            boolean enabled = WarisatDnsAiPolicy.isEnabled();
+            long now = System.currentTimeMillis();
+            boolean coolingDown = dnsGuardCooldownUntil > now;
+            boolean mediaBypass = lastResolverName != null && lastResolverName.startsWith("Hôte média protégé");
+            boolean manualBypass = lastResolverName != null && lastResolverName.startsWith("Domaine autorisé");
+            String priority = !enabled ? "inactive" : (coolingDown ? "fallback" :
+                (mediaBypass ? "media-bypass" : (manualBypass ? "manual-allow" : "first")));
+            String order = !enabled ? "Android → Google DoH → Google UDP → DNS Wi-Fi → Cloudflare DoH"
+                : (coolingDown ? "Android → Google DoH → Cloudflare DoH → Google UDP → DNS Wi-Fi (DNSGuard en pause)"
+                : ((mediaBypass || manualBypass)
+                    ? "Android → Google DoH → Cloudflare DoH → Google UDP → DNS Wi-Fi (exception média/autorisation)"
+                    : "DNSGuard → Android → Google DoH → Cloudflare DoH → Google UDP → DNS Wi-Fi"));
             policy.put("dnsGuard", new JSONObject()
                 .put("provider", "DNSGuard")
                 .put("endpoint", "https://dns.dnsguard.pub/dns-query")
-                .put("priority", WarisatDnsAiPolicy.isEnabled() ? "first" : "inactive")
+                .put("priority", priority)
                 .put("failures", dnsGuardFailures)
                 .put("cooldownUntil", dnsGuardCooldownUntil)
                 .put("lastLatencyMs", dnsGuardLastLatencyMs)
-                .put("coolingDown", dnsGuardCooldownUntil > System.currentTimeMillis()));
+                .put("coolingDown", coolingDown));
             policy.put("activeResolver", lastResolverName);
             policy.put("trafficScope", "Proxy natif WariSat et secours DNS WebView ; pas le DNS système global.");
-            policy.put("resolverPriority", WarisatDnsAiPolicy.isEnabled()
-                ? "DNSGuard → Android → Google DoH → Cloudflare DoH → Google UDP → DNS Wi-Fi"
-                : "Android → Google DoH → Google UDP → DNS Wi-Fi → Cloudflare DoH");
+            policy.put("resolverPriority", order);
             return policy.toString();
         } catch (Exception error) {
             return WarisatDnsAiPolicy.getStatus();
         }
     }
-
     public void markMediaHost(String hostname) {
         WarisatDnsAiPolicy.recordMediaDomain(context, hostname);
     }
@@ -362,7 +371,8 @@ public final class WarisatDnsResolver implements Dns {
 
         boolean tvAi = WarisatDnsAiPolicy.isEnabled();
         boolean mediaHost = tvAi && WarisatDnsAiPolicy.isMediaHost(normalizedHost);
-        if (tvAi && !mediaHost && dnsGuardCooldownUntil <= now) {
+        boolean manuallyAllowedHost = tvAi && WarisatDnsAiPolicy.isAllowedDomain(normalizedHost);
+        if (tvAi && !mediaHost && !manuallyAllowedHost && dnsGuardCooldownUntil <= now) {
             long started = System.currentTimeMillis();
             DnsGuardResult guard = queryDnsGuard(normalizedHost);
             long latency = System.currentTimeMillis() - started;
@@ -384,6 +394,8 @@ public final class WarisatDnsResolver implements Dns {
             markDnsGuardUnavailable(latency);
         } else if (tvAi && mediaHost) {
             lastResolverName = "Hôte média protégé · DNS système";
+        } else if (tvAi && manuallyAllowedHost) {
+            lastResolverName = "Domaine autorisé · DNS système";
         }
 
         // Android is the low-latency fallback. DNSGuard transport failures switch
