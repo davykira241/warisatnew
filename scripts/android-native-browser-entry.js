@@ -831,7 +831,6 @@ window.WarisatTvSmartAI = {
             totalLists: braveAdblock.getStatus().totalLists
         },
         dnsAi: braveAdblock.getDnsAiStatus()
-        }
     })
 };
 
