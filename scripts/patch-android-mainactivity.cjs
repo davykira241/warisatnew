@@ -555,7 +555,7 @@ if (!fs.existsSync(inAppBrowserDialogPath)) {
 
 const pluginJavaPackage = 'ee.forgr.capacitor_inappbrowser';
 fs.mkdirSync(inAppBrowserJavaRoot, { recursive: true });
-for (const templateName of ['WarisatDnsResolver.java', 'WarisatStreamProxy.java']) {
+for (const templateName of ['WarisatDnsAiPolicy.java', 'WarisatDnsResolver.java', 'WarisatStreamProxy.java']) {
     const templatePath = path.join(root, 'scripts', 'android', templateName);
     if (!fs.existsSync(templatePath)) {
         throw new Error('Template réseau Android introuvable : ' + templateName);
@@ -566,7 +566,7 @@ for (const templateName of ['WarisatDnsResolver.java', 'WarisatStreamProxy.java'
 
 const pluginTestRoot = path.join(inAppBrowserAndroid, 'src', 'test', 'java', ...pluginJavaPackage.split('.'));
 fs.mkdirSync(pluginTestRoot, { recursive: true });
-for (const testName of ['WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest.java', 'WarisatStreamProxyTest.java']) {
+for (const testName of ['WarisatDnsAiPolicyTest.java', 'WarisatDnsResolverTest.java', 'WarisatNativeAdblockTest.java', 'WarisatStreamProxyTest.java']) {
     const testTemplate = path.join(root, 'scripts', 'android', testName);
     if (!fs.existsSync(testTemplate)) {
         throw new Error('Test Android introuvable : ' + testName);
@@ -720,31 +720,31 @@ const sourceLessBraveCall = 'WarisatNativeAdblock.shouldBlockRequest(request)';
 if (inAppBrowserDialog.includes(sourceLessBraveCall)) {
     inAppBrowserDialog = inAppBrowserDialog.replaceAll(
         sourceLessBraveCall,
-        'WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)'
+        'WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl, view.getContext())'
     );
 }
 inAppBrowserDialog = inAppBrowserDialog.replace(
     'WARISAT_BRAVE_DIRECT_FILTER_V3',
-    'WARISAT_BRAVE_DIRECT_FILTER_V4'
+    'WARISAT_BRAVE_DIRECT_FILTER_V5'
 );
 inAppBrowserDialog = inAppBrowserDialog.replace(
     'WARISAT_BRAVE_NAVIGATION_FILTER_V2',
-    'WARISAT_BRAVE_NAVIGATION_FILTER_V3'
+    'WARISAT_BRAVE_NAVIGATION_FILTER_V4'
 );
 fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');
 
-if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V4')) {
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V5')) {
     const requestAnchor = '                    // Media playback uses streamProxy; other requests stay native unless Android DNS fails.';
     if (!inAppBrowserDialog.includes(requestAnchor)) {
         throw new Error('Point d’insertion du filtrage Brave natif introuvable avant le proxy média.');
     }
     const directFilter = [
         '                    // Brave analyse toutes les requêtes du WebView, indépendamment du proxy natif global.',
-        '                    if (WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)) {',
+        '                    if (WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl, view.getContext())) {',
         '                        Log.i("WarisatAdblock", "Requête bloquée : " + request.getUrl());',
         '                        return createCanceledResponse();',
         '                    }',
-        '                    // WARISAT_BRAVE_DIRECT_FILTER_V4',
+        '                    // WARISAT_BRAVE_DIRECT_FILTER_V5',
         ''
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.replace(requestAnchor, directFilter + requestAnchor);
@@ -752,7 +752,7 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_DIRECT_FILTER_V4')) {
 }
 
 // Also check top-level navigations so script- and redirect-driven ad landings are stopped before display.
-if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V3')) {
+if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V4')) {
     const navigationMethod = 'public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {';
     const methodStart = inAppBrowserDialog.indexOf(navigationMethod);
     const urlStatement = 'String url = request.getUrl().toString();';
@@ -764,12 +764,12 @@ if (!inAppBrowserDialog.includes('WARISAT_BRAVE_NAVIGATION_FILTER_V3')) {
     const insertionPoint = lineEnd < 0 ? urlIndex + urlStatement.length : lineEnd;
     const navigationFilter = [
         '',
-        '                     if (request.isForMainFrame() && WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)) {',
+        '                     if (request.isForMainFrame() && WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl, view.getContext())) {',
         '                         Log.i("WarisatAdblock", "Navigation publicitaire bloquée : " + url);',
         '                         stopReloadGesture();',
         '                         return true;',
         '                     }',
-        '                     // WARISAT_BRAVE_NAVIGATION_FILTER_V3'
+        '                     // WARISAT_BRAVE_NAVIGATION_FILTER_V4'
     ].join(String.fromCharCode(10));
     inAppBrowserDialog = inAppBrowserDialog.slice(0, insertionPoint) + navigationFilter + inAppBrowserDialog.slice(insertionPoint);
     fs.writeFileSync(inAppBrowserDialogPath, inAppBrowserDialog, 'utf8');

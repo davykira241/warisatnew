@@ -194,6 +194,7 @@ public final class WarisatStreamProxy {
             if (!"http".equalsIgnoreCase(parsed.getScheme()) && !"https".equalsIgnoreCase(parsed.getScheme())) {
                 return null;
             }
+            dnsResolver.markMediaHost(parsed.getHost());
             start();
             OkHttpClient client = getWebViewProxyClient();
 
@@ -236,6 +237,7 @@ public final class WarisatStreamProxy {
                 if (isRedirect(code) && location != null && redirect < 5) {
                     String nextUrl = new URL(new URL(currentUrl), location).toExternalForm();
                     URI nextUri = new URI(nextUrl);
+                    dnsResolver.markMediaHost(nextUri.getHost());
                     if (!"http".equalsIgnoreCase(nextUri.getScheme())
                         && !"https".equalsIgnoreCase(nextUri.getScheme())) {
                         response.close();
@@ -718,6 +720,7 @@ public final class WarisatStreamProxy {
 
         final List<InetAddress> addresses;
         try {
+            dnsResolver.markMediaHost(host);
             addresses = dnsResolver.lookup(host);
         } catch (Exception dnsError) {
             sendSocksReply(output, 0x04);

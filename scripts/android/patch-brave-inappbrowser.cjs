@@ -17,7 +17,7 @@ function patchWebViewDialog(source) {
                     // ${WEBVIEW_HOOK_MARKER}
                     // The main Films WebView and its popup WebViews share this
                     // process-wide native filter. It remains inert outside Films.
-                    if (WarisatNativeAdblock.shouldBlockRequest(request, null)) {
+                    if (WarisatNativeAdblock.shouldBlockRequest(request, null, view.getContext())) {
                         Map<String, String> blockedHeaders = new HashMap<>();
                         blockedHeaders.put("Cache-Control", "no-store");
                         return new WebResourceResponse(

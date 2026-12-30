@@ -253,6 +253,29 @@ export class BraveAdblockManager {
     return this.nativeBridge || getNativeBridge();
   }
 
+  getDnsAiStatus() {
+    try {
+      const native = this.bridge();
+      if (native && typeof native.getDnsAiStatus === "function") {
+        return parseBridgeResult(native.getDnsAiStatus(), null);
+      }
+    } catch (error) {
+      return { enabled: false, error: error?.message || String(error) };
+    }
+    return null;
+  }
+
+  allowDnsDomain(domain) {
+    const native = this.bridge();
+    if (!native || typeof native.allowDnsDomain !== "function") {
+      throw new Error("La gestion de la liste DNS adaptative n’est pas disponible.");
+    }
+    if (!native.allowDnsDomain(String(domain || ""))) {
+      throw new Error("Le domaine est invalide ou ne peut pas être modifié.");
+    }
+    return this.getStatus();
+  }
+
   getStatus() {
     let blockedRequests = this.blockedRequests;
     let inspectedRequests = 0;
@@ -286,7 +309,8 @@ export class BraveAdblockManager {
       cacheMode: this.cacheMode,
       cacheEntries: this.cacheEntries,
       refreshingInBackground: this.refreshingInBackground,
-      activeCategories: { ...this.options }
+      activeCategories: { ...this.options },
+      dnsAi: this.getDnsAiStatus()
     };
   }
 

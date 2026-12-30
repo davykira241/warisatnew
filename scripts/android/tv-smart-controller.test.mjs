@@ -36,3 +36,14 @@ test("low-memory TV uses a bounded two-worker profile while normal devices remai
   assert.equal(normalPolicy.fetchConcurrency, 6);
   assert.equal(normalPolicy.cosmeticInventoryNodeLimit, 5000);
 });
+
+test("DNSGuard-first adaptive domain actions are exposed only for Smart TV profiles", () => {
+  const tv = resolveTvSmartPolicy({ isTV: true, lowMemoryTV: true });
+  const phone = resolveTvSmartPolicy({ isTV: false, lowMemoryTV: false });
+  assert.equal(tv.dnsAiEnabled, true);
+  assert.equal(tv.dnsGuardPrimaryResolver, true);
+  assert.deepEqual(tv.dnsAiEvidenceThreshold, { signals: 4, distinctSites: 2 });
+  assert.equal(phone.dnsAiEnabled, false);
+  assert.equal(phone.dnsGuardPrimaryResolver, false);
+  assert.equal(phone.dnsAiEvidenceThreshold, null);
+});

@@ -1,5 +1,6 @@
 package __PACKAGE_NAME__;
 
+import android.content.Context;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import java.util.Locale;
@@ -22,6 +23,8 @@ public final class WarisatNativeAdblock {
     }
 
     private static volatile WarisatNativeAdblock activeInstance;
+    private static volatile Context dnsAiContext;
+    private static volatile boolean dnsAiRequestedEnabled;
     private static final AtomicLong INSPECTED_REQUESTS = new AtomicLong(0);
     private static final AtomicLong BLOCKED_REQUESTS = new AtomicLong(0);
 
@@ -116,16 +119,23 @@ public final class WarisatNativeAdblock {
 
     /** Direct WebView request filtering: no JS round-trip and no HTTP proxy. */
     public static boolean shouldBlockRequest(WebResourceRequest request) {
-        return shouldBlockRequest(request, null);
+        return shouldBlockRequest(request, null, null);
     }
 
-    /**
-     * Filters a WebView request and falls back to the page URL when WebView omits
-     * the Referer header. This keeps third-party rules effective under restrictive
-     * Referrer-Policy settings.
-     */
     public static boolean shouldBlockRequest(WebResourceRequest request, String fallbackSourceUrl) {
+        return shouldBlockRequest(request, fallbackSourceUrl, null);
+    }
+
+    /** Shared request policy for both the Capacitor and managed InAppBrowser WebViews. */
+    public static boolean shouldBlockRequest(WebResourceRequest request, String fallbackSourceUrl, Context context) {
         INSPECTED_REQUESTS.incrementAndGet();
+        if (context != null) {
+            dnsAiContext = context.getApplicationContext();
+            WarisatDnsAiPolicy.attachContext(dnsAiContext);
+            if (WarisatDnsAiPolicy.isEnabled() != dnsAiRequestedEnabled) {
+                WarisatDnsResolver.setTvSmartAiEnabled(dnsAiContext, dnsAiRequestedEnabled);
+            }
+        }
         WarisatNativeAdblock instance = activeInstance;
         if (instance == null || request == null) return false;
         synchronized (instance) {
@@ -133,22 +143,56 @@ public final class WarisatNativeAdblock {
             if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
 
             String host = request.getUrl() == null ? null : request.getUrl().getHost();
+            Map<String, String> headers = request.getRequestHeaders();
+            String sourceUrl = resolveRequestSource(headers, fallbackSourceUrl);
+            String type = requestType(request, headers);
+
             if (instance.adsEnabled && isKnownAdHost(host)) {
+                WarisatDnsAiPolicy.recordKnownAdDomain(context != null ? context : dnsAiContext, host);
+                BLOCKED_REQUESTS.incrementAndGet();
+                return true;
+            }
+
+            if (instance.adsEnabled && "media".equals(type)) {
+                WarisatDnsAiPolicy.recordMediaDomain(context != null ? context : dnsAiContext, host);
+            }
+
+            if (instance.adsEnabled && WarisatDnsAiPolicy.isBlocked(host)) {
                 BLOCKED_REQUESTS.incrementAndGet();
                 return true;
             }
 
             if (instance.adsHandle == 0 && instance.trackersHandle == 0) return false;
-            Map<String, String> headers = request.getRequestHeaders();
-            String sourceUrl = resolveRequestSource(headers, fallbackSourceUrl);
-            String type = requestType(request, headers);
             String url = request.getUrl() == null ? "" : request.getUrl().toString();
             String method = request.getMethod() == null ? "GET" : request.getMethod();
-            boolean blocked = (instance.adsEnabled && instance.shouldBlock(instance.adsHandle, url, sourceUrl, type, method))
-                || (instance.trackersEnabled && instance.shouldBlock(instance.trackersHandle, url, sourceUrl, type, method));
-            if (blocked) BLOCKED_REQUESTS.incrementAndGet();
-            return blocked;
+            boolean adsBlocked = instance.adsEnabled
+                && instance.shouldBlock(instance.adsHandle, url, sourceUrl, type, method);
+            boolean trackersBlocked = instance.trackersEnabled
+                && instance.shouldBlock(instance.trackersHandle, url, sourceUrl, type, method);
+            if (adsBlocked) {
+                WarisatDnsAiPolicy.recordAdSignal(context != null ? context : dnsAiContext,
+                    host, sourceUrl, type);
+            }
+            if (adsBlocked || trackersBlocked) BLOCKED_REQUESTS.incrementAndGet();
+            return adsBlocked || trackersBlocked;
         }
+    }
+
+    @JavascriptInterface
+    public void setDnsAiEnabled(boolean enabled) {
+        dnsAiRequestedEnabled = enabled;
+        Context context = dnsAiContext;
+        if (context != null) WarisatDnsResolver.setTvSmartAiEnabled(context, enabled);
+    }
+
+    @JavascriptInterface
+    public String getDnsAiStatus() {
+        return WarisatDnsResolver.getTvSmartAiStatus();
+    }
+
+    @JavascriptInterface
+    public boolean allowDnsDomain(String domain) {
+        return WarisatDnsAiPolicy.allowDomain(dnsAiContext, domain);
     }
 
     private boolean shouldBlock(long handle, String url, String source, String type, String method) {

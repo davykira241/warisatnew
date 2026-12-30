@@ -6,6 +6,7 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
+import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -73,6 +74,19 @@ public final class WarisatDnsResolver implements Dns {
         }
     );
 
+    private static final OkHttpClient DNSGUARD_DOH_CLIENT = createDohClient(
+        "dns.dnsguard.pub",
+        new byte[][] {
+            new byte[] { 62, (byte) 192, (byte) 153, (byte) 242 },
+            new byte[] { 62, (byte) 192, (byte) 153, (byte) 243 }
+        }, 1300, 1500, 1900
+    );
+
+    private static volatile int dnsGuardFailures = 0;
+    private static volatile long dnsGuardCooldownUntil = 0L;
+    private static volatile long dnsGuardLastLatencyMs = 0L;
+    private static volatile String lastResolverName = "Android DNS";
+
     private final Context context;
     private final ConcurrentHashMap<String, SystemDnsProbe> systemDnsProbeCache =
         new ConcurrentHashMap<>();
@@ -81,9 +95,15 @@ public final class WarisatDnsResolver implements Dns {
 
     public WarisatDnsResolver(Context context) {
         this.context = context == null ? null : context.getApplicationContext();
+        WarisatDnsAiPolicy.attachContext(this.context);
     }
 
     private static OkHttpClient createDohClient(String resolverHost, byte[][] bootstrapAddresses) {
+        return createDohClient(resolverHost, bootstrapAddresses, 2500, 2500, 4000);
+    }
+
+    private static OkHttpClient createDohClient(String resolverHost, byte[][] bootstrapAddresses,
+        int connectTimeoutMs, int readTimeoutMs, int callTimeoutMs) {
         final List<InetAddress> bootstrap = new ArrayList<>();
         for (byte[] bytes : bootstrapAddresses) {
             try {
@@ -97,9 +117,9 @@ public final class WarisatDnsResolver implements Dns {
             .dns(host -> resolverHost.equalsIgnoreCase(host)
                 ? fixedAddresses
                 : Dns.SYSTEM.lookup(host))
-            .connectTimeout(2500, TimeUnit.MILLISECONDS)
-            .readTimeout(2500, TimeUnit.MILLISECONDS)
-            .callTimeout(4000, TimeUnit.MILLISECONDS)
+            .connectTimeout(connectTimeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false)
             .followRedirects(false)
             .build();
@@ -179,6 +199,126 @@ public final class WarisatDnsResolver implements Dns {
         return resolved;
     }
 
+    public static void setTvSmartAiEnabled(Context context, boolean enabled) {
+        WarisatDnsAiPolicy.setEnabled(context, enabled);
+        if (!enabled) {
+            dnsGuardFailures = 0;
+            dnsGuardCooldownUntil = 0L;
+            lastResolverName = "Android DNS";
+        }
+    }
+
+    public static String getTvSmartAiStatus() {
+        try {
+            JSONObject policy = new JSONObject(WarisatDnsAiPolicy.getStatus());
+            policy.put("dnsGuard", new JSONObject()
+                .put("provider", "DNSGuard")
+                .put("endpoint", "https://dns.dnsguard.pub/dns-query")
+                .put("priority", WarisatDnsAiPolicy.isEnabled() ? "first" : "inactive")
+                .put("failures", dnsGuardFailures)
+                .put("cooldownUntil", dnsGuardCooldownUntil)
+                .put("lastLatencyMs", dnsGuardLastLatencyMs)
+                .put("coolingDown", dnsGuardCooldownUntil > System.currentTimeMillis()));
+            policy.put("activeResolver", lastResolverName);
+            policy.put("trafficScope", "Proxy natif WariSat et secours DNS WebView ; pas le DNS système global.");
+            policy.put("resolverPriority", WarisatDnsAiPolicy.isEnabled()
+                ? "DNSGuard → Android → Google DoH → Cloudflare DoH → Google UDP → DNS Wi-Fi"
+                : "Android → Google DoH → Google UDP → DNS Wi-Fi → Cloudflare DoH");
+            return policy.toString();
+        } catch (Exception error) {
+            return WarisatDnsAiPolicy.getStatus();
+        }
+    }
+
+    public void markMediaHost(String hostname) {
+        WarisatDnsAiPolicy.recordMediaDomain(context, hostname);
+    }
+
+    private static final class DnsGuardResult {
+        final boolean answered;
+        final boolean blocked;
+        final int rcode;
+        final List<InetAddress> addresses;
+        DnsGuardResult(boolean answered, boolean blocked, int rcode, List<InetAddress> addresses) {
+            this.answered = answered;
+            this.blocked = blocked;
+            this.rcode = rcode;
+            this.addresses = addresses;
+        }
+    }
+
+    static boolean isTerminalDnsGuardRcodeForTesting(int rcode) {
+        return rcode == 3 || rcode == 5; // NXDOMAIN or REFUSED must never be bypassed.
+    }
+
+    private DnsGuardResult queryDnsGuard(String hostname) {
+        Set<InetAddress> collected = new LinkedHashSet<>();
+        boolean answered = false;
+        boolean unavailable = false;
+        for (int recordType : new int[] { 1, 28 }) {
+            try {
+                byte[] query = buildQuery(hostname, recordType);
+                String encoded = Base64.encodeToString(query,
+                    Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+                HttpUrl url = new HttpUrl.Builder()
+                    .scheme("https")
+                    .host("dns.dnsguard.pub")
+                    .addPathSegment("dns-query")
+                    .addQueryParameter("dns", encoded)
+                    .build();
+                Request request = new Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/dns-message")
+                    .build();
+                try (Response response = DNSGUARD_DOH_CLIENT.newCall(request).execute()) {
+                    if (!response.isSuccessful() || response.body() == null) {
+                        unavailable = true;
+                        continue;
+                    }
+                    byte[] data = response.body().bytes();
+                    if (data.length < 12 || readU16(data, 0) != readU16(query, 0)) {
+                        unavailable = true;
+                        continue;
+                    }
+                    int flags = readU16(data, 2);
+                    if ((flags & 0x8000) == 0 || (flags & 0x0200) != 0) {
+                        unavailable = true;
+                        continue;
+                    }
+                    int rcode = flags & 0x000f;
+                    if (isTerminalDnsGuardRcodeForTesting(rcode)) {
+                        return new DnsGuardResult(true, true, rcode, new ArrayList<>());
+                    }
+                    if (rcode != 0) {
+                        unavailable = true;
+                        continue;
+                    }
+                    answered = true;
+                    parseAnswers(data, data.length, readU16(query, 0), recordType, collected);
+                    if (!collected.isEmpty()) break;
+                }
+            } catch (Exception ignored) {
+                unavailable = true;
+            }
+        }
+        return new DnsGuardResult(answered && !unavailable, false, 0, new ArrayList<>(collected));
+    }
+    private static synchronized void markDnsGuardHealthy(long latencyMs) {
+        dnsGuardFailures = 0;
+        dnsGuardCooldownUntil = 0L;
+        dnsGuardLastLatencyMs = Math.max(0L, latencyMs);
+        lastResolverName = "DNSGuard";
+    }
+
+    private static synchronized void markDnsGuardUnavailable(long latencyMs) {
+        dnsGuardFailures++;
+        dnsGuardLastLatencyMs = Math.max(0L, latencyMs);
+        if (dnsGuardFailures >= 2) {
+            dnsGuardCooldownUntil = System.currentTimeMillis() + 90000L;
+        }
+        lastResolverName = "Secours DNS (DNSGuard indisponible)";
+    }
+
     @Override
     public List<InetAddress> lookup(String hostname) throws UnknownHostException {
         if (hostname == null || hostname.trim().isEmpty()) {
@@ -203,11 +343,16 @@ public final class WarisatDnsResolver implements Dns {
         } catch (IllegalArgumentException error) {
             throw new UnknownHostException("Nom de domaine invalide : " + host);
         }
+        String normalizedHost = asciiHost.toLowerCase(java.util.Locale.ROOT);
 
-        // Fast path: Android's configured resolver is usually the lowest-latency choice.
-        // Cache only short-lived, validated public answers; fallback resolvers remain available.
+        // Auto-bans are checked before the positive DNS cache, so a previously
+        // resolved advertising domain cannot bypass a newly added local action.
+        if (WarisatDnsAiPolicy.isBlocked(normalizedHost)) {
+            throw new UnknownHostException("Domaine bloqué par WariSat TV Smart AI : " + normalizedHost);
+        }
+
         long now = System.currentTimeMillis();
-        DnsCacheEntry cached = dnsResultCache.get(asciiHost.toLowerCase(java.util.Locale.ROOT));
+        DnsCacheEntry cached = dnsResultCache.get(normalizedHost);
         if (cached != null && cached.expiresAt > now) {
             if (cached.addresses.isEmpty()) {
                 throw new UnknownHostException("Résolution DNS temporairement indisponible pour " + host);
@@ -215,37 +360,87 @@ public final class WarisatDnsResolver implements Dns {
             return new ArrayList<>(cached.addresses);
         }
 
+        boolean tvAi = WarisatDnsAiPolicy.isEnabled();
+        boolean mediaHost = tvAi && WarisatDnsAiPolicy.isMediaHost(normalizedHost);
+        if (tvAi && !mediaHost && dnsGuardCooldownUntil <= now) {
+            long started = System.currentTimeMillis();
+            DnsGuardResult guard = queryDnsGuard(normalizedHost);
+            long latency = System.currentTimeMillis() - started;
+            if (guard.blocked) {
+                markDnsGuardHealthy(latency);
+                WarisatDnsAiPolicy.recordDnsGuardBlock(context, normalizedHost, guard.rcode);
+                throw new UnknownHostException("DNSGuard a bloqué le domaine " + normalizedHost
+                    + " (RCODE " + guard.rcode + ").");
+            }
+            if (!guard.addresses.isEmpty()) {
+                markDnsGuardHealthy(latency);
+                return cacheAndReturn(normalizedHost, validateAnswers(guard.addresses, host));
+            }
+            if (guard.answered) {
+                markDnsGuardHealthy(latency);
+                throw new UnknownHostException("DNSGuard ne retourne aucune adresse pour " + normalizedHost
+                    + " ; aucun résolveur non filtrant ne sera utilisé.");
+            }
+            markDnsGuardUnavailable(latency);
+        } else if (tvAi && mediaHost) {
+            lastResolverName = "Hôte média protégé · DNS système";
+        }
+
+        // Android is the low-latency fallback. DNSGuard transport failures switch
+        // here automatically; a DNSGuard REFUSED/NXDOMAIN result never reaches this path.
         try {
             List<InetAddress> system = Dns.SYSTEM.lookup(asciiHost);
             if (system != null && !system.isEmpty()) {
-                return cacheAndReturn(asciiHost, validateAnswers(system, host));
+                lastResolverName = "Android DNS";
+                return cacheAndReturn(normalizedHost, validateAnswers(system, host));
             }
         } catch (UnknownHostException ignored) {
-            // Android DNS failed: use the independent WariSat resolver chain below.
+            // Continue with an independent encrypted resolver.
         }
 
-        // Secondary: Google Public DNS over HTTPS, independent of carrier UDP/53.
         List<InetAddress> googleDoh = queryDoh(asciiHost, "dns.google", "resolve", GOOGLE_DOH_CLIENT);
-        if (!googleDoh.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(googleDoh, host));
+        if (!googleDoh.isEmpty()) {
+            lastResolverName = "Google DoH";
+            return cacheAndReturn(normalizedHost, validateAnswers(googleDoh, host));
+        }
 
-        // Legacy UDP/53 to Google remains a transport fallback.
+        if (tvAi) {
+            List<InetAddress> cloudflareDoh = queryDoh(
+                asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
+            );
+            if (!cloudflareDoh.isEmpty()) {
+                lastResolverName = "Cloudflare DoH";
+                return cacheAndReturn(normalizedHost, validateAnswers(cloudflareDoh, host));
+            }
+        }
+
+        // Clear-text resolvers are last resort, after encrypted providers.
         List<InetAddress> google = queryServer(inetAddress(GOOGLE_DNS), asciiHost);
-        if (!google.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(google, host));
+        if (!google.isEmpty()) {
+            lastResolverName = "Google UDP";
+            return cacheAndReturn(normalizedHost, validateAnswers(google, host));
+        }
 
-        // Secondary: local LAN DNS, but only when this Wi-Fi route reaches it.
         if (isLanDnsReachable()) {
             List<InetAddress> lan = queryServer(inetAddress(LAN_DNS), asciiHost);
-            if (!lan.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(lan, host));
+            if (!lan.isEmpty()) {
+                lastResolverName = "DNS local Wi-Fi";
+                return cacheAndReturn(normalizedHost, validateAnswers(lan, host));
+            }
         }
 
-        // Last independent fallback: Cloudflare DoH.
-        List<InetAddress> cloudflareDoh = queryDoh(
-            asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
-        );
-        if (!cloudflareDoh.isEmpty()) return cacheAndReturn(asciiHost, validateAnswers(cloudflareDoh, host));
+        if (!tvAi) {
+            List<InetAddress> cloudflareDoh = queryDoh(
+                asciiHost, "cloudflare-dns.com", "dns-query", CLOUDFLARE_DOH_CLIENT
+            );
+            if (!cloudflareDoh.isEmpty()) {
+                lastResolverName = "Cloudflare DoH";
+                return cacheAndReturn(normalizedHost, validateAnswers(cloudflareDoh, host));
+            }
+        }
 
         throw new UnknownHostException("Résolution DNS impossible pour " + host
-            + " (Google DoH/UDP, DNS local Wi-Fi, Cloudflare DoH, puis DNS Android).");
+            + " (DNSGuard/Android/Google DoH/Cloudflare DoH/Google UDP/DNS Wi-Fi).");
     }
 
     private List<InetAddress> cacheAndReturn(String hostname, List<InetAddress> addresses) {

@@ -1583,6 +1583,7 @@
                 Chargement du moteur de protection…
             </p>
             <p id="adblock-statistics" class="text-[11px] text-neutral-500">Aucune ressource bloquée.</p>
+            <div id="adblock-ai-actions" class="hidden space-y-1 border-t border-white/10 pt-2 text-[10px] text-neutral-400"></div>
             <div hidden class="hidden space-y-2 border-t border-white/10 pt-3">
                 <label for="adblock-domain" class="block text-xs font-medium text-neutral-300">Autoriser un domaine</label>
                 <div class="flex gap-2">
@@ -4087,6 +4088,55 @@
                         : 'Statistiques de cette session indisponibles.';
                 }
             }
+            const aiPanel = document.getElementById('adblock-ai-actions');
+            if (aiPanel) {
+                aiPanel.replaceChildren();
+                const ai = status?.dnsAi;
+                const isTvAgent = isAndroid && status?.smartPerformance?.supported && ai;
+                aiPanel.classList.toggle('hidden', !isTvAgent);
+                if (isTvAgent) {
+                    const dnsGuard = ai.dnsGuard || {};
+                    const summary = document.createElement('p');
+                    summary.className = 'font-semibold text-neutral-200';
+                    summary.textContent = 'TV Smart AI · ' + (ai.enabled ? 'active' : 'en pause') + ' · DNSGuard ' + (dnsGuard.coolingDown ? 'en secours temporaire' : (ai.enabled ? 'prioritaire' : 'inactif'));
+                    aiPanel.append(summary);
+                    const resolver = document.createElement('p');
+                    resolver.textContent = 'Résolveur : ' + String(ai.activeResolver || '—') + ' · délai DNSGuard : ' + String(dnsGuard.lastLatencyMs || 0) + ' ms · proxy WariSat';
+                    aiPanel.append(resolver);
+                    const domains = Array.isArray(ai.domains) ? ai.domains.slice(-6).reverse() : [];
+                    for (const entry of domains) {
+                        const row = document.createElement('div');
+                        row.className = 'flex items-center justify-between gap-2';
+                        const detail = document.createElement('span');
+                        detail.className = 'min-w-0 truncate';
+                        detail.textContent = String(entry.domain || '') + ' · ' + (entry.status === 'blocked' ? 'banni' : 'à confirmer') + ' · ' + String(entry.signals || 0) + ' signaux';
+                        row.append(detail);
+                        if (entry.status === 'blocked' && entry.source === 'local-ai') {
+                            const allow = document.createElement('button');
+                            allow.type = 'button';
+                            allow.className = 'shrink-0 rounded px-2 py-1 text-amber-200 hover:bg-white/10';
+                            allow.textContent = 'Autoriser';
+                            allow.addEventListener('click', async () => {
+                                try {
+                                    adblockStatus = await window.WarisatAndroidBrowser.allowDnsDomain(String(entry.domain || ''));
+                                    renderAdblockStatus(adblockStatus);
+                                    showToast('Domaine retiré du bannissement automatique.');
+                                } catch (error) { showToast(error.message || 'Action DNS impossible.'); }
+                            });
+                            row.append(allow);
+                        }
+                        aiPanel.append(row);
+                    }
+                    const actions = Array.isArray(ai.actions) ? ai.actions.slice(-3).reverse() : [];
+                    for (const action of actions) {
+                        const item = document.createElement('p');
+                        item.className = 'text-neutral-500';
+                        item.textContent = String(action.type || 'action') + (action.domain ? ' · ' + action.domain : '') + ' — ' + String(action.reason || '');
+                        aiPanel.append(item);
+                    }
+                }
+            }
+
             const whitelist = document.getElementById('adblock-whitelist');
             if (whitelist) {
                 whitelist.replaceChildren();

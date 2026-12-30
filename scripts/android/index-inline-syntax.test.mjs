@@ -172,9 +172,9 @@ test("Android browsing keeps native DNS for ordinary pages while media uses stre
   assert.ok(streamProxy.includes("constantTimeMatches(expected, password)"));
   assert.ok(browser.includes("outboundProxyRules: []"));
 
-  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)"));
-  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V4"));
-  assert.ok(patcher.includes("WARISAT_BRAVE_NAVIGATION_FILTER_V3"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl, view.getContext())"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_DIRECT_FILTER_V5"));
+  assert.ok(patcher.includes("WARISAT_BRAVE_NAVIGATION_FILTER_V4"));
   assert.ok(patcher.includes('private volatile String warisatRequestInitiatorUrl = "";'));
   assert.ok(patcher.includes("WARISAT_REQUEST_INITIATOR_PAGE_START_V1"));
   assert.ok(patcher.includes("view.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);"));
@@ -229,7 +229,7 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   assert.ok(installer.includes("ee.forgr.capacitor_inappbrowser"));
   assert.ok(installer.includes("private ee.forgr.capacitor_inappbrowser.WarisatNativeAdblock"));
   assert.ok(rust.includes("Java_ee_forgr_capacitor_1inappbrowser_WarisatNativeAdblock_nativeShouldBlock"));
-  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl)"));
+  assert.ok(patcher.includes("WarisatNativeAdblock.shouldBlockRequest(request, warisatRequestInitiatorUrl, view.getContext())"));
   assert.ok(patcher.includes("unsafeWebViewUrlLookup"));
   assert.ok(browser.includes("inspectedRequests: engineStatus.inspectedRequests"));
   assert.ok(browser.includes("classifyAndroidPopup(event.url, parentUrl"));

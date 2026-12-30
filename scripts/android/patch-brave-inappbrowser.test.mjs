@@ -18,7 +18,7 @@ public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceReque
   const patched = patchWebViewDialog(source);
   assert.ok(patched.includes(WEBVIEW_HOOK_MARKER));
   assert.ok(patched.indexOf(WEBVIEW_HOOK_MARKER) < patched.indexOf("if (shouldUseNativeProxy())"));
-  assert.ok(patched.includes("WarisatNativeAdblock.shouldBlockRequest(request, null)"));
+  assert.ok(patched.includes("WarisatNativeAdblock.shouldBlockRequest(request, null, view.getContext())"));
   assert.ok(patched.includes("403"));
 });
 

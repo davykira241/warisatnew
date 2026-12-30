@@ -80,6 +80,16 @@ function getProtectionOptions() {
     }
 }
 
+function syncTvDnsAiActivation(optionsOverride = null) {
+    const policy = getTvSmartPolicy();
+    const options = optionsOverride || getProtectionOptions();
+    const enabled = isAndroid() && policy.supported && filmsProtectionActive
+        && adBlockEnabled && options.ads;
+    try { window.WarisatNativeAdblock?.setDnsAiEnabled?.(enabled); }
+    catch (error) { console.warn('[WariSat] Activation DNS adaptative impossible :', error); }
+    return enabled;
+}
+
 function getAdblockStatus() {
     adBlockEnabled = readAdblockSetting();
     const options = getProtectionOptions();
@@ -108,6 +118,7 @@ function getAdblockStatus() {
         inspectedRequests: engineStatus.inspectedRequests,
         blockedRequests: engineStatus.blockedRequests,
         smartPerformance: getTvSmartPolicy(),
+        dnsAi: braveAdblock.getDnsAiStatus(),
         scope: filmsProtectionActive
             ? (engineStatus.ready ? 'films-server-only' : 'films-server-fallback')
             : 'inactive-outside-films'
@@ -243,6 +254,7 @@ async function setAdblockEnabled(enabled) {
     const previous = adBlockEnabled;
     if (next === previous) return getAdblockStatus();
     adBlockEnabled = next;
+    syncTvDnsAiActivation();
     const currentOptions = getProtectionOptions();
     braveAdblock.setOptions({ ads: filmsProtectionActive && next && currentOptions.ads, trackers: filmsProtectionActive && next && currentOptions.trackers });
 
@@ -255,6 +267,7 @@ async function setAdblockEnabled(enabled) {
         }
     } catch (error) {
         adBlockEnabled = previous;
+        syncTvDnsAiActivation();
         const restoredOptions = getProtectionOptions();
         braveAdblock.setOptions({ ads: filmsProtectionActive && previous && restoredOptions.ads, trackers: filmsProtectionActive && previous && restoredOptions.trackers });
         throw error;
@@ -275,6 +288,7 @@ async function setAdblockOption(key, enabled, previousValue) {
         [key]: typeof previousValue === 'boolean' ? previousValue : storedOptions[key]
     };
     const next = { ...storedOptions, [key]: Boolean(enabled) };
+    syncTvDnsAiActivation(next);
 
     try {
         if (key === 'ads' || key === 'trackers') {
@@ -302,6 +316,7 @@ async function setAdblockOption(key, enabled, previousValue) {
         return status;
     } catch (error) {
         braveAdblock.setOptions({ ads: filmsProtectionActive && adBlockEnabled && previous.ads, trackers: filmsProtectionActive && adBlockEnabled && previous.trackers });
+        syncTvDnsAiActivation(previous);
         throw error;
     }
 }
@@ -561,6 +576,7 @@ async function restoreRootBeforeServerSwitch() {
 async function open(value, { filmsServer = false } = {}) {
     const url = normalizeUrl(value);
     filmsProtectionActive = Boolean(filmsServer);
+    syncTvDnsAiActivation();
     adBlockEnabled = readAdblockSetting();
     const protectionOptions = getProtectionOptions();
     if (!filmsProtectionActive || !adBlockEnabled || (!protectionOptions.ads && !protectionOptions.trackers)) {
@@ -804,7 +820,7 @@ if (isAndroid()) {
 }
 
 window.WarisatTvSmartAI = {
-    supported: initialDeviceProfile.isTV === true,
+    supported: getTvSmartPolicy().supported,
     getStatus: () => ({
         ...getTvSmartPolicy(),
         adblock: {
@@ -813,6 +829,8 @@ window.WarisatTvSmartAI = {
             ready: braveAdblock.getStatus().ready,
             loadedLists: braveAdblock.getStatus().loadedLists,
             totalLists: braveAdblock.getStatus().totalLists
+        },
+        dnsAi: braveAdblock.getDnsAiStatus()
         }
     })
 };
@@ -820,6 +838,8 @@ window.WarisatTvSmartAI = {
 window.WarisatAndroidBrowser = {
     supported: isAndroid(),
     getAdblockStatus,
+    getDnsAiStatus: () => braveAdblock.getDnsAiStatus(),
+    allowDnsDomain: domain => braveAdblock.allowDnsDomain(domain)
     setAdblockEnabled,
     setAdblockOption,
     refreshFilters: refreshBraveAdblockFilters,

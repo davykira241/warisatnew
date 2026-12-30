@@ -3,6 +3,7 @@ package ee.forgr.capacitor_inappbrowser;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -63,6 +64,21 @@ public final class WarisatNativeAdblockTest {
             "https://player.example/embed",
             WarisatNativeAdblock.resolveRequestSourceForTesting(headers, "https://french-stream.net/watch")
         );
+    }
+
+
+    @Test
+    public void dnsAiOnlyAcceptsConservativeThirdPartyResourceTypesAndExactDomainNames() {
+        assertTrue(WarisatDnsAiPolicy.isEligibleRequestType("script"));
+        assertTrue(WarisatDnsAiPolicy.isEligibleRequestType("image"));
+        assertTrue(WarisatDnsAiPolicy.isEligibleRequestType("xmlhttprequest"));
+        assertFalse(WarisatDnsAiPolicy.isEligibleRequestType("media"));
+        assertFalse(WarisatDnsAiPolicy.isEligibleRequestType("document"));
+        assertFalse(WarisatDnsAiPolicy.isEligibleRequestType("subdocument"));
+        assertTrue(WarisatDnsAiPolicy.isValidDomainForTesting("ads.example.test"));
+        assertFalse(WarisatDnsAiPolicy.isValidDomainForTesting("127.0.0.1"));
+        assertFalse(WarisatDnsAiPolicy.isValidDomainForTesting("localhost"));
+        assertFalse(WarisatDnsAiPolicy.isValidDomainForTesting("https://ads.example.test/path"));
     }
 
 }

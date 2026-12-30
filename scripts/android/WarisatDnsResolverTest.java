@@ -38,6 +38,14 @@ public final class WarisatDnsResolverTest {
     }
 
     @Test
+    public void dnsGuardBlocksAreTerminalButServerFailuresCanUseFallback() {
+        assertTrue(WarisatDnsResolver.isTerminalDnsGuardRcodeForTesting(3));
+        assertTrue(WarisatDnsResolver.isTerminalDnsGuardRcodeForTesting(5));
+        assertFalse(WarisatDnsResolver.isTerminalDnsGuardRcodeForTesting(2));
+        assertFalse(WarisatDnsResolver.isTerminalDnsGuardRcodeForTesting(0));
+    }
+
+    @Test
     public void acceptsKnownPublicIpv4AndIpv6Ranges() throws Exception {
         String[] allowed = {
             "8.8.8.8", "1.1.1.1", "9.9.9.9",

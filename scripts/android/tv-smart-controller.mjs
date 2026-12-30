@@ -17,6 +17,9 @@ export function resolveTvSmartPolicy(profile = {}) {
     cosmeticInventoryNodeLimit: memoryPressure === "critical" ? 800 : (lowMemoryTV ? 2000 : 5000),
     cosmeticInventoryDelayMs: memoryPressure === "critical" ? 1800 : (lowMemoryTV ? 1200 : 200),
     cosmeticMutationDelayMs: memoryPressure === "critical" ? 900 : (lowMemoryTV ? 450 : 0),
-    requestFilteringPreserved: true
+    requestFilteringPreserved: true,
+    dnsAiEnabled: isTV,
+    dnsGuardPrimaryResolver: isTV,
+    dnsAiEvidenceThreshold: isTV ? Object.freeze({ signals: 4, distinctSites: 2 }) : null
   });
 }
