@@ -124,7 +124,7 @@ test("streamProxy tries Android DNS first and caches validated answers briefly",
   assert.ok(lookup.includes("validateAnswers(system, host)"));
   assert.ok(lookup.includes("queryDoh(asciiHost, \"dns.google\""));
   assert.ok(lookup.includes("queryServer(inetAddress(GOOGLE_DNS), asciiHost)"));
-  assert.ok(lookup.includes("queryDoh(\n            asciiHost, \"cloudflare-dns.com\""));
+  const tvFallbackStart = lookup.indexOf("if (tvAi) {");,  const tvCloudflare = lookup.indexOf("cloudflare-dns.com", tvFallbackStart);,  const googleUdp = lookup.indexOf("queryServer(inetAddress(GOOGLE_DNS), asciiHost)", tvFallbackStart);,  assert.ok(tvFallbackStart >= 0 && tvCloudflare > tvFallbackStart && tvCloudflare < googleUdp,,    "TV uses encrypted Cloudflare DNS before clear-text DNS fallback");,  const nonTvFallbackStart = lookup.indexOf("if (!tvAi) {");,  const lanFallback = lookup.indexOf("if (isLanDnsReachable())", nonTvFallbackStart);,  const nonTvCloudflare = lookup.indexOf("cloudflare-dns.com", nonTvFallbackStart);,  assert.ok(nonTvFallbackStart >= 0 && nonTvCloudflare > lanFallback,,    "non-TV resolver order preserves its previous LAN-before-Cloudflare fallback");
 });
 
 test("Android browsing keeps native DNS for ordinary pages while media uses streamProxy DNS", () => {
@@ -213,7 +213,8 @@ test("Brave Android filtering is native JNI and does not delegate every request 
   const rust = fs.readFileSync(path.join(repositoryRoot, "brave-adblock-android/src/lib.rs"), "utf8");
   const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
   assert.ok(native.includes("public static boolean shouldBlockRequest(WebResourceRequest request)"));
-  assert.ok(native.includes("shouldBlockRequest(request, null)"));
+  assert.ok(native.includes("shouldBlockRequest(request, fallbackSourceUrl, null)"));
+  assert.ok(native.includes("shouldBlockRequest(request, String fallbackSourceUrl, Context context)"));
   assert.ok(native.includes("resolveRequestSource(headers, fallbackSourceUrl)"));
   assert.ok(native.includes('return mainFrame ? "document" : "subdocument";'));
   assert.ok(native.includes("nativeShouldBlock(handle, url, source, type, method)"));
