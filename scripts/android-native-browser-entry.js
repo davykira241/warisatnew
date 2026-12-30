@@ -576,9 +576,9 @@ async function restoreRootBeforeServerSwitch() {
 async function open(value, { filmsServer = false } = {}) {
     const url = normalizeUrl(value);
     filmsProtectionActive = Boolean(filmsServer);
-    syncTvDnsAiActivation();
     adBlockEnabled = readAdblockSetting();
     const protectionOptions = getProtectionOptions();
+    syncTvDnsAiActivation(protectionOptions);
     if (!filmsProtectionActive || !adBlockEnabled || (!protectionOptions.ads && !protectionOptions.trackers)) {
         braveAdblock.setOptions({ ads: false, trackers: false });
         await braveAdblock.release();
@@ -839,7 +839,7 @@ window.WarisatAndroidBrowser = {
     supported: isAndroid(),
     getAdblockStatus,
     getDnsAiStatus: () => braveAdblock.getDnsAiStatus(),
-    allowDnsDomain: domain => braveAdblock.allowDnsDomain(domain)
+    allowDnsDomain: domain => braveAdblock.allowDnsDomain(domain),
     setAdblockEnabled,
     setAdblockOption,
     refreshFilters: refreshBraveAdblockFilters,

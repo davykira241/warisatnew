@@ -181,9 +181,12 @@ public final class WarisatNativeAdblock {
 
     @JavascriptInterface
     public void setDnsAiEnabled(boolean enabled) {
+        boolean changed = dnsAiRequestedEnabled != enabled;
         dnsAiRequestedEnabled = enabled;
         Context context = dnsAiContext;
-        if (context != null) WarisatDnsResolver.setTvSmartAiEnabled(context, enabled);
+        if (context != null && (changed || WarisatDnsAiPolicy.isEnabled() != enabled)) {
+            WarisatDnsResolver.setTvSmartAiEnabled(context, enabled);
+        }
     }
 
     @JavascriptInterface
