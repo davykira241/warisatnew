@@ -124,7 +124,16 @@ test("streamProxy tries Android DNS first and caches validated answers briefly",
   assert.ok(lookup.includes("validateAnswers(system, host)"));
   assert.ok(lookup.includes("queryDoh(asciiHost, \"dns.google\""));
   assert.ok(lookup.includes("queryServer(inetAddress(GOOGLE_DNS), asciiHost)"));
-  const tvFallbackStart = lookup.indexOf("if (tvAi) {");,  const tvCloudflare = lookup.indexOf("cloudflare-dns.com", tvFallbackStart);,  const googleUdp = lookup.indexOf("queryServer(inetAddress(GOOGLE_DNS), asciiHost)", tvFallbackStart);,  assert.ok(tvFallbackStart >= 0 && tvCloudflare > tvFallbackStart && tvCloudflare < googleUdp,,    "TV uses encrypted Cloudflare DNS before clear-text DNS fallback");,  const nonTvFallbackStart = lookup.indexOf("if (!tvAi) {");,  const lanFallback = lookup.indexOf("if (isLanDnsReachable())", nonTvFallbackStart);,  const nonTvCloudflare = lookup.indexOf("cloudflare-dns.com", nonTvFallbackStart);,  assert.ok(nonTvFallbackStart >= 0 && nonTvCloudflare > lanFallback,,    "non-TV resolver order preserves its previous LAN-before-Cloudflare fallback");
+  const tvFallbackStart = lookup.indexOf("if (tvAi) {");
+  const tvCloudflare = lookup.indexOf("cloudflare-dns.com", tvFallbackStart);
+  const googleUdp = lookup.indexOf("queryServer(inetAddress(GOOGLE_DNS), asciiHost)", tvFallbackStart);
+  assert.ok(tvFallbackStart >= 0 && tvCloudflare > tvFallbackStart && tvCloudflare < googleUdp,
+    "TV uses encrypted Cloudflare DNS before clear-text DNS fallback");
+  const nonTvFallbackStart = lookup.indexOf("if (!tvAi) {");
+  const lanFallback = lookup.indexOf("if (isLanDnsReachable())", nonTvFallbackStart);
+  const nonTvCloudflare = lookup.indexOf("cloudflare-dns.com", nonTvFallbackStart);
+  assert.ok(nonTvFallbackStart >= 0 && nonTvCloudflare > lanFallback,
+    "non-TV resolver order preserves its previous LAN-before-Cloudflare fallback");
 });
 
 test("Android browsing keeps native DNS for ordinary pages while media uses streamProxy DNS", () => {
