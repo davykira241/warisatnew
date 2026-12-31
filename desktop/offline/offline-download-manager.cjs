@@ -71,6 +71,10 @@ function parseHlsPlaylist(content) {
         throw new Error('La source ne fournit pas une playlist HLS valide.');
     }
 
+    if (/#EXT-X-SESSION-KEY\b/i.test(content)) {
+        throw new Error('Cette playlist HLS contient une clé de session : le téléchargement hors ligne est désactivé.');
+    }
+
     const variants = [];
     for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index].trim();
@@ -368,16 +372,23 @@ class OfflineDownloadManager {
         if (!segmentIndex) throw new Error('Aucun segment vidéo exploitable n’a été trouvé.');
 
         let next = 0;
+        let failure = null;
         const worker = async () => {
-            while (true) {
+            while (!failure) {
                 const index = next++;
                 if (index >= resources.length) return;
                 const resource = resources[index];
-                const response = await this.fetchProxy(resource.url, job.controller.signal);
-                await this.writeResponse(response, path.join(directory, resource.relativeName), job);
+                try {
+                    const response = await this.fetchProxy(resource.url, job.controller.signal);
+                    await this.writeResponse(response, path.join(directory, resource.relativeName), job);
+                } catch (error) {
+                    failure = error;
+                    return;
+                }
             }
         };
         await Promise.all(Array.from({ length: Math.min(3, resources.length) }, () => worker()));
+        if (failure) throw failure;
         await fs.writeFile(path.join(directory, 'index.m3u8'), outputLines.join('\n') + '\n', {
             encoding: 'utf8', mode: 0o600
         });
