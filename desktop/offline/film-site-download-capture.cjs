@@ -189,7 +189,11 @@ class FilmSiteDownloadCapture {
 
     reportError(error) {
         try {
+            const code = typeof error?.code === 'string' && /^[a-z0-9_-]{1,40}$/i.test(error.code)
+                ? error.code
+                : undefined;
             this.onError({
+                ...(code ? { code } : {}),
                 message: String(error?.message || error || 'Le téléchargement du site Films a échoué.').slice(0, 220)
             });
         } catch {}
