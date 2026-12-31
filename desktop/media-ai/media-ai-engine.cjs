@@ -92,12 +92,14 @@ class MediaAiEngine {
                         mpv: {
                             attempts: safeCounter(value.mpv?.attempts),
                             successes: safeCounter(value.mpv?.successes),
-                            failures: safeCounter(value.mpv?.failures)
+                            failures: safeCounter(value.mpv?.failures),
+                            averageStartupMs: Number.isFinite(value.mpv?.averageStartupMs) ? Math.max(0, Math.min(value.mpv.averageStartupMs, 120000)) : null
                         },
                         browser: {
                             attempts: safeCounter(value.browser?.attempts),
                             successes: safeCounter(value.browser?.successes),
-                            failures: safeCounter(value.browser?.failures)
+                            failures: safeCounter(value.browser?.failures),
+                            averageStartupMs: Number.isFinite(value.browser?.averageStartupMs) ? Math.max(0, Math.min(value.browser.averageStartupMs, 120000)) : null
                         }
                     });
                 }
@@ -123,8 +125,8 @@ class MediaAiEngine {
 
     getProfile(key) {
         return this.profiles.get(key) || {
-            mpv: { attempts: 0, successes: 0, failures: 0 },
-            browser: { attempts: 0, successes: 0, failures: 0 }
+            mpv: { attempts: 0, successes: 0, failures: 0, averageStartupMs: null },
+            browser: { attempts: 0, successes: 0, failures: 0, averageStartupMs: null }
         };
     }
 
@@ -135,8 +137,17 @@ class MediaAiEngine {
         if (mpv.attempts < 3 || browser.attempts < 3) return null;
         const mpvRate = mpv.successes / mpv.attempts;
         const browserRate = browser.successes / browser.attempts;
-        if (Math.abs(mpvRate - browserRate) < 0.25) return null;
-        return mpvRate > browserRate ? 'mpv' : 'browser';
+        if (Math.abs(mpvRate - browserRate) >= 0.25) {
+            return mpvRate > browserRate ? 'mpv' : 'browser';
+        }
+        if (mpv.successes >= 3 && browser.successes >= 3 &&
+            Number.isFinite(mpv.averageStartupMs) && Number.isFinite(browser.averageStartupMs)) {
+            const fastest = mpv.averageStartupMs < browser.averageStartupMs ? 'mpv' : 'browser';
+            const fastTime = profile[fastest].averageStartupMs;
+            const slowTime = profile[fastest === 'mpv' ? 'browser' : 'mpv'].averageStartupMs;
+            if (fastTime > 0 && slowTime / fastTime >= 1.3) return fastest;
+        }
+        return null;
     }
 
     planPlayback({ url: value, mimeType = '', resourceType = '', headers = {} } = {}) {
@@ -211,7 +222,7 @@ class MediaAiEngine {
         return ['format', 'decoder', 'unsupported', 'crash'].includes(category);
     }
 
-    async recordOutcome({ plan, engine, success, failureCategory = 'unknown' } = {}) {
+    async recordOutcome({ plan, engine, success, failureCategory = 'unknown', startupMs } = {}) {
         this.assertInitialized();
         if (!plan || !/^[a-f0-9]{64}$/.test(plan.profileKey || '') || !ENGINES.has(engine) || typeof success !== 'boolean') {
             throw new Error('Résultat de lecture invalide pour le moteur média IA.');
@@ -219,8 +230,17 @@ class MediaAiEngine {
         const category = FAILURE_CATEGORIES.has(failureCategory) ? failureCategory : 'unknown';
         const profile = this.getProfile(plan.profileKey);
         profile[engine].attempts = Math.min(profile[engine].attempts + 1, 1000000);
-        if (success) profile[engine].successes = Math.min(profile[engine].successes + 1, 1000000);
-        else profile[engine].failures = Math.min(profile[engine].failures + 1, 1000000);
+        if (success) {
+            profile[engine].successes = Math.min(profile[engine].successes + 1, 1000000);
+            if (Number.isFinite(startupMs)) {
+                const sample = Math.max(0, Math.min(startupMs, 120000));
+                profile[engine].averageStartupMs = Number.isFinite(profile[engine].averageStartupMs)
+                    ? (profile[engine].averageStartupMs * 0.7) + (sample * 0.3)
+                    : sample;
+            }
+        } else {
+            profile[engine].failures = Math.min(profile[engine].failures + 1, 1000000);
+        }
         this.profiles.delete(plan.profileKey);
         this.profiles.set(plan.profileKey, profile);
         while (this.profiles.size > MAX_PROFILES) this.profiles.delete(this.profiles.keys().next().value);
@@ -233,7 +253,7 @@ class MediaAiEngine {
             version: PROFILE_VERSION,
             profiles: Object.fromEntries(this.profiles)
         };
-        this.writeQueue = this.writeQueue.then(async () => {
+        this.writeQueue = this.writeQueue.catch(() => {}).then(async () => {
             await fs.mkdir(path.dirname(this.storagePath), { recursive: true });
             const temporaryPath = this.storagePath + '.tmp';
             await fs.writeFile(temporaryPath, JSON.stringify(payload), { mode: 0o600 });
