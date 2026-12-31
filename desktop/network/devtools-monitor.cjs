@@ -90,7 +90,18 @@ class DevtoolsMonitor {
             for (const candidateUrl of candidates) {
                 const frame = frames.find(item => item.url === candidateUrl);
                 if (!frame || frame.isDestroyed?.()) continue;
-                const value = await frame.executeJavaScript('document.title');
+                const value = await frame.executeJavaScript(`(() => {
+                    const text = element => String(element?.content || element?.textContent || element?.getAttribute?.('aria-label') || '').trim();
+                    const candidates = [
+                        text(document.querySelector('meta[property="og:title"]')),
+                        text(document.querySelector('meta[name="twitter:title"]')),
+                        text(document.querySelector('[itemprop="name"]')),
+                        text(document.querySelector('h1')),
+                        text(document.querySelector('video[aria-label]')),
+                        String(document.title || '').trim()
+                    ];
+                    return candidates.find(candidate => candidate && candidate.length <= 256) || '';
+                })()`);
                 const title = String(value || '').trim().slice(0, 256);
                 if (title) return title;
             }
