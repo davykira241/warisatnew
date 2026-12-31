@@ -20,17 +20,29 @@ test('reconnaît uniquement les URL vidéo signées du chemin /dl/ de vidzy.org'
     assert.equal(isSignedFilmDownloadUrl('javascript:alert(1)'), false);
 });
 
-test('prépare seulement le Referer et le User-Agent de la vue Films', () => {
+test('respecte la politique Referer du lecteur et reprend le User-Agent de la vue Films', () => {
     const contents = {
         getURL: () => 'https://films.example/watch/42',
         getUserAgent: () => 'WariSatTest/4.8'
     };
-    assert.deepEqual(buildSignedFilmDownloadHeaders(contents, {
-        referrer: { url: 'https://player.example/embed/42' }
-    }), {
-        Referer: 'https://player.example/embed/42',
+    const crossOrigin = buildSignedFilmDownloadHeaders(contents, {
+        referrer: { url: 'https://player.example/embed/42?session=123', policy: 'strict-origin-when-cross-origin' }
+    }, validUrl);
+    assert.deepEqual(crossOrigin, {
+        Referer: 'https://player.example/',
         'User-Agent': 'WariSatTest/4.8'
     });
+
+    const sameOrigin = buildSignedFilmDownloadHeaders(contents, {
+        referrer: { url: 'https://films.example/watch/42?tab=player', policy: 'unsafe-url' }
+    }, 'https://films.example/dl/video.mp4?e=1798768231&s=abc');
+    assert.equal(sameOrigin.Referer, 'https://films.example/watch/42?tab=player');
+
+    const noReferrer = buildSignedFilmDownloadHeaders(contents, {
+        referrer: { url: 'https://player.example/embed/42', policy: 'no-referrer' }
+    }, validUrl);
+    assert.equal(noReferrer.Referer, undefined);
+
     assert.deepEqual(buildSignedFilmDownloadHeaders({
         getURL: () => 'javascript:alert(1)',
         getUserAgent: () => 'Agent\r\nInjected'
