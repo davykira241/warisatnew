@@ -7,6 +7,7 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { classifyMediaResource, extensionFromContentDisposition } = require('../network/stream-classifier.cjs');
 const { normalizeHttpUrl } = require('../security/url-validator.cjs');
+const { isSafeFilmImageUrl, normalizeFilmMetadata, normalizeStoredFilmMetadata } = require('./film-page-metadata.cjs');
 const { inspectHlsManifest, isCompleteVodPlaylist } = require('./hls-manifest-inspector.cjs');
 
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024 * 1024;
@@ -65,6 +66,23 @@ function extensionForDirect(urlValue, contentType = '', responseHeaders = {}) {
     return byMime.get(mime) || null;
 }
 
+function safeCoverFileName(value) {
+    return typeof value === 'string' && /^(?:poster|backdrop)\.(?:jpg|png|webp|avif)$/i.test(value)
+        ? value
+        : '';
+}
+
+function imageExtensionForMime(value) {
+    const mime = String(value || '').split(';', 1)[0].trim().toLowerCase();
+    return ({
+        'image/jpeg': '.jpg',
+        'image/jpg': '.jpg',
+        'image/png': '.png',
+        'image/webp': '.webp',
+        'image/avif': '.avif'
+    })[mime] || '';
+}
+
 function mimeTypeForFile(filePath) {
     const extension = path.extname(filePath).toLowerCase();
     return ({
@@ -109,7 +127,7 @@ async function readLimitedResponseText(response, maxBytes = 512 * 1024) {
 }
 
 class OfflineDownloadManager {
-    constructor({ rootPath, electronSession, streamManager, hlsRunner = null, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, maxConcurrent = 2 } = {}) {
+    constructor({ rootPath, electronSession, streamManager, hlsRunner = null, onProgress = () => {}, onMetadataUpdated = () => {}, maxBytes = DEFAULT_MAX_BYTES, maxConcurrent = 2 } = {}) {
         if (!rootPath || !electronSession || !streamManager) {
             throw new Error('Le gestionnaire hors ligne nécessite un dossier, une session et le gestionnaire de flux.');
         }
@@ -120,6 +138,7 @@ class OfflineDownloadManager {
         this.streamManager = streamManager;
         this.hlsRunner = hlsRunner;
         this.onProgress = typeof onProgress === 'function' ? onProgress : () => {};
+        this.onMetadataUpdated = typeof onMetadataUpdated === 'function' ? onMetadataUpdated : () => {};
         this.maxBytes = maxBytes;
         this.maxConcurrent = maxConcurrent;
         this.records = new Map();
@@ -170,6 +189,9 @@ class OfflineDownloadManager {
                     entryName: item.entryName,
                     size: Number.isFinite(item.size) ? item.size : stat.size,
                     completedAt: Number.isFinite(item.completedAt) ? item.completedAt : Date.now(),
+                    metadata: normalizeStoredFilmMetadata(item.metadata),
+                    posterFile: safeCoverFileName(item.posterFile),
+                    backdropFile: safeCoverFileName(item.backdropFile),
                     state: 'completed'
                 });
             } catch {}
@@ -222,7 +244,13 @@ class OfflineDownloadManager {
     }
 
     listDownloads() {
-        const completed = Array.from(this.records.values()).sort((a, b) => b.completedAt - a.completedAt);
+        const completed = Array.from(this.records.values())
+            .sort((a, b) => b.completedAt - a.completedAt)
+            .map(record => ({
+                ...record,
+                posterUrl: record.posterFile ? this.getCoverUrl(record.id, 'poster') : (record.metadata?.posterUrl || ''),
+                backdropUrl: record.backdropFile ? this.getCoverUrl(record.id, 'backdrop') : (record.metadata?.backdropUrl || '')
+            }));
         const active = Array.from(this.jobs.values()).map(job => ({
             id: job.id, title: job.title, kind: job.kind, source: job.external ? 'site' : 'warisat',
             state: job.state, downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
@@ -263,7 +291,7 @@ class OfflineDownloadManager {
             cancelExternal: typeof cancel === 'function' ? cancel : null,
             state: 'downloading', downloadedBytes: 0,
             totalBytes: Number.isFinite(expectedBytes) ? Math.max(0, expectedBytes) : 0,
-            progressBytesNotified: 0, limitExceeded: false, controller: new AbortController()
+            metadata: null, progressBytesNotified: 0, limitExceeded: false, controller: new AbortController()
         };
         this.jobs.set(id, job);
         this.notify({
@@ -271,6 +299,83 @@ class OfflineDownloadManager {
             downloadedBytes: 0, totalBytes: job.totalBytes
         });
         return { id, title, filePath };
+    }
+
+    async setExternalDownloadMetadata(id, value) {
+        const metadata = normalizeFilmMetadata(value);
+        if (!metadata) return { success: false, reason: 'metadata-unavailable' };
+        const job = this.jobs.get(id);
+        if (job?.external) {
+            job.metadata = metadata;
+            return { success: true, pending: true };
+        }
+        if (this.records.has(id)) return this.updateDownloadMetadata(id, metadata);
+        return { success: false, reason: 'download-not-found' };
+    }
+
+    async cacheMetadataImage(directory, value, baseName) {
+        if (!isSafeFilmImageUrl(value)) return '';
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6500);
+        timer.unref?.();
+        try {
+            const response = await this.electronSession.fetch(value, {
+                method: 'GET',
+                redirect: 'follow',
+                signal: controller.signal,
+                headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg;q=0.9,*/*;q=0.2' }
+            });
+            if (!response.ok || !isSafeFilmImageUrl(response.url || value)) return '';
+            const extension = imageExtensionForMime(response.headers?.get?.('content-type'));
+            if (!extension) return '';
+            const declaredSize = Number(response.headers?.get?.('content-length') || 0);
+            if (declaredSize > 6 * 1024 * 1024) return '';
+            const bytes = Buffer.from(await response.arrayBuffer());
+            if (!bytes.length || bytes.length > 6 * 1024 * 1024) return '';
+            const fileName = baseName + extension;
+            const temporaryPath = path.join(directory, fileName + '.tmp');
+            const targetPath = path.join(directory, fileName);
+            await fs.writeFile(temporaryPath, bytes, { mode: 0o600 });
+            await fs.rename(temporaryPath, targetPath);
+            for (const otherExtension of ['.jpg', '.png', '.webp', '.avif']) {
+                if (otherExtension !== extension) {
+                    await fs.rm(path.join(directory, baseName + otherExtension), { force: true }).catch(() => {});
+                }
+            }
+            return fileName;
+        } catch {
+            return '';
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    async updateDownloadMetadata(id, value) {
+        const record = this.records.get(id);
+        if (!record) return { success: false, reason: 'download-not-found' };
+        const metadata = normalizeFilmMetadata(value);
+        if (!metadata) throw new Error('Les informations du film sont invalides.');
+        const directory = path.join(this.rootPath, record.id);
+        record.metadata = normalizeStoredFilmMetadata(metadata);
+        if (metadata.title) record.title = metadata.title;
+        const [posterFile, backdropFile] = await Promise.all([
+            metadata.posterUrl
+                ? this.cacheMetadataImage(directory, metadata.posterUrl, 'poster')
+                : Promise.resolve(''),
+            metadata.backdropUrl
+                ? this.cacheMetadataImage(directory, metadata.backdropUrl, 'backdrop')
+                : Promise.resolve('')
+        ]);
+        if (posterFile) record.posterFile = posterFile;
+        if (backdropFile) record.backdropFile = backdropFile;
+        await this.saveIndex();
+        const updated = {
+            ...record,
+            posterUrl: record.posterFile ? this.getCoverUrl(record.id, 'poster') : (record.metadata?.posterUrl || ''),
+            backdropUrl: record.backdropFile ? this.getCoverUrl(record.id, 'backdrop') : (record.metadata?.backdropUrl || '')
+        };
+        try { this.onMetadataUpdated(updated); } catch {}
+        return { success: true, item: updated };
     }
 
     reportExternalDownloadProgress(id, receivedBytes, totalBytes = 0) {
@@ -306,7 +411,8 @@ class OfflineDownloadManager {
             await fs.rename(job.externalFilePath, path.join(finalDirectory, entryName));
             const record = {
                 id: job.id, title: job.title, kind: 'file', source: 'site', entryName,
-                size: stat.size, completedAt: Date.now(), state: 'completed'
+                size: stat.size, completedAt: Date.now(), metadata: null,
+                posterFile: '', backdropFile: '', state: 'completed'
             };
             this.records.set(job.id, record);
             try {
@@ -325,6 +431,9 @@ class OfflineDownloadManager {
                 id: job.id, title: job.title, kind: 'file', source: 'site', state: 'completed',
                 downloadedBytes: stat.size, totalBytes: stat.size
             });
+            if (job.metadata) {
+                void this.updateDownloadMetadata(job.id, job.metadata).catch(() => {});
+            }
             return record;
         } catch (error) {
             await this.failExternalDownload(id, error.message, false);
@@ -719,10 +828,67 @@ class OfflineDownloadManager {
         return { success: true };
     }
 
+    getCoverUrl(id, kind = 'poster') {
+        const record = this.records.get(id);
+        const fileName = kind === 'backdrop' ? record?.backdropFile : record?.posterFile;
+        if (!record || !fileName) return '';
+        return 'http://127.0.0.1:' + this.port + '/cover/' + record.id + '/' + kind;
+    }
+
     getPlaybackUrl(id) {
         const record = this.records.get(id);
         if (!record || record.state !== 'completed') throw new Error('Ce téléchargement n’est pas disponible hors ligne.');
         return 'http://127.0.0.1:' + this.port + '/offline/' + record.id + '/' + encodeURIComponent(record.entryName);
+    }
+
+    async serveLocalCover(id, kind, request, response) {
+        const record = this.records.get(id);
+        if (!record || record.state !== 'completed' || !['poster', 'backdrop'].includes(kind)) {
+            response.writeHead(404).end();
+            return;
+        }
+        const fileName = kind === 'poster' ? record.posterFile : record.backdropFile;
+        if (!safeCoverFileName(fileName)) {
+            response.writeHead(404).end();
+            return;
+        }
+        const directory = path.join(this.rootPath, record.id);
+        const filePath = path.join(directory, fileName);
+        try {
+            const realDirectory = await fs.realpath(directory);
+            const realFile = await fs.realpath(filePath);
+            if (!realFile.startsWith(realDirectory + path.sep)) {
+                response.writeHead(403).end();
+                return;
+            }
+            const stat = await fs.stat(realFile);
+            if (!stat.isFile() || stat.size > 6 * 1024 * 1024) {
+                response.writeHead(404).end();
+                return;
+            }
+            const extension = path.extname(realFile).toLowerCase();
+            const contentType = ({ '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.avif': 'image/avif' })[extension];
+            if (!contentType) {
+                response.writeHead(415).end();
+                return;
+            }
+            response.writeHead(200, {
+                'content-type': contentType,
+                'content-length': String(stat.size),
+                'cache-control': 'public, max-age=604800, immutable',
+                'x-content-type-options': 'nosniff'
+            });
+            if (request.method === 'HEAD') {
+                response.end();
+                return;
+            }
+            const readStream = createReadStream(realFile);
+            readStream.on('error', () => response.destroy());
+            readStream.pipe(response);
+        } catch {
+            if (!response.headersSent) response.writeHead(404).end();
+            else response.destroy();
+        }
     }
 
     async serveLocalMedia(request, response) {
@@ -736,6 +902,9 @@ class OfflineDownloadManager {
             return;
         }
         const parts = url.pathname.split('/').filter(Boolean);
+        if (parts.length === 3 && parts[0] === 'cover') {
+            return this.serveLocalCover(parts[1], parts[2], request, response);
+        }
         if (parts.length !== 3 || parts[0] !== 'offline') {
             response.writeHead(404).end();
             return;
