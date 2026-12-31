@@ -83,7 +83,7 @@ test('récupère les métadonnées de la page Films sans bloquer le télécharge
     const stored = [];
     const manager = {
         startExternalDownload: () => ({ id: 'metadata-1', filePath: '/offline/.incoming/metadata-1/source.mkv' }),
-        setExternalDownloadMetadata: async (id, value) => stored.push({ id, value }),
+        setDownloadMetadata: async (id, value) => stored.push({ id, value }),
         reportExternalDownloadProgress: () => true,
         async completeExternalDownload() {},
         async failExternalDownload() {}
