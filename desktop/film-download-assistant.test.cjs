@@ -55,3 +55,11 @@ test('prefers server filenames and page titles over opaque stream URLs', () => {
         'Movie Name'
     );
 });
+
+
+test('does not mistake generic player routes for the video title', () => {
+    assert.equal(
+        suggestMediaTitle('https://cdn.example/master.m3u8', 'https://player.example/watch/movie'),
+        'Vidéo WariSat'
+    );
+});
