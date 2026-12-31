@@ -52,12 +52,9 @@ class StreamManager {
             throw new Error('Le proxy média local est indisponible pour ce flux navigateur.');
         }
 
-        const proxiedUrl = this.streamProxy.createStreamUrl({
-            url,
-            headers,
-            cookies,
-            ttlMs: options.sessionTtlMs
-        });
+        const proxyInput = { url, headers, cookies };
+        if (Number.isFinite(options.sessionTtlMs)) proxyInput.ttlMs = options.sessionTtlMs;
+        const proxiedUrl = this.streamProxy.createStreamUrl(proxyInput);
         if (typeof proxiedUrl !== 'string' || !proxiedUrl.startsWith('http://127.0.0.1:')) {
             throw new Error('Le proxy média n’a pas fourni une URL locale valide.');
         }
