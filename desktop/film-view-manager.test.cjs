@@ -235,7 +235,7 @@ test('la détection de flux alimente le bouton Télécharger de la barre sans la
     assert.doesNotMatch(handler[0], /showToast|playDetectedStream|playWithMpv/);
 
     const scrollStart = html.indexOf('class="tv-nav-scroll');
-    const scrollEnd = html.indexOf('</div>\n\n                <div\n                    id="media-download-menu"', scrollStart);
+    const scrollEnd = html.indexOf('\n                </div>\n\n                <div\n                    id="media-download-menu"', scrollStart);
     assert.ok(scrollStart >= 0 && scrollEnd > scrollStart, 'Le menu Télécharger doit être hors de la zone à défilement horizontal.');
     assert.ok(html.indexOf('id="media-download-menu"') > scrollEnd, 'Le panneau ne doit pas être coupé par overflow-x-auto.');
 
