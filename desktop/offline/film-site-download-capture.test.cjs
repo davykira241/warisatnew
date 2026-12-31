@@ -75,6 +75,38 @@ test('captures downloads only from the native Films WebContents', async () => {
     assert.equal(session.listenerCount('will-download'), 0);
 });
 
+test('récupère les métadonnées de la page Films sans bloquer le téléchargement', async () => {
+    const session = new EventEmitter();
+    const filmContents = {};
+    const item = new FakeDownloadItem();
+    const metadata = { title: 'Film test', overview: 'Synopsis', posterUrl: 'https://cdn.films.example/poster.jpg' };
+    const stored = [];
+    const manager = {
+        startExternalDownload: () => ({ id: 'metadata-1', filePath: '/offline/.incoming/metadata-1/source.mkv' }),
+        setExternalDownloadMetadata: async (id, value) => stored.push({ id, value }),
+        reportExternalDownloadProgress: () => true,
+        async completeExternalDownload() {},
+        async failExternalDownload() {}
+    };
+    const capture = new FilmSiteDownloadCapture({
+        getFilmsWebContents: () => filmContents,
+        getDownloadManager: () => manager,
+        getOfflineAccess: async () => ({ allowed: true }),
+        getFilmMetadata: async contents => {
+            assert.equal(contents, filmContents);
+            return metadata;
+        }
+    });
+    capture.attach(session);
+    session.emit('will-download', {}, item, filmContents);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(item.resumed, true);
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].id, 'metadata-1');
+    assert.deepEqual(stored[0].value, metadata);
+    capture.dispose();
+});
+
 test('cancels a site download when offline entitlement is unavailable', async () => {
     const session = new EventEmitter();
     const filmContents = {};
