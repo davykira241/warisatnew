@@ -258,7 +258,6 @@ function createWindow() {
             filmMonitor = new DevtoolsMonitor(webContents, {
                 onMediaDetected: stream => {
                     sendToMain('media-stream-detected', { ...stream, source: 'films' });
-                    filmViewManager?.showDownloadAssistant(stream);
                 },
                 onError: () => sendToMain('network-monitor-status', {
                     status: 'limited',
