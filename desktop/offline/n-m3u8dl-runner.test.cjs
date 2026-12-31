@@ -161,7 +161,7 @@ test('refuses HLS outputs without both a video and an audio track', async () => 
                         await fs.writeFile(path.join(saveDirectory, 'video.mkv'), Buffer.from('fake-video'));
                         child.stdout.end();
                     } else {
-                        child.stdout.end('video\\n');
+                        child.stdout.end('video\n');
                     }
                     child.stderr.end();
                     child.emit('close', 0, null);
