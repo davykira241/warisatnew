@@ -2,6 +2,12 @@ const { FrameManager } = require('./frame-manager.cjs');
 const { RequestTracker } = require('./request-tracker.cjs');
 const { MediaDetector } = require('./media-detector.cjs');
 
+const DOWNLOADABLE_TYPES = new Set(['hls', 'mp4', 'm4v', 'webm', 'mov', 'mkv']);
+
+function isDownloadableMedia(candidate) {
+    return Boolean(candidate && DOWNLOADABLE_TYPES.has(candidate.type));
+}
+
 class DevtoolsMonitor {
     constructor(webContents, { onMediaDetected = () => {}, onError = () => {} } = {}) {
         this.webContents = webContents;
@@ -92,7 +98,19 @@ class DevtoolsMonitor {
                 ...params,
                 trackerKey: `${sessionId || 'root'}:${params.requestId}`
             });
-            if (entry?.blockedReason) this.detector.consider(entry, this.requests.classify(entry));
+            const candidate = this.requests.classify(entry);
+            if (entry?.blockedReason) {
+                this.detector.consider(entry, candidate);
+            } else if (
+                entry &&
+                Number(entry.status) >= 200 &&
+                Number(entry.status) < 400 &&
+                isDownloadableMedia(candidate)
+            ) {
+                // À la manière d'un gestionnaire de téléchargement intégré :
+                // remonter les réponses vidéo réellement servies, même non bloquées.
+                this.detector.offer(entry, candidate);
+            }
             return;
         }
 
@@ -140,4 +158,4 @@ class DevtoolsMonitor {
     }
 }
 
-module.exports = { DevtoolsMonitor };
+module.exports = { DevtoolsMonitor, isDownloadableMedia };
