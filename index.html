@@ -3099,6 +3099,7 @@
 
         let offlineReturnTarget = 'auth';
         let activeDetectedDownloadId = null;
+        let offlineLibraryRefreshTimer = null;
 
         function toggleMediaDownloadMenu() {
             document.getElementById('media-download-menu')?.classList.toggle('hidden');
@@ -3284,6 +3285,14 @@
             empty.className = 'rounded-xl border border-dashed border-white/10 p-6 text-center text-sm text-neutral-500';
             empty.textContent = message;
             container.append(empty);
+        }
+
+        function scheduleOfflineLibraryRefresh() {
+            if (offlineLibraryRefreshTimer !== null) return;
+            offlineLibraryRefreshTimer = setTimeout(() => {
+                offlineLibraryRefreshTimer = null;
+                void refreshOfflineLibrary();
+            }, 450);
         }
 
         async function refreshOfflineLibrary() {
@@ -3978,7 +3987,7 @@
                     }
                 }
                 if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
-                    void refreshOfflineLibrary();
+                    scheduleOfflineLibraryRefresh();
                 }
             });
             window.warisatDesktop?.onPlayerStateChanged(updateDesktopPlayerState);
