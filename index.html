@@ -3335,6 +3335,9 @@
 
         let offlineReturnTarget = 'auth';
         let offlineLibraryRefreshTimer = null;
+        let offlineLibraryItems = [];
+        let offlineLibraryQuery = '';
+        let offlineLibraryFilter = 'all';
         const MAX_FILM_DOWNLOAD_SOURCES = 12;
 
         function updateMediaDownloadToolbar() {
@@ -3475,7 +3478,7 @@
                 recentOfflineDownloadProgress.delete(recentOfflineDownloadProgress.keys().next().value);
             }
             const status = document.getElementById('offline-download-status');
-            if (status) {
+            if (status && progress.state !== 'metadata-updated') {
                 if (progress.state === 'completed') status.textContent = 'Téléchargement terminé : ' + (progress.title || 'Vidéo');
                 else if (progress.state === 'error' || progress.state === 'cancelled') status.textContent = progress.message || 'Téléchargement interrompu.';
                 else status.textContent = 'Téléchargement en cours : ' + (progress.title || 'Vidéo') + ' · ' + formatOfflineSize(progress.downloadedBytes);
@@ -3761,6 +3764,243 @@
             container.append(empty);
         }
 
+        function setOfflineLibraryQuery(value) {
+            offlineLibraryQuery = String(value || '').trim().toLocaleLowerCase();
+            renderOfflineCollection(offlineLibraryItems);
+        }
+
+        function setOfflineLibraryFilter(value) {
+            offlineLibraryFilter = ['all', 'with-cover', 'to-enrich'].includes(value) ? value : 'all';
+            document.querySelectorAll('[data-offline-filter]').forEach(button => {
+                button.classList.toggle('active', button.dataset.offlineFilter === offlineLibraryFilter);
+            });
+            renderOfflineCollection(offlineLibraryItems);
+        }
+
+        function formatOfflineRuntime(minutes) {
+            const value = Number(minutes) || 0;
+            if (!value) return '';
+            const hours = Math.floor(value / 60);
+            const remaining = value % 60;
+            return hours ? hours + ' h' + (remaining ? ' ' + remaining + ' min' : '') : remaining + ' min';
+        }
+
+        function offlineItemTitle(item) {
+            return String(item?.metadata?.title || item?.title || 'Film sans titre');
+        }
+
+        function updateOfflineHero(items) {
+            const item = items[0] || null;
+            const title = document.getElementById('offline-hero-title');
+            const description = document.getElementById('offline-hero-description');
+            const image = document.getElementById('offline-hero-image');
+            const year = document.getElementById('offline-hero-year');
+            const play = document.getElementById('offline-hero-play');
+            if (!item) {
+                if (title) title.textContent = 'Votre cinéma. À votre rythme.';
+                if (description) description.textContent = 'Téléchargez un film depuis le serveur Films et retrouvez votre collection, même sans connexion.';
+                if (image) { image.removeAttribute('src'); image.classList.add('hidden'); }
+                if (year) { year.textContent = ''; year.classList.add('hidden'); }
+                if (play) { play.classList.add('hidden'); play.classList.remove('inline-flex'); play.onclick = null; }
+                return;
+            }
+            const metadata = item.metadata || {};
+            if (title) title.textContent = offlineItemTitle(item);
+            if (description) description.textContent = metadata.overview || 'Votre film est conservé sur cet appareil et prêt à être regardé hors ligne.';
+            const cover = item.backdropUrl || item.posterUrl || '';
+            if (image) {
+                image.classList.toggle('hidden', !cover);
+                if (cover) {
+                    image.onerror = () => image.classList.add('hidden');
+                    image.src = cover;
+                } else image.removeAttribute('src');
+            }
+            const releaseYear = metadata.year || String(metadata.releaseDate || '').slice(0, 4);
+            if (year) {
+                year.textContent = releaseYear ? '· ' + releaseYear : '';
+                year.classList.toggle('hidden', !releaseYear);
+            }
+            if (play) {
+                play.classList.remove('hidden');
+                play.classList.add('inline-flex');
+                play.onclick = () => { void playOfflineDownload(item.id); };
+            }
+        }
+
+        function createOfflineLibraryCard(item) {
+            const metadata = item.metadata || {};
+            const titleText = offlineItemTitle(item);
+            const card = document.createElement('article');
+            card.className = 'offline-library-card group min-w-0';
+            card.dataset.offlineItemId = item.id;
+
+            const poster = document.createElement('div');
+            poster.className = 'offline-library-poster';
+            const placeholder = document.createElement('div');
+            placeholder.className = 'offline-poster-empty';
+            placeholder.textContent = 'W';
+            poster.append(placeholder);
+
+            const cover = item.posterUrl || '';
+            if (cover) {
+                const image = document.createElement('img');
+                image.src = cover;
+                image.alt = 'Affiche de ' + titleText;
+                image.loading = 'lazy';
+                image.decoding = 'async';
+                image.referrerPolicy = 'no-referrer';
+                image.onerror = () => image.remove();
+                poster.append(image);
+            }
+
+            const topBadge = document.createElement('span');
+            topBadge.className = 'absolute left-2.5 top-2.5 z-[4] rounded-md border border-white/15 bg-black/55 px-2 py-1 text-[8px] font-extrabold uppercase tracking-[0.13em] text-white/90 backdrop-blur';
+            topBadge.textContent = item.posterUrl ? 'Hors ligne' : 'Jaquette à compléter';
+            poster.append(topBadge);
+
+            const overlay = document.createElement('div');
+            overlay.className = 'offline-card-overlay';
+            const play = document.createElement('button');
+            play.type = 'button';
+            play.className = 'offline-card-play';
+            play.textContent = '▶  Regarder';
+            play.addEventListener('click', event => {
+                event.stopPropagation();
+                void playOfflineDownload(item.id);
+            });
+            const details = document.createElement('button');
+            details.type = 'button';
+            details.className = 'offline-card-more';
+            details.textContent = 'Voir la fiche';
+            details.addEventListener('click', event => {
+                event.stopPropagation();
+                openOfflineDetails(item.id);
+            });
+            overlay.append(play, details);
+            poster.append(overlay);
+            poster.addEventListener('click', () => openOfflineDetails(item.id));
+
+            const title = document.createElement('h3');
+            title.className = 'mt-3 truncate text-[13px] font-extrabold tracking-tight text-white';
+            title.textContent = titleText;
+            title.title = titleText;
+
+            const infoParts = [];
+            const releaseYear = metadata.year || String(metadata.releaseDate || '').slice(0, 4);
+            if (releaseYear) infoParts.push(releaseYear);
+            if (Array.isArray(metadata.genres) && metadata.genres.length) infoParts.push(metadata.genres[0]);
+            const runtime = formatOfflineRuntime(metadata.runtime);
+            if (runtime) infoParts.push(runtime);
+            if (metadata.rating > 0) infoParts.push('★ ' + Number(metadata.rating).toFixed(1));
+
+            const meta = document.createElement('p');
+            meta.className = 'mt-1.5 min-h-4 truncate text-[10px] font-medium text-neutral-500';
+            meta.textContent = infoParts.length ? infoParts.join('  ·  ') : (item.source === 'site' ? 'Serveur Films' : 'WariSat');
+
+            const footer = document.createElement('div');
+            footer.className = 'mt-2 flex items-center justify-between gap-2';
+            const size = document.createElement('span');
+            size.className = 'text-[9px] font-semibold text-neutral-600';
+            size.textContent = formatOfflineSize(item.size);
+            const source = document.createElement('span');
+            source.className = 'text-[8px] font-bold uppercase tracking-[0.15em] text-neutral-600';
+            source.textContent = item.source === 'site' ? 'Films' : 'Local';
+            footer.append(size, source);
+
+            card.append(poster, title, meta, footer);
+            return card;
+        }
+
+        function renderOfflineCollection(items) {
+            const completedList = document.getElementById('offline-download-list');
+            const count = document.getElementById('offline-library-count');
+            if (!completedList) return;
+
+            const visible = (Array.isArray(items) ? items : []).filter(item => {
+                const metadata = item.metadata || {};
+                const hasCover = Boolean(item.posterUrl);
+                if (offlineLibraryFilter === 'with-cover' && !hasCover) return false;
+                if (offlineLibraryFilter === 'to-enrich' && metadata.title && hasCover) return false;
+                if (!offlineLibraryQuery) return true;
+                const haystack = [
+                    offlineItemTitle(item),
+                    metadata.overview,
+                    metadata.year,
+                    ...(Array.isArray(metadata.genres) ? metadata.genres : [])
+                ].join(' ').toLocaleLowerCase();
+                return haystack.includes(offlineLibraryQuery);
+            });
+
+            completedList.replaceChildren();
+            if (count) count.textContent = visible.length + ' / ' + items.length + ' film' + (items.length > 1 ? 's' : '');
+            for (const item of visible) completedList.append(createOfflineLibraryCard(item));
+
+            if (!visible.length) {
+                const message = items.length
+                    ? (offlineLibraryQuery ? 'Aucun film ne correspond à votre recherche.' : 'Aucun film dans ce filtre.')
+                    : 'Votre collection est encore vide. Lancez un film sur le serveur Films, puis utilisez son bouton Télécharger.';
+                appendOfflineEmptyState(completedList, message);
+            }
+        }
+
+        function openOfflineDetails(id) {
+            const item = offlineLibraryItems.find(entry => entry.id === id);
+            if (!item) return;
+            const metadata = item.metadata || {};
+            const modal = document.getElementById('offline-detail-modal');
+            const title = document.getElementById('offline-detail-title');
+            const meta = document.getElementById('offline-detail-meta');
+            const overview = document.getElementById('offline-detail-overview');
+            const poster = document.getElementById('offline-detail-poster');
+            const posterFallback = document.getElementById('offline-detail-poster-fallback');
+            const backdrop = document.getElementById('offline-detail-backdrop');
+            const play = document.getElementById('offline-detail-play');
+            const remove = document.getElementById('offline-detail-delete');
+            if (!modal) return;
+
+            if (title) title.textContent = offlineItemTitle(item);
+            const parts = [];
+            const year = metadata.year || String(metadata.releaseDate || '').slice(0, 4);
+            if (year) parts.push(year);
+            if (Array.isArray(metadata.genres) && metadata.genres.length) parts.push(metadata.genres.join(' · '));
+            const runtime = formatOfflineRuntime(metadata.runtime);
+            if (runtime) parts.push(runtime);
+            if (metadata.rating > 0) parts.push('★ ' + Number(metadata.rating).toFixed(1) + '/10');
+            parts.push(formatOfflineSize(item.size));
+            if (meta) meta.textContent = parts.join('   ·   ');
+            if (overview) overview.textContent = metadata.overview || 'Le serveur Films n’a pas fourni de synopsis pour ce titre. Le fichier vidéo reste disponible dans votre bibliothèque.';
+            if (poster) {
+                if (item.posterUrl) {
+                    poster.src = item.posterUrl;
+                    poster.classList.remove('hidden');
+                    poster.onerror = () => poster.classList.add('hidden');
+                } else {
+                    poster.removeAttribute('src');
+                    poster.classList.add('hidden');
+                }
+            }
+            if (posterFallback) posterFallback.classList.toggle('hidden', Boolean(item.posterUrl));
+            if (backdrop) {
+                if (item.backdropUrl) {
+                    backdrop.src = item.backdropUrl;
+                    backdrop.classList.remove('hidden');
+                    backdrop.onerror = () => backdrop.classList.add('hidden');
+                } else {
+                    backdrop.removeAttribute('src');
+                    backdrop.classList.add('hidden');
+                }
+            }
+            if (play) play.onclick = () => { closeOfflineDetails(); void playOfflineDownload(item.id); };
+            if (remove) remove.onclick = () => { closeOfflineDetails(); void deleteOfflineDownload(item.id); };
+            modal.classList.remove('hidden');
+            document.body.classList.add('overflow-hidden');
+        }
+
+        function closeOfflineDetails() {
+            document.getElementById('offline-detail-modal')?.classList.add('hidden');
+            document.body.classList.remove('overflow-hidden');
+        }
+
         function scheduleOfflineLibraryRefresh() {
             if (offlineLibraryRefreshTimer !== null) return;
             offlineLibraryRefreshTimer = setTimeout(() => {
@@ -3771,9 +4011,8 @@
 
         async function refreshOfflineLibrary() {
             const activeList = document.getElementById('offline-active-list');
-            const completedList = document.getElementById('offline-download-list');
             const status = document.getElementById('offline-download-status');
-            if (!completedList || !window.warisatDesktop?.listOfflineDownloads) {
+            if (!activeList || !window.warisatDesktop?.listOfflineDownloads) {
                 if (status) status.textContent = 'La bibliothèque hors ligne est disponible uniquement dans WariSat Desktop.';
                 return;
             }
@@ -3781,8 +4020,8 @@
                 const snapshot = await window.warisatDesktop.listOfflineDownloads();
                 const active = Array.isArray(snapshot?.active) ? snapshot.active : [];
                 const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
-                if (activeList) activeList.replaceChildren();
-                completedList.replaceChildren();
+                offlineLibraryItems = items;
+                activeList.replaceChildren();
 
                 const totalSize = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
                 const activeCount = document.getElementById('offline-active-count');
@@ -3792,85 +4031,58 @@
                 if (completedCount) completedCount.textContent = String(items.length);
                 if (totalSizeElement) totalSizeElement.textContent = formatOfflineSize(totalSize);
 
+                updateOfflineHero(items);
+                renderOfflineCollection(items);
+
                 for (const job of active) {
                     const card = document.createElement('article');
-                    card.className = 'rounded-2xl border border-amber-300/20 bg-amber-400/[0.05] p-4';
+                    card.className = 'offline-active-card';
                     const heading = document.createElement('div');
                     heading.className = 'flex items-start justify-between gap-3';
                     const details = document.createElement('div');
                     details.className = 'min-w-0 flex-1';
                     const title = document.createElement('p');
-                    title.className = 'truncate text-sm font-bold text-white';
+                    title.className = 'truncate text-xs font-extrabold text-white';
                     title.textContent = job.title || 'Téléchargement en cours';
                     const meta = document.createElement('p');
-                    meta.className = 'mt-1 text-[11px] text-neutral-400';
-                    meta.textContent = (job.source === 'site' ? 'Site Films' : 'WariSat') + ' · ' + (job.kind === 'hls' ? 'Flux HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(job.downloadedBytes) + ' reçus';
+                    meta.className = 'mt-1 text-[10px] text-neutral-500';
+                    meta.textContent = (job.source === 'site' ? 'Site Films' : 'WariSat') + ' · ' +
+                        (job.kind === 'hls' ? 'Flux HLS' : 'Fichier vidéo') + ' · ' +
+                        formatOfflineSize(job.downloadedBytes) + ' reçus';
                     details.append(title, meta);
+
                     const cancel = document.createElement('button');
-                    cancel.className = 'shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-white/10';
+                    cancel.className = 'shrink-0 rounded-lg border border-white/10 px-3 py-2 text-[10px] font-bold text-neutral-400 transition hover:border-red-400/30 hover:bg-red-500/10 hover:text-red-200';
                     cancel.textContent = 'Annuler';
                     cancel.addEventListener('click', async () => {
                         await window.warisatDesktop.cancelOfflineDownload(job.id);
                         await refreshOfflineLibrary();
                     });
                     heading.append(details, cancel);
+
                     const progress = document.createElement('progress');
-                    progress.className = 'mt-4 h-1.5 w-full accent-amber-400';
+                    progress.className = 'mt-4 h-1.5 w-full accent-amber-300';
                     if (job.totalBytes > 0) {
                         progress.max = 100;
                         progress.value = Math.min(100, job.downloadedBytes / job.totalBytes * 100);
-                    } else {
-                        progress.removeAttribute('value');
-                    }
+                    } else progress.removeAttribute('value');
+
                     const percent = document.createElement('p');
-                    percent.className = 'mt-2 text-right text-[10px] text-neutral-500';
+                    percent.className = 'mt-2 text-right text-[9px] font-semibold text-neutral-600';
                     percent.textContent = job.totalBytes > 0
                         ? Math.round(job.downloadedBytes / job.totalBytes * 100) + ' %'
                         : 'Réception du flux · taille totale inconnue';
                     card.append(heading, progress, percent);
-                    activeList?.append(card);
+                    activeList.append(card);
                 }
 
-                for (const item of items) {
-                    const card = document.createElement('article');
-                    card.className = 'flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.025] p-4 sm:flex-row sm:items-center';
-                    const icon = document.createElement('div');
-                    icon.className = 'grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-sky-300/15 bg-sky-400/[0.06] text-2xl text-sky-200';
-                    icon.textContent = '▶';
-                    const details = document.createElement('div');
-                    details.className = 'min-w-0 flex-1';
-                    const title = document.createElement('p');
-                    title.className = 'truncate text-sm font-bold text-white';
-                    title.textContent = item.title || 'Vidéo';
-                    const meta = document.createElement('p');
-                    meta.className = 'mt-1 text-[11px] text-neutral-400';
-                    meta.textContent = (item.source === 'site' ? 'Site Films' : 'WariSat') + ' · ' + (item.kind === 'hls' ? 'Vidéo HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(item.size);
-                    const date = document.createElement('p');
-                    date.className = 'mt-1 text-[10px] text-neutral-600';
-                    date.textContent = 'Ajouté le ' + new Date(item.completedAt).toLocaleString();
-                    details.append(title, meta, date);
-                    const actions = document.createElement('div');
-                    actions.className = 'flex shrink-0 gap-2';
-                    const play = document.createElement('button');
-                    play.className = 'rounded-lg bg-sky-500/20 px-4 py-2.5 text-xs font-bold text-sky-100 hover:bg-sky-500/30';
-                    play.textContent = 'Lire';
-                    play.addEventListener('click', () => { void playOfflineDownload(item.id); });
-                    const remove = document.createElement('button');
-                    remove.className = 'rounded-lg border border-red-400/20 px-3 py-2.5 text-xs font-semibold text-red-200 hover:bg-red-500/10';
-                    remove.textContent = 'Supprimer';
-                    remove.addEventListener('click', () => { void deleteOfflineDownload(item.id); });
-                    actions.append(play, remove);
-                    card.append(icon, details, actions);
-                    completedList.append(card);
+                if (!active.length) {
+                    appendOfflineEmptyState(activeList, 'Aucun transfert en cours. Vos téléchargements apparaîtront ici.');
                 }
-
-                if (activeList && !active.length) {
-                    appendOfflineEmptyState(activeList, 'Aucun téléchargement en cours.');
+                if (status) {
+                    status.textContent = active.length + ' transfert(s) en cours · ' + items.length +
+                        ' film(s) prêt(s) dans votre collection.';
                 }
-                if (!items.length) {
-                    appendOfflineEmptyState(completedList, 'Aucune vidéo téléchargée pour le moment. Lancez la lecture d’un contenu puis utilisez le bouton Télécharger dans la barre de menu.');
-                }
-                if (status) status.textContent = active.length + ' transfert(s) en cours · ' + items.length + ' vidéo(s) disponible(s) hors ligne.';
             } catch (error) {
                 if (status) status.textContent = error.message || 'Impossible de lire la bibliothèque hors ligne.';
             }
@@ -4429,6 +4641,11 @@
             window.warisatDesktop?.onOfflineDownloadProgress(handleOfflineDownloadProgress);
             window.warisatDesktop?.onOfflineDownloadError(error => {
                 showToast(error?.message || 'Le téléchargement du site Films n’a pas pu être ajouté à Hors ligne.');
+            });
+            window.warisatDesktop?.onOfflineMetadataUpdated(() => {
+                if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
+                    scheduleOfflineLibraryRefresh();
+                }
             });
             window.warisatDesktop?.onPlayerStateChanged(updateDesktopPlayerState);
             window.warisatDesktop?.onAdblockStatusChanged(status => {
