@@ -131,7 +131,7 @@ test('keeps browser fallback disabled for authorization headers', async t => {
 });
 
 
-test('ranks a verified HLS master with separate audio above direct files', async t => {
+test('prioritizes an accessible direct video file over an HLS playlist', async t => {
     const { engine } = await createEngine(t);
     const plan = engine.planDownloadSources([
         {
@@ -161,9 +161,9 @@ test('ranks a verified HLS master with separate audio above direct files', async
             reasonCode: 'not-a-video-source'
         }
     ]);
-    assert.equal(plan.recommendedCandidateId, '22222222-2222-4222-8222-222222222222');
-    assert.equal(plan.strategy, 'n-m3u8dl-re');
-    assert.equal(plan.recommendation.reasonCode, 'hls-master-vod-audio');
+    assert.equal(plan.recommendedCandidateId, '11111111-1111-4111-8111-111111111111');
+    assert.equal(plan.strategy, 'direct-file');
+    assert.equal(plan.recommendation.reasonCode, 'direct-video');
     assert.equal(plan.eligibleCount, 2);
 });
 

@@ -4246,6 +4246,9 @@
             window.warisatDesktop?.onPopupRequested(handleDesktopPopup);
             window.warisatDesktop?.onMediaStreamDetected(handleDetectedMedia);
             window.warisatDesktop?.onOfflineDownloadProgress(handleOfflineDownloadProgress);
+            window.warisatDesktop?.onOfflineDownloadError(error => {
+                showToast(error?.message || 'Le téléchargement du site Films n’a pas pu être ajouté à Hors ligne.');
+            });
             window.warisatDesktop?.onPlayerStateChanged(updateDesktopPlayerState);
             window.warisatDesktop?.onAdblockStatusChanged(status => {
                 adblockStatus = status;

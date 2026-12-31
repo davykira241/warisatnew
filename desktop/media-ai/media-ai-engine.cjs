@@ -247,7 +247,7 @@ class MediaAiEngine {
 
                 if (candidate.eligible === true && (!status || (status >= 200 && status < 400))) {
                     if (kind === 'hls-master-vod' && manifest.hasVideoVariant === true) {
-                        score = 160;
+                        score = 150;
                         if (manifest.hasSeparateAudio === true) {
                             score += 8;
                             reasonCode = 'hls-master-vod-audio';
@@ -263,9 +263,9 @@ class MediaAiEngine {
                         message = 'Une playlist HLS VOD complète a été vérifiée.';
                         strategy = 'n-m3u8dl-re';
                     } else if (kind === 'direct-video') {
-                        score = 120;
+                        score = 180;
                         reasonCode = 'direct-video';
-                        message = 'Un fichier vidéo direct avec réponse serveur valide a été retenu.';
+                        message = 'Le fichier vidéo direct a été retenu en priorité ; aucun assemblage HLS n’est nécessaire.';
                         strategy = 'direct-file';
                     }
                 }

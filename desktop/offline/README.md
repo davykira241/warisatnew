@@ -14,7 +14,7 @@ Les téléchargements sont réservés au serveur Films. Le menu est intégré à
 
 ## Formats pris en charge
 
-- Fichiers vidéo directs : MP4, M4V, WebM, MOV, MKV et TS.
+- Fichiers vidéo directs : MKV, MP4, M4V, WebM, MOV, TS et AVI. Les téléchargements natifs du site Films sont enregistrés dans le même gestionnaire Hors ligne.
 - HLS VOD non chiffré, avec playlist complète EXT-X-ENDLIST et ressources compatibles avec le gestionnaire hors ligne.
 
 Les flux HLS en direct, les variantes avec pistes audio ou sous-titres séparés, les plages d’octets, les flux DASH et les playlists HLS chiffrées ou protégées sont refusés. Le mécanisme ne contourne ni DRM ni contrôle d’accès. La source doit autoriser le téléchargement.
@@ -32,7 +32,7 @@ Une révocation à distance ne peut être connue qu'au retour du réseau. L'acc�
 ## Confidentialité et sécurité
 
 - Les URL signées, cookies et en-têtes d'authentification ne sont pas enregistrés dans l'index local.
-- Les ressources réseau sont récupérées via le proxy média local sécurisé de WariSat.
+- Les ressources réseau détectées par WariSat sont récupérées via le proxy média local sécurisé. Les téléchargements natifs du site sont enregistrés dans un dossier temporaire privé puis importés dans la bibliothèque après validation du fichier.
 - Les téléchargements sont limités aux flux détectés sur la vue native Films et revérifiés dans le processus principal.
 - La lecture hors ligne passe par un serveur local lié à 127.0.0.1, sans exposer les fichiers sur le réseau.
 - Les métadonnées persistées sont limitées au titre, au format, à la taille, à l’identifiant local et à la date du téléchargement.

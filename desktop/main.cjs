@@ -21,6 +21,7 @@ const { getCookiesForStream } = require('./streaming/cookie-manager.cjs');
 const { OfflineDownloadManager } = require('./offline/offline-download-manager.cjs');
 const { N_m3u8DlRunner } = require('./offline/n-m3u8dl-runner.cjs');
 const { FilmDownloadSourceCache } = require('./offline/film-download-source-cache.cjs');
+const { FilmSiteDownloadCapture } = require('./offline/film-site-download-capture.cjs');
 const { buildOfflineAccessRecord, validateOfflineAccessRecord } = require('./offline/offline-access.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
@@ -62,6 +63,7 @@ let navigationManager;
 let filmViewManager;
 let mediaAiEngine;
 let offlineDownloadManager;
+let filmSiteDownloadCapture;
 let offlineEntitlementPath;
 const filmDownloadSourceCache = new FilmDownloadSourceCache({
     maxEntries: 120,
@@ -806,6 +808,16 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         console.error('Initialisation de la bibliothèque hors ligne impossible :', error.message);
         offlineDownloadManager = null;
     }
+
+    // Le bouton Télécharger du site Films passe par l'évènement natif Electron
+    // "will-download". On le relie au même gestionnaire Hors ligne que le bouton WariSat.
+    filmSiteDownloadCapture = new FilmSiteDownloadCapture({
+        getFilmsWebContents: () => filmViewManager?.webContents || null,
+        getDownloadManager: () => offlineDownloadManager,
+        getOfflineAccess: readOfflineEntitlement,
+        onError: error => sendToMain('offline:download-error', error)
+    });
+    filmSiteDownloadCapture.attach(browserSession);
     createWindow();
 
     app.on('activate', () => {
@@ -817,6 +829,7 @@ app.on('before-quit', event => {
     headerModifier?.clear();
     adBlockManager?.dispose();
     webRequestCoordinator?.detach();
+    filmSiteDownloadCapture?.dispose();
     if (streamProxy) void streamProxy.close();
     if (offlineDownloadManager) void offlineDownloadManager.close();
     if (isQuitting || !mpvManager.current) return;

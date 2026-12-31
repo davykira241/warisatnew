@@ -123,3 +123,18 @@ test('cancels an unsupported native download and reports a recoverable error', a
     assert.match(errors[0].message, /format non pris en charge/);
     capture.dispose();
 });
+
+
+test('wires the native Films download capture into Electron session and the Offline notification channel', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const root = path.resolve(__dirname, '../..');
+    const main = fs.readFileSync(path.join(root, 'desktop/main.cjs'), 'utf8');
+    const preload = fs.readFileSync(path.join(root, 'desktop/preload.cjs'), 'utf8');
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    assert.match(main, /new FilmSiteDownloadCapture/);
+    assert.match(main, /filmSiteDownloadCapture\.attach\(browserSession\)/);
+    assert.match(main, /getFilmsWebContents:\s*\(\)\s*=>\s*filmViewManager\?\.webContents/);
+    assert.match(preload, /onOfflineDownloadError:\s*callback\s*=>\s*subscribe\('offline:download-error'/);
+    assert.match(html, /onOfflineDownloadError\(error\s*=>/);
+});
