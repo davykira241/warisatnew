@@ -48,11 +48,11 @@ test('filters cookies by target domain, path, secure flag and expiry', () => {
         { domain: 'other.example.com', path: '/', name: 'other', value: 'x' },
         { domain: 'media.example.com', path: '/', name: 'expired', value: 'x', expirationDate: 1 },
         { domain: 'media.example.com', path: '/', name: 'bad;name', value: 'x' },
-        { domain: 'media.example.com', path: '/', name: 'host-only', value: 'h' }
+        { domain: 'media.example.com', path: '/', name: 'host-only', value: 'h', secure: true }
     ]);
     const session = { cookieJar: jar };
     const secure = getCookieHeaderForTarget(session, new URL('https://media.example.com/video/movie.m3u8'));
-    assert.equal(secure, 'media=m; root=r');
+    assert.equal(secure, 'media=m; root=r; host-only=h');
     const insecure = getCookieHeaderForTarget(session, new URL('http://media.example.com/video/movie.m3u8'));
     assert.equal(insecure, '');
     const other = getCookieHeaderForTarget(session, new URL('https://other.example.com/'));
