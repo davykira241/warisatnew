@@ -10,14 +10,14 @@ function buildOfflineAccessRecord(profile, now = Date.now()) {
     if (
         !userId ||
         userId.length > 128 ||
-        !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email) ||
+        !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
         profile.blocked === true
     ) {
         return null;
     }
 
-    // An administrator is verified by Supabase app_metadata before the UI calls
-    // this function. Admin access has a short local grace window, not a subscription expiry.
+    // L'administrateur est validé par Supabase avant que l'interface appelle
+    // cette fonction. Son accès local est limité à une grâce de 24 heures.
     if (isAdmin) {
         return {
             version: 1,
@@ -61,7 +61,7 @@ function validateOfflineAccessRecord(record, now = Date.now()) {
     if (
         !userId ||
         userId.length > 128 ||
-        !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email) ||
+        !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
         !Number.isFinite(expiresAt) ||
         !Number.isFinite(verifiedAt) ||
         (!isAdmin && expiresAt <= now)
