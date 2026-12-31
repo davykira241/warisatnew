@@ -1,4 +1,5 @@
 const net = require('node:net');
+const { EventEmitter } = require('node:events');
 
 const COMMANDS = new Map([
     ['pause', ['cycle', 'pause']],
@@ -7,8 +8,9 @@ const COMMANDS = new Map([
     ['stop', ['quit']]
 ]);
 
-class MpvIpc {
+class MpvIpc extends EventEmitter {
     constructor(socket) {
+        super();
         this.socket = socket;
         this.nextRequestId = 1;
         this.pending = new Map();
@@ -40,10 +42,17 @@ class MpvIpc {
     command(name) {
         const command = COMMANDS.get(name);
         if (!command) return Promise.reject(new Error('Commande MPV non autorisée.'));
+        return this.sendCommand(command);
+    }
+
+    sendCommand(command) {
+        if (!Array.isArray(command) || command.length === 0 || !this.socket || this.socket.destroyed) {
+            return Promise.reject(new Error('La connexion au lecteur MPV est indisponible.'));
+        }
         const requestId = this.nextRequestId++;
         return new Promise((resolve, reject) => {
             this.pending.set(requestId, { resolve, reject });
-            this.socket.write(`${JSON.stringify({ command, request_id: requestId })}\n`, error => {
+            this.socket.write(JSON.stringify({ command, request_id: requestId }) + '\n', error => {
                 if (!error) return;
                 this.pending.delete(requestId);
                 reject(error);
@@ -63,10 +72,15 @@ class MpvIpc {
             } catch {
                 continue;
             }
+            if (typeof response.event === 'string') {
+                this.emit('event', response);
+                this.emit(response.event, response);
+                continue;
+            }
             const pending = this.pending.get(response.request_id);
             if (!pending) continue;
             this.pending.delete(response.request_id);
-            if (response.error === 'success') pending.resolve({ success: true });
+            if (response.error === 'success') pending.resolve({ success: true, data: response.data });
             else pending.reject(new Error('MPV n’a pas accepté cette commande.'));
         }
     }
