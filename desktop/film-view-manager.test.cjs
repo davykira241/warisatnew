@@ -236,9 +236,15 @@ test('la détection de flux alimente le bouton Télécharger de la barre sans la
 
     const normalizedHtml = html.replace(/\r\n/g, '\n');
     const scrollStart = normalizedHtml.indexOf('class="tv-nav-scroll');
-    const scrollEnd = normalizedHtml.indexOf('\n                </div>\n\n                <div\n                    id="media-download-menu"', scrollStart);
-    assert.ok(scrollStart >= 0 && scrollEnd > scrollStart, 'Le menu Télécharger doit être hors de la zone à défilement horizontal.');
-    assert.ok(normalizedHtml.indexOf('id="media-download-menu"') > scrollEnd, 'Le panneau ne doit pas être coupé par overflow-x-auto.');
+    const menuIndex = normalizedHtml.indexOf('id="media-download-menu"');
+    assert.ok(scrollStart >= 0 && menuIndex > scrollStart, 'Le bouton et le menu Télécharger doivent être dans la barre.');
+    const scrollElementStart = normalizedHtml.lastIndexOf('<div', scrollStart);
+    const scrollMarkup = normalizedHtml.slice(scrollElementStart, menuIndex);
+    let scrollDepth = 0;
+    for (const tag of scrollMarkup.matchAll(/<\\/?div\\b[^>]*>/gi)) {
+        scrollDepth += tag[0].startsWith('</') ? -1 : 1;
+    }
+    assert.equal(scrollDepth, 0, 'Le menu Télécharger doit être un frère de la zone à défilement horizontal, et non un de ses descendants.');
 
     assert.match(html, /id="media-download-toolbar-button"/);
     assert.match(html, /id="media-download-menu"/);
