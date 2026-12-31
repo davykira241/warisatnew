@@ -344,7 +344,7 @@ function createWindow() {
             if (!capture.trackSignedDownload(rawUrl)) return true;
             try {
                 webContents.downloadURL(rawUrl, {
-                    headers: buildSignedFilmDownloadHeaders(webContents, details)
+                    headers: buildSignedFilmDownloadHeaders(webContents, details, rawUrl)
                 });
             } catch (error) {
                 capture.forgetSignedDownload(rawUrl);
