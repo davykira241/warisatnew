@@ -316,7 +316,6 @@ ipcMain.handle('media-ai:open-detected', async (event, streamId) => {
             return { plan, engine: 'browser', browserUrl: prepared.url, proxied: prepared.proxied };
         } catch (error) {
             if (!plan.canFallback || plan.fallbackEngine !== 'mpv') throw error;
-            await withMpvWindow(() => streamManager.playDetected(stream));
             return {
                 plan,
                 engine: 'mpv',
@@ -326,7 +325,6 @@ ipcMain.handle('media-ai:open-detected', async (event, streamId) => {
         }
     }
 
-    await withMpvWindow(() => streamManager.playDetected(stream));
     return { plan, engine: 'mpv' };
 });
 
