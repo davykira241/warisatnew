@@ -68,7 +68,9 @@ function normalizeStoredFilmMetadata(value) {
         genres: normalized.genres,
         runtime: normalized.runtime,
         rating: normalized.rating,
-        language: normalized.language
+        language: normalized.language,
+        posterUrl: normalized.posterUrl,
+        backdropUrl: normalized.backdropUrl
     };
 }
 
