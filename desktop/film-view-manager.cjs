@@ -412,6 +412,7 @@ class FilmViewManager {
         contents.on('render-process-gone', (_event, details) => {
             this.visible = false;
             this.view?.setVisible(false);
+            this.hideDownloadAssistant({ clearPrompt: true });
             this.lastError = 'Le processus de la page Films s’est arrêté (' + details.reason + ').';
             this.emitState({ loading: false });
         });
