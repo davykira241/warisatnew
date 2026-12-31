@@ -189,9 +189,9 @@ class MediaAiEngine {
         if (browserSupported && mediaKind === 'hls') {
             primaryEngine = 'browser';
             reason = 'hls-browser-first';
-        } else if (browserSupported && BROWSER_EXTENSIONS.has(extension)) {
+        } else if (browserSupported && (BROWSER_EXTENSIONS.has(extension) || browserMimeSupported)) {
             primaryEngine = 'browser';
-            reason = 'browser-compatible-format';
+            reason = browserMimeSupported && !extension ? 'browser-compatible-mime' : 'browser-compatible-format';
         } else if (MPV_PREFERRED_EXTENSIONS.has(extension) || mediaKind === 'transport' || mediaKind === 'dash' || mediaKind === 'unknown') {
             primaryEngine = 'mpv';
             reason = 'native-decoder-or-transport-required';
