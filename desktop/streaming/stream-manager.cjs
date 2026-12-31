@@ -27,6 +27,42 @@ class StreamManager {
         return classifyMediaResource(url, mimeType, resourceType);
     }
 
+    async getScopedCookies(url) {
+        if (!this.electronSession) return [];
+        try {
+            return await getCookiesForStream(this.electronSession, url);
+        } catch (error) {
+            throw new Error('Les informations de session nécessaires au flux sont indisponibles.', { cause: error });
+        }
+    }
+
+    async prepareBrowserPlayback(value, options = {}) {
+        const url = validatePlaybackRequest(value);
+        const parsed = new URL(url);
+        const cookies = await this.getScopedCookies(url);
+        const headers = extractStreamHeaders(options) || {};
+        const isHls = /\.m3u8$/i.test(parsed.pathname) ||
+            /mpegurl/i.test(String(options.mimeType || ''));
+        const isInsecureHttp = parsed.protocol === 'http:';
+        const hasCustomHeaders = Object.keys(headers).length > 0;
+        const mustProxy = options.forceProxy === true || isHls || isInsecureHttp || hasCustomHeaders;
+
+        if (!mustProxy) return { url, proxied: false };
+        if (!this.streamProxy || typeof this.streamProxy.createStreamUrl !== 'function' || !this.streamProxy.port) {
+            throw new Error('Le proxy média local est indisponible pour ce flux navigateur.');
+        }
+
+        const proxiedUrl = this.streamProxy.createStreamUrl({
+            url,
+            headers,
+            cookies
+        });
+        if (typeof proxiedUrl !== 'string' || !proxiedUrl.startsWith('http://127.0.0.1:')) {
+            throw new Error('Le proxy média n’a pas fourni une URL locale valide.');
+        }
+        return { url: proxiedUrl, proxied: true };
+    }
+
     async resolveProxyUrlIfNeeded(url, headers, cookies) {
         if (!this.streamProxy || typeof this.streamProxy.createStreamUrl !== 'function') {
             return url;
@@ -34,8 +70,9 @@ class StreamManager {
         try {
             const parsed = new URL(url);
             const isInsecureHttp = parsed.protocol === 'http:';
+            const isHls = /\.m3u8$/i.test(parsed.pathname);
             const hasCustomHeaders = Boolean(headers && Object.keys(headers).length > 0);
-            if (!isInsecureHttp && !hasCustomHeaders) {
+            if (!isInsecureHttp && !isHls && !hasCustomHeaders) {
                 return url;
             }
             const proxied = await this.streamProxy.createStreamUrl({
