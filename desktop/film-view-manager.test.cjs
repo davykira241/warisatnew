@@ -225,7 +225,7 @@ test('les erreurs ERR_ABORTED de navigations secondaires ne sont pas des pannes 
     assert.equal(isNavigationAbortedError({ message: 'net::ERR_CONNECTION_TIMED_OUT' }), false);
 });
 
-test('la détection de flux affiche un assistant de téléchargement sans lancer MPV', () => {
+test('la détection de flux alimente le bouton Télécharger de la barre sans lancer MPV', () => {
     const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
     assert.doesNotMatch(html, /media-detected-notice/);
 
@@ -234,10 +234,15 @@ test('la détection de flux affiche un assistant de téléchargement sans lancer
     assert.match(handler[0], /renderMediaDownloadAssistant\(stream\)/);
     assert.doesNotMatch(handler[0], /showToast|playDetectedStream|playWithMpv/);
 
-    assert.match(html, /id="media-download-assistant"/);
+    assert.match(html, /id="media-download-toolbar-button"/);
+    assert.match(html, /id="media-download-menu"/);
+    assert.match(html, /id="media-download-title"/);
+    assert.match(html, /onclick="downloadDetectedStream\\(\\)"/);
+    assert.doesNotMatch(html, /id="media-download-assistant"/);
     assert.match(html, /id="offline-screen"/);
     assert.match(html, /function openOfflinePage\(/);
     assert.doesNotMatch(html, /id="offline-library-modal"/);
+    assert.match(html, /const onlineSessionIsValid/);
 });
 
 test('les commandes WebContentsView sont exposées par preload et enregistrées dans main', () => {
