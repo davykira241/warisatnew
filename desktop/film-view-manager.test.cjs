@@ -248,6 +248,12 @@ test('la détection de flux alimente le bouton Télécharger de la barre sans la
     assert.match(html, /function openOfflinePage\(/);
     assert.doesNotMatch(html, /id="offline-library-modal"/);
     assert.match(html, /const onlineSessionIsValid/);
+    const offlineOpen = html.match(/async function openOfflinePage\\(returnTarget\\) \\{[\\s\\S]*?function returnFromOfflinePage\\(/);
+    assert.ok(offlineOpen, 'La navigation Hors ligne doit être définie.');
+    assert.doesNotMatch(offlineOpen[0], /saveOfflineAccessSnapshot/, 'L’ouverture de la page ne doit pas renouveler la grâce hors ligne.');
+    const downloadHandler = html.match(/async function downloadDetectedStream\\(\\) \\{[\\s\\S]*?async function refreshOfflineAccessButton/);
+    assert.ok(downloadHandler, 'Le démarrage du téléchargement doit être défini.');
+    assert.match(downloadHandler[0], /await checkSubscriptionAccess\\(\\)/, 'Un téléchargement doit revérifier l’abonnement en ligne si l’autorisation locale manque.');
 });
 
 test('les commandes WebContentsView sont exposées par preload et enregistrées dans main', () => {
