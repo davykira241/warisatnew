@@ -48,6 +48,7 @@ test('does not fall back for network, server, authentication or unknown failures
         assert.equal(engine.shouldFallback({ plan, fromEngine: 'browser', failureCategory }), false);
     }
     assert.equal(engine.shouldFallback({ plan, fromEngine: 'browser', failureCategory: 'format' }), true);
+    assert.equal(engine.shouldFallback({ plan, fromEngine: 'browser', failureCategory: 'proxy' }), true);
     assert.equal(engine.shouldFallback({ plan, fromEngine: 'browser', failureCategory: 'format', fallbackAttempted: true }), false);
 });
 
