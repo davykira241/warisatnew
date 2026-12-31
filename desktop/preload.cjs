@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     onMediaStreamDetected: callback => subscribe('media-stream-detected', callback),
     onOfflineDownloadProgress: callback => subscribe('offline:download-progress', callback),
     onOfflineDownloadError: callback => subscribe('offline:download-error', callback),
+    onOfflineMetadataUpdated: callback => subscribe('offline:metadata-updated', callback),
     saveOfflineAccess: profile => ipcRenderer.invoke('offline:save-access', profile),
     getOfflineAccess: () => ipcRenderer.invoke('offline:get-access'),
     clearOfflineAccess: () => ipcRenderer.invoke('offline:clear-access'),
