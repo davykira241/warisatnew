@@ -155,6 +155,7 @@ class OfflineDownloadManager {
                     id: item.id,
                     title: sanitizeTitle(item.title),
                     kind: item.kind,
+                    source: item.source === 'site' ? 'site' : 'warisat',
                     entryName: item.entryName,
                     size: Number.isFinite(item.size) ? item.size : stat.size,
                     completedAt: Number.isFinite(item.completedAt) ? item.completedAt : Date.now(),
@@ -290,7 +291,7 @@ class OfflineDownloadManager {
             const entryName = 'video.' + job.externalExtension;
             await fs.rename(job.externalFilePath, path.join(finalDirectory, entryName));
             const record = {
-                id: job.id, title: job.title, kind: 'file', entryName,
+                id: job.id, title: job.title, kind: 'file', source: 'site', entryName,
                 size: stat.size, completedAt: Date.now(), state: 'completed'
             };
             this.records.set(job.id, record);

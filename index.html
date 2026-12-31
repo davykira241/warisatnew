@@ -3623,7 +3623,7 @@
                     title.textContent = job.title || 'Téléchargement en cours';
                     const meta = document.createElement('p');
                     meta.className = 'mt-1 text-[11px] text-neutral-400';
-                    meta.textContent = (job.kind === 'hls' ? 'Flux HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(job.downloadedBytes) + ' reçus';
+                    meta.textContent = (job.source === 'site' ? 'Site Films' : 'WariSat') + ' · ' + (job.kind === 'hls' ? 'Flux HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(job.downloadedBytes) + ' reçus';
                     details.append(title, meta);
                     const cancel = document.createElement('button');
                     cancel.className = 'shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-white/10';
@@ -3663,7 +3663,7 @@
                     title.textContent = item.title || 'Vidéo';
                     const meta = document.createElement('p');
                     meta.className = 'mt-1 text-[11px] text-neutral-400';
-                    meta.textContent = (item.kind === 'hls' ? 'Vidéo HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(item.size);
+                    meta.textContent = (item.source === 'site' ? 'Site Films' : 'WariSat') + ' · ' + (item.kind === 'hls' ? 'Vidéo HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(item.size);
                     const date = document.createElement('p');
                     date.className = 'mt-1 text-[10px] text-neutral-600';
                     date.textContent = 'Ajouté le ' + new Date(item.completedAt).toLocaleString();

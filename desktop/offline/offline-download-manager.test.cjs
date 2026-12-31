@@ -387,6 +387,10 @@ test('imports a native Films site MKV into the Offline library and reports progr
         assert.match(record.entryName,/\\.mkv$/i);
         assert.equal(manager.listDownloads().active.length,0);
         assert.equal(manager.listDownloads().items.length,1);
+        const reopened = new OfflineDownloadManager({rootPath,electronSession:{},streamManager:{streamProxy:{port:43210}},maxBytes:1024});
+        await reopened.initialize();
+        assert.equal(reopened.listDownloads().items[0].source,'site');
+        await reopened.close();
         assert.ok(events.some(event=>event.source==='site'&&event.state==='downloading'));
         assert.ok(events.some(event=>event.source==='site'&&event.state==='completed'));
         const response=await fetch(manager.getPlaybackUrl(started.id));
