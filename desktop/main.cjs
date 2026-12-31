@@ -571,7 +571,7 @@ ipcMain.handle('offline:get-film-page-metadata', async (event, expectedTitle = '
         throw new Error('La vue Films n’est pas ouverte. Ouvrez le serveur Films, puis affichez la page du film à enrichir.');
     }
     const pageUrl = contents.getURL?.() || '';
-    if (!/^https?:\\/\\//i.test(pageUrl)) {
+    if (!/^https?:\/\//i.test(pageUrl)) {
         throw new Error('Aucune page Films n’est chargée. Ouvrez le serveur Films et attendez que le contenu soit affiché.');
     }
     if (contents.isLoading?.()) {
