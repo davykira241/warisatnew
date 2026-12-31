@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     commandMpv: command => ipcRenderer.invoke('mpv-command', command),
     getMpvStatus: () => ipcRenderer.invoke('mpv-status'),
     planMediaPlayback: input => ipcRenderer.invoke('media-ai:plan', input),
+    prepareBrowserMediaUrl: input => ipcRenderer.invoke('media-ai:prepare-browser-url', input),
     recordMediaPlaybackOutcome: input => ipcRenderer.invoke('media-ai:record-outcome', input),
     shouldFallbackMediaPlayback: input => ipcRenderer.invoke('media-ai:should-fallback', input),
     classifyMediaPlaybackFailure: input => ipcRenderer.invoke('media-ai:classify-failure', input),
