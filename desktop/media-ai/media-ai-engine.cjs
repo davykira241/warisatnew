@@ -1,0 +1,266 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const ENGINES = new Set(['mpv', 'browser']);
+const FAILURE_CATEGORIES = new Set([
+    'format', 'decoder', 'unsupported', 'network', 'server',
+    'authentication', 'crash', 'cancelled', 'unknown'
+]);
+const MAX_PROFILES = 250;
+const PROFILE_VERSION = 1;
+
+const BROWSER_EXTENSIONS = new Set([
+    'mp4', 'm4v', 'webm', 'ogv', 'mp3', 'm4a', 'aac', 'oga', 'ogg', 'wav'
+]);
+const MPV_PREFERRED_EXTENSIONS = new Set([
+    'mkv', 'avi', 'flv', 'ts', 'm2ts', 'mts', 'vob', 'mpeg', 'mpg',
+    'wmv', 'asf', 'ac3', 'dts', 'mka'
+]);
+
+function getExtension(url) {
+    const pathname = url.pathname.toLowerCase();
+    const match = pathname.match(/\.([a-z0-9]{1,8})$/);
+    return match ? match[1] : '';
+}
+
+function classifyMedia(url, mimeType = '') {
+    const mime = String(mimeType || '').toLowerCase().split(';')[0].trim();
+    const extension = getExtension(url);
+
+    if (extension === 'm3u8' || mime.includes('mpegurl')) return 'hls';
+    if (extension === 'mpd' || mime === 'application/dash+xml') return 'dash';
+    if (['ts', 'm2ts', 'mts'].includes(extension) || mime === 'video/mp2t') return 'transport';
+    if (mime.startsWith('audio/') || ['mp3', 'm4a', 'aac', 'oga', 'ogg', 'wav', 'ac3', 'dts'].includes(extension)) return 'audio';
+    if (mime.startsWith('video/') || BROWSER_EXTENSIONS.has(extension) || MPV_PREFERRED_EXTENSIONS.has(extension)) return 'video';
+    return 'unknown';
+}
+
+function hasCustomHeaders(headers = {}) {
+    if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return false;
+    return Object.entries(headers).some(([name, value]) => {
+        const key = String(name).toLowerCase();
+        return ['origin', 'referer', 'user-agent', 'authorization'].includes(key) &&
+            typeof value === 'string' && value.trim().length > 0;
+    });
+}
+
+function classifyFailure(error) {
+    const code = String(error?.code || error?.errorCode || '').toLowerCase();
+    const message = String(error?.message || error?.text || error || '').toLowerCase();
+    const value = code + ' ' + message;
+
+    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|http\s*(4\d\d|5\d\d)|status\s*(401|403|404|429|5\d\d)|econn|enotfound|tls|certificate/.test(value)) {
+        if (/401|403|unauthori[sz]ed|forbidden|authentication|cookie|token/.test(value)) return 'authentication';
+        return 'network';
+    }
+    if (/unsupported|not supported|no decoder|decoder|codec|demux|invalid data|unknown format|could not find codec|failed to open.*stream|media_err_src_not_supported/.test(value)) {
+        return 'format';
+    }
+    if (/crash|crashed|render-process-gone|child process.*gone|segmentation fault/.test(value)) return 'crash';
+    if (/abort|cancelled|canceled|user stopped/.test(value)) return 'cancelled';
+    return 'unknown';
+}
+
+function safeCounter(value) {
+    return Number.isInteger(value) && value >= 0 ? Math.min(value, 1000000) : 0;
+}
+
+class MediaAiEngine {
+    constructor({ storagePath, clock = () => Date.now() } = {}) {
+        if (typeof storagePath !== 'string' || !storagePath.trim()) {
+            throw new TypeError('Un chemin de stockage local est requis pour le moteur média IA.');
+        }
+        this.storagePath = storagePath;
+        this.clock = clock;
+        this.profiles = new Map();
+        this.initialized = false;
+        this.writeQueue = Promise.resolve();
+    }
+
+    async initialize() {
+        if (this.initialized) return this.getStatus();
+        try {
+            const raw = await fs.readFile(this.storagePath, 'utf8');
+            const parsed = JSON.parse(raw);
+            if (parsed?.version === PROFILE_VERSION && parsed.profiles && typeof parsed.profiles === 'object') {
+                for (const [key, value] of Object.entries(parsed.profiles).slice(-MAX_PROFILES)) {
+                    if (!/^[a-f0-9]{64}$/.test(key) || !value || typeof value !== 'object') continue;
+                    this.profiles.set(key, {
+                        mpv: {
+                            attempts: safeCounter(value.mpv?.attempts),
+                            successes: safeCounter(value.mpv?.successes),
+                            failures: safeCounter(value.mpv?.failures)
+                        },
+                        browser: {
+                            attempts: safeCounter(value.browser?.attempts),
+                            successes: safeCounter(value.browser?.successes),
+                            failures: safeCounter(value.browser?.failures)
+                        }
+                    });
+                }
+            }
+        } catch (error) {
+            if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) {
+                throw new Error('Le profil local du moteur média IA est illisible.', { cause: error });
+            }
+        }
+        this.initialized = true;
+        return this.getStatus();
+    }
+
+    assertInitialized() {
+        if (!this.initialized) throw new Error('Le moteur média IA n’est pas initialisé.');
+    }
+
+    makeProfileKey(url, mediaKind, extension, customHeaders) {
+        return crypto.createHash('sha256')
+            .update([url.origin.toLowerCase(), mediaKind, extension, customHeaders ? 'headers' : 'plain'].join('|'))
+            .digest('hex');
+    }
+
+    getProfile(key) {
+        return this.profiles.get(key) || {
+            mpv: { attempts: 0, successes: 0, failures: 0 },
+            browser: { attempts: 0, successes: 0, failures: 0 }
+        };
+    }
+
+    getLearnedPreference(profile, availableEngines) {
+        if (!availableEngines.includes('mpv') || !availableEngines.includes('browser')) return null;
+        const mpv = profile.mpv;
+        const browser = profile.browser;
+        if (mpv.attempts < 3 || browser.attempts < 3) return null;
+        const mpvRate = mpv.successes / mpv.attempts;
+        const browserRate = browser.successes / browser.attempts;
+        if (Math.abs(mpvRate - browserRate) < 0.25) return null;
+        return mpvRate > browserRate ? 'mpv' : 'browser';
+    }
+
+    planPlayback({ url: value, mimeType = '', resourceType = '', headers = {} } = {}) {
+        this.assertInitialized();
+        let url;
+        try {
+            url = new URL(value);
+        } catch {
+            throw new Error('L’adresse du flux vidéo est invalide.');
+        }
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+            throw new Error('Le moteur média IA accepte uniquement les URL HTTP ou HTTPS publiques.');
+        }
+
+        const extension = getExtension(url);
+        const mediaKind = classifyMedia(url, mimeType);
+        const customHeaders = hasCustomHeaders(headers);
+        const browserSupported = !customHeaders && (
+            mediaKind === 'hls' ||
+            (mediaKind === 'audio' && BROWSER_EXTENSIONS.has(extension)) ||
+            (mediaKind === 'video' && BROWSER_EXTENSIONS.has(extension))
+        );
+
+        let primaryEngine = 'mpv';
+        let reason = 'mpv-default';
+        if (browserSupported && mediaKind === 'hls') {
+            primaryEngine = 'browser';
+            reason = 'hls-browser-first';
+        } else if (browserSupported && BROWSER_EXTENSIONS.has(extension)) {
+            primaryEngine = 'browser';
+            reason = 'browser-compatible-format';
+        } else if (MPV_PREFERRED_EXTENSIONS.has(extension) || mediaKind === 'transport' || mediaKind === 'dash' || mediaKind === 'unknown') {
+            primaryEngine = 'mpv';
+            reason = 'native-decoder-or-transport-required';
+        }
+        if (customHeaders) {
+            primaryEngine = 'mpv';
+            reason = 'custom-http-headers-required';
+        }
+
+        const fallbackEngine = browserSupported ? (primaryEngine === 'mpv' ? 'browser' : 'mpv') : (primaryEngine === 'browser' ? 'mpv' : null);
+        const profileKey = this.makeProfileKey(url, mediaKind, extension, customHeaders);
+        const profile = this.getProfile(profileKey);
+        const availableEngines = fallbackEngine ? [primaryEngine, fallbackEngine] : [primaryEngine];
+        const learnedPreference = this.getLearnedPreference(profile, availableEngines);
+        if (learnedPreference && !customHeaders) {
+            primaryEngine = learnedPreference;
+            reason = 'learned-local-success-rate';
+        }
+
+        return Object.freeze({
+            policyVersion: PROFILE_VERSION,
+            primaryEngine,
+            fallbackEngine: fallbackEngine && fallbackEngine !== primaryEngine ? fallbackEngine : null,
+            mediaKind,
+            extension,
+            reason,
+            profileKey,
+            canFallback: Boolean(fallbackEngine),
+            customHeadersRequired: customHeaders,
+            learnedPreference,
+            localSamples: profile.mpv.attempts + profile.browser.attempts
+        });
+    }
+
+    shouldFallback({ plan, fromEngine, failureCategory, fallbackAttempted = false } = {}) {
+        this.assertInitialized();
+        if (!plan || !plan.canFallback || fallbackAttempted || !ENGINES.has(fromEngine)) return false;
+        if (!ENGINES.has(plan.fallbackEngine) || plan.fallbackEngine === fromEngine) return false;
+        if (plan.customHeadersRequired) return false;
+        const category = FAILURE_CATEGORIES.has(failureCategory) ? failureCategory : 'unknown';
+        return ['format', 'decoder', 'unsupported', 'crash'].includes(category);
+    }
+
+    async recordOutcome({ plan, engine, success, failureCategory = 'unknown' } = {}) {
+        this.assertInitialized();
+        if (!plan || !/^[a-f0-9]{64}$/.test(plan.profileKey || '') || !ENGINES.has(engine) || typeof success !== 'boolean') {
+            throw new Error('Résultat de lecture invalide pour le moteur média IA.');
+        }
+        const category = FAILURE_CATEGORIES.has(failureCategory) ? failureCategory : 'unknown';
+        const profile = this.getProfile(plan.profileKey);
+        profile[engine].attempts = Math.min(profile[engine].attempts + 1, 1000000);
+        if (success) profile[engine].successes = Math.min(profile[engine].successes + 1, 1000000);
+        else profile[engine].failures = Math.min(profile[engine].failures + 1, 1000000);
+        this.profiles.delete(plan.profileKey);
+        this.profiles.set(plan.profileKey, profile);
+        while (this.profiles.size > MAX_PROFILES) this.profiles.delete(this.profiles.keys().next().value);
+        await this.persist();
+        return this.getStatus();
+    }
+
+    persist() {
+        const payload = {
+            version: PROFILE_VERSION,
+            profiles: Object.fromEntries(this.profiles)
+        };
+        this.writeQueue = this.writeQueue.then(async () => {
+            await fs.mkdir(path.dirname(this.storagePath), { recursive: true });
+            const temporaryPath = this.storagePath + '.tmp';
+            await fs.writeFile(temporaryPath, JSON.stringify(payload), { mode: 0o600 });
+            await fs.rename(temporaryPath, this.storagePath);
+        });
+        return this.writeQueue;
+    }
+
+    getStatus() {
+        let samples = 0;
+        for (const profile of this.profiles.values()) {
+            samples += profile.mpv.attempts + profile.browser.attempts;
+        }
+        return {
+            enabled: true,
+            mode: 'local-adaptive-policy',
+            profiles: this.profiles.size,
+            samples,
+            privacy: 'Les URL complètes, paramètres, cookies et en-têtes ne sont jamais enregistrés.'
+        };
+    }
+}
+
+module.exports = {
+    MediaAiEngine,
+    classifyFailure,
+    classifyMedia,
+    getExtension,
+    hasCustomHeaders
+};
