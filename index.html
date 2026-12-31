@@ -3007,7 +3007,7 @@
             }
         }
 
-        function handleDetectedMedia(stream) {        function handleDetectedMedia(stream) {
+        function handleDetectedMedia(stream) {
             if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
 
             // Mémorisation silencieuse : aucune notification, fenêtre contextuelle
@@ -3245,7 +3245,7 @@
             }
         }
 
-        function handleDesktopPopup(request) {        function handleDesktopPopup(request) {
+        function handleDesktopPopup(request) {
             if (!request || typeof request.url !== 'string') return;
             void navigateTVUrl(request.url);
         }
