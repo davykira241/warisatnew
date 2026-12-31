@@ -1,0 +1,31 @@
+WariSat Desktop - third-party media components
+
+N_m3u8DL-RE
+- Version: 0.6.0-beta, Windows x64 Native AOT release.
+- Source: https://github.com/nilaoda/N_m3u8DL-RE/tree/v0.6.0-beta
+- License: MIT. The full upstream LICENSE text is bundled as
+  licenses/N_m3u8DL-RE-MIT.txt.
+- The upstream executable is unmodified. Its release archive is pinned and
+  SHA-256 verified by scripts/prepare-hls-downloader.ps1.
+
+FFmpeg and FFprobe
+- Build: FFmpeg N-131233-gbb18a56c46, Windows x64, LGPL shared variant.
+- Build release: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-31-12-43
+- FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/gbb18a56c46
+- Build project and recipes: https://github.com/FFmpeg-Builds/FFmpeg-Builds
+- License: GNU LGPL version 2.1 or later. The complete LGPL v2.1 text is
+  bundled as licenses/COPYING.LGPLv2.1. The LGPL shared build and the DLLs
+  required to run it are distributed without modification.
+- The preparation script verifies the SHA-256 against the checksum manifest
+  published alongside the pinned upstream release.
+
+The downloader is passed only a short-lived URL belonging to WariSat's
+127.0.0.1 media proxy. Browser session cookies and allowed request headers
+remain in the Electron main process and are applied by that proxy.
+
+The integration does not provide DRM keys or attempt to bypass DRM. Users must
+have the right to access and save the media they request.
+
+This notice identifies bundled components and their upstream licenses. It is
+not legal advice. Retain the upstream source and license materials when
+redistributing the application.
