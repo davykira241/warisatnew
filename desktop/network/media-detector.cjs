@@ -62,7 +62,7 @@ class MediaDetector {
             this.onDetected({
                 id: streamId,
                 url: maskUrl(entry.url),
-                title: suggestMediaTitle(entry.url, entry.frameUrl || entry.pageUrl, entry.responseHeaders, entry.pageTitle),
+                title: suggestMediaTitle(entry.responseUrl || entry.url, entry.frameUrl || entry.pageUrl, entry.responseHeaders, entry.pageTitle),
                 pageOrigin: originOf(entry.frameUrl || entry.pageUrl),
                 type: candidate.type,
                 mimeType: entry.mimeType || '',
