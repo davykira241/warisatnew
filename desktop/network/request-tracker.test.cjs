@@ -38,6 +38,7 @@ test('captures safe filename metadata but never stores credentials or cookies', 
         requestId: 'request-2',
         response: {
             status: 200,
+            url: 'https://cdn.example/get.php?token=private',
             mimeType: 'video/mp4',
             headers: {
                 'Content-Disposition': "attachment; filename*=UTF-8''My%20Film.mp4",
@@ -47,6 +48,7 @@ test('captures safe filename metadata but never stores credentials or cookies', 
         }
     });
 
+    assert.equal(entry.responseUrl, 'https://cdn.example/get.php?token=private');
     assert.equal(
         entry.responseHeaders['content-disposition'],
         "attachment; filename*=UTF-8''My%20Film.mp4"
