@@ -285,6 +285,23 @@ test('les commandes WebContentsView sont exposées par preload et enregistrées 
     }
 });
 
+test('le menu Télécharger passe devant la WebContentsView native et restaure Films à la fermeture', () => {
+    const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
+    const blockingOverlay = html.match(/function filmViewHasBlockingOverlay\(\) \{[\s\S]*?\n        \}/);
+    const toggle = html.match(/function toggleMediaDownloadMenu\(\) \{[\s\S]*?\n        \}/);
+    const hide = html.match(/function hideMediaDownloadAssistant\(\) \{[\s\S]*?\n        \}/);
+    const visibility = html.match(/async function syncFilmViewVisibility\(\) \{[\s\S]*?\n        \}/);
+
+    assert.ok(blockingOverlay, 'La liste des panneaux qui masquent Films doit exister.');
+    assert.ok(toggle, 'Le bouton de barre doit gérer le menu Télécharger.');
+    assert.ok(hide, 'La fermeture du menu doit être gérée.');
+    assert.ok(visibility, 'La visibilité de la vue Films doit être centralisée.');
+    assert.match(blockingOverlay[0], /'media-download-menu'/);
+    assert.match(toggle[0], /void syncFilmViewVisibility\(\)/);
+    assert.match(hide[0], /void syncFilmViewVisibility\(\)/);
+    assert.match(visibility[0], /!filmViewHasBlockingOverlay\(\)/);
+});
+
 test('FilmViewManager ne crée plus de vue de téléchargement flottante', () => {
     const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
     assert.doesNotMatch(source, /film-download-overlay|downloadOverlay|downloadAssistantArmed/);

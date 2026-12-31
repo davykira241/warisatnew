@@ -2535,7 +2535,10 @@
                 'vypn-drawer',
                 'tv-settings-drawer',
                 'video-player-modal',
-                'subscription-notice'
+                'subscription-notice',
+                // La WebContentsView native passe toujours devant le DOM :
+                // on la masque pendant que le menu HTML de téléchargement est ouvert.
+                'media-download-menu'
             ];
 
             return blockingIds.some(id => {
@@ -3180,11 +3183,15 @@
             }
             menu?.classList.toggle('hidden', !opening);
             button?.setAttribute('aria-expanded', opening ? 'true' : 'false');
+            // Masque la couche native Films pour laisser le menu et ses résultats
+            // interactifs au premier plan, puis la réaffiche à la fermeture.
+            void syncFilmViewVisibility();
         }
 
         function hideMediaDownloadAssistant() {
             document.getElementById('media-download-menu')?.classList.add('hidden');
             document.getElementById('media-download-toolbar-button')?.setAttribute('aria-expanded', 'false');
+            void syncFilmViewVisibility();
         }
 
         function clearMediaDownloadCatalog() {
