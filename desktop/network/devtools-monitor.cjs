@@ -120,7 +120,9 @@ class DevtoolsMonitor {
                 trackerKey: `${sessionId || 'root'}:${params.requestId}`
             });
             const candidate = this.requests.classify(entry);
-            if (entry && isDownloadableMedia(candidate)) this.detector.consider(entry, candidate);
+            if (entry && params.blockedReason && isDownloadableMedia(candidate)) {
+                this.detector.consider(entry, candidate);
+            }
         }
     }
 
