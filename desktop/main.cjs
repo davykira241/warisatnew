@@ -325,6 +325,18 @@ ipcMain.handle('media-ai:plan', (event, input) => {
     });
 });
 
+ipcMain.handle('media-ai:prepare-browser-url', async (event, input) => {
+    assertTrustedFrame(event);
+    if (!streamManager || !input || typeof input !== 'object' || typeof input.url !== 'string') {
+        throw new Error('La préparation du flux navigateur est indisponible.');
+    }
+    return streamManager.prepareBrowserPlayback(input.url, {
+        mimeType: typeof input.mimeType === 'string' ? input.mimeType.slice(0, 160) : '',
+        headers: input.headers && typeof input.headers === 'object' ? input.headers : {},
+        forceProxy: input.forceProxy === true
+    });
+});
+
 ipcMain.handle('media-ai:record-outcome', async (event, input) => {
     assertTrustedFrame(event);
     if (!mediaAiEngine || !input || typeof input !== 'object') {
