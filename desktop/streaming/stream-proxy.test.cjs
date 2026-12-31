@@ -56,7 +56,7 @@ test('filters cookies by target domain, path, secure flag and expiry', () => {
     const insecure = getCookieHeaderForTarget(session, new URL('http://media.example.com/video/movie.m3u8'));
     assert.equal(insecure, '');
     const other = getCookieHeaderForTarget(session, new URL('https://other.example.com/'));
-    assert.equal(other, 'root=r');
+    assert.equal(other, 'root=r; other=x');
     const sibling = getCookieHeaderForTarget(session, new URL('https://sub.media.example.com/video/movie.m3u8'));
     assert.equal(sibling, 'root=r');
 });
