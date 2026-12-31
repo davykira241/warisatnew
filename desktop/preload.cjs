@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     onOfflineDownloadProgress: callback => subscribe('offline:download-progress', callback),
     onOfflineDownloadError: callback => subscribe('offline:download-error', callback),
     onOfflineMetadataUpdated: callback => subscribe('offline:metadata-updated', callback),
+    getCurrentFilmMetadata: () => ipcRenderer.invoke('offline:get-film-page-metadata'),
+    updateOfflineDownloadMetadata: (id, metadata) => ipcRenderer.invoke('offline:update-metadata', id, metadata),
     saveOfflineAccess: profile => ipcRenderer.invoke('offline:save-access', profile),
     getOfflineAccess: () => ipcRenderer.invoke('offline:get-access'),
     clearOfflineAccess: () => ipcRenderer.invoke('offline:clear-access'),
