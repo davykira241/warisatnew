@@ -2484,8 +2484,7 @@
             )) return;
 
             const buttons = [
-                document.getElementById('device-primary-recovery-pending'),
-                document.getElementById('device-primary-recovery-settings')
+                document.getElementById('device-primary-recovery-pending')
             ].filter(Boolean);
             const previousLabels = buttons.map(button => button.textContent);
             buttons.forEach(button => {

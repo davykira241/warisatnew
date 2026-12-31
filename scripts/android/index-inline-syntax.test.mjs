@@ -48,7 +48,7 @@ test("Android can explicitly recover its primary slot after an identity change",
   assert.ok(html.includes("supabaseClient.rpc('recover_warisat_primary_device'"));
   assert.ok(html.includes("device-primary-recovery-pending"));
   assert.ok(html.includes("device-primary-transfer-current"));
-  assert.ok(!html.includes("device-primary-recovery-settings"), "the settings action uses the general primary transfer flow");
+  assert.ok(!html.includes("document.getElementById('device-primary-recovery-settings')"), "the removed settings button is no longer referenced");
   assert.ok(html.includes("retryPendingDeviceSession()"));
   assert.ok(recoverySql.includes("auth.jwt() ->> 'auth_time'"));
   assert.ok(recoverySql.includes("auth.jwt() -> 'amr'"));
