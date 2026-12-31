@@ -291,6 +291,59 @@ ipcMain.handle('play-detected-stream', async (event, streamId) => {
     return withMpvWindow(() => streamManager.playDetected(stream));
 });
 
+ipcMain.handle('media-ai:open-detected', async (event, streamId) => {
+    assertTrustedFrame(event);
+    if (!mediaAiEngine || typeof streamId !== 'string' || streamId.length > 64) {
+        throw new Error('La référence du flux ou le moteur média IA est indisponible.');
+    }
+    const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
+    if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
+
+    const plan = mediaAiEngine.planPlayback({
+        url: stream.url,
+        mimeType: stream.mimeType || '',
+        resourceType: stream.resourceType || '',
+        headers: stream.headers || {}
+    });
+
+    if (plan.primaryEngine === 'browser') {
+        try {
+            const prepared = await streamManager.prepareBrowserPlayback(stream.url, {
+                mimeType: stream.mimeType || '',
+                headers: stream.headers || {},
+                forceProxy: true
+            });
+            return { plan, engine: 'browser', browserUrl: prepared.url, proxied: prepared.proxied };
+        } catch (error) {
+            if (!plan.canFallback || plan.fallbackEngine !== 'mpv') throw error;
+            await withMpvWindow(() => streamManager.playDetected(stream));
+            return {
+                plan,
+                engine: 'mpv',
+                fallbackAttempted: true,
+                fallbackReason: 'browser-proxy-unavailable'
+            };
+        }
+    }
+
+    await withMpvWindow(() => streamManager.playDetected(stream));
+    return { plan, engine: 'mpv' };
+});
+
+ipcMain.handle('media-ai:prepare-detected-browser-url', async (event, streamId) => {
+    assertTrustedFrame(event);
+    if (typeof streamId !== 'string' || streamId.length > 64) {
+        throw new Error('La référence du flux vidéo est invalide.');
+    }
+    const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
+    if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
+    return streamManager.prepareBrowserPlayback(stream.url, {
+        mimeType: stream.mimeType || '',
+        headers: stream.headers || {},
+        forceProxy: true
+    });
+});
+
 ipcMain.handle('copy-detected-stream', (event, streamId) => {
     assertTrustedFrame(event);
     if (typeof streamId !== 'string' || streamId.length > 64) {
