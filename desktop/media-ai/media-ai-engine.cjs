@@ -52,8 +52,9 @@ function classifyFailure(error) {
     const message = String(error?.message || error?.text || error || '').toLowerCase();
     const value = code + ' ' + message;
 
-    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|http\s*(4\d\d|5\d\d)|status\s*(401|403|404|429|5\d\d)|econn|enotfound|tls|certificate/.test(value)) {
-        if (/401|403|unauthori[sz]ed|forbidden|authentication|cookie|token/.test(value)) return 'authentication';
+    if (/\b401\b|\b403\b|unauthori[sz]ed|forbidden|authentication|cookie|token/.test(value)) return 'authentication';
+    if (/\b404\b|\b429\b|\b5\d\d\b|http.{0,16}(4\d\d|5\d\d)|status\s*(404|429|5\d\d)/.test(value)) return 'server';
+    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|econn|enotfound|tls|certificate/.test(value)) {
         return 'network';
     }
     if (/unsupported|not supported|no decoder|decoder|codec|demux|invalid data|unknown format|could not find codec|failed to open.*stream|media_err_src_not_supported/.test(value)) {
