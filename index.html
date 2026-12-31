@@ -3339,6 +3339,7 @@
         let offlineLibraryItems = [];
         let offlineLibraryQuery = '';
         let offlineLibraryFilter = 'all';
+        let activeOfflineDetailId = null;
         const MAX_FILM_DOWNLOAD_SOURCES = 12;
 
         function updateMediaDownloadToolbar() {
@@ -3947,6 +3948,7 @@
         function openOfflineDetails(id) {
             const item = offlineLibraryItems.find(entry => entry.id === id);
             if (!item) return;
+            activeOfflineDetailId = id;
             const metadata = item.metadata || {};
             const modal = document.getElementById('offline-detail-modal');
             const title = document.getElementById('offline-detail-title');
@@ -3997,9 +3999,76 @@
             document.body.classList.add('overflow-hidden');
         }
 
+        function normalizedFilmTitle(value) {
+            return String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLocaleLowerCase()
+                .replace(/\b(?:1080p|720p|2160p|4k|hdrip|webrip|web-dl|bluray|x264|x265|h264|h265)\b/g, ' ')
+                .replace(/[^a-z0-9]+/g, ' ')
+                .trim()
+                .replace(/\s+/g, ' ');
+        }
+
+        function filmTitlesLikelyMatch(left, right) {
+            const a = normalizedFilmTitle(left);
+            const b = normalizedFilmTitle(right);
+            if (!a || !b) return false;
+            if (a === b || a.includes(b) || b.includes(a)) return true;
+            const aWords = new Set(a.split(' ').filter(word => word.length > 2));
+            const bWords = new Set(b.split(' ').filter(word => word.length > 2));
+            if (!aWords.size || !bWords.size) return false;
+            const intersection = [...aWords].filter(word => bWords.has(word)).length;
+            return intersection / Math.max(aWords.size, bWords.size) >= 0.55;
+        }
+
+        async function refreshOfflineDetailsMetadata() {
+            const id = activeOfflineDetailId;
+            const item = offlineLibraryItems.find(entry => entry.id === id);
+            const button = document.getElementById('offline-detail-enrich');
+            if (!item || !window.warisatDesktop?.getCurrentFilmMetadata ||
+                !window.warisatDesktop?.updateOfflineDownloadMetadata) {
+                showToast('La récupération des informations n’est pas disponible.');
+                return;
+            }
+            const originalLabel = button?.textContent || 'Récupérer les infos depuis Films';
+            if (button) {
+                button.disabled = true;
+                button.textContent = 'Récupération…';
+            }
+            try {
+                const metadata = await window.warisatDesktop.getCurrentFilmMetadata();
+                if (!metadata || (!metadata.title && !metadata.posterUrl && !metadata.overview)) {
+                    throw new Error('Aucune fiche détectable. Ouvrez la page de ce film dans le serveur Films, puis réessayez.');
+                }
+                const currentTitle = offlineItemTitle(item);
+                const foundTitle = metadata.title || '';
+                if (foundTitle && !filmTitlesLikelyMatch(currentTitle, foundTitle)) {
+                    const accepted = window.confirm(
+                        'La page Films semble présenter « ' + foundTitle + ' », alors que le fichier sélectionné est « ' +
+                        currentTitle + ' ». Voulez-vous vraiment appliquer ces informations ?'
+                    );
+                    if (!accepted) return;
+                }
+                await window.warisatDesktop.updateOfflineDownloadMetadata(id, metadata);
+                await refreshOfflineLibrary();
+                openOfflineDetails(id);
+                showToast('Fiche du film et jaquettes mises à jour.');
+            } catch (error) {
+                showToast(error.message || 'Impossible de récupérer les informations de ce film.');
+            } finally {
+                const currentButton = document.getElementById('offline-detail-enrich');
+                if (currentButton) {
+                    currentButton.disabled = false;
+                    currentButton.textContent = originalLabel;
+                }
+            }
+        }
+
         function closeOfflineDetails() {
             document.getElementById('offline-detail-modal')?.classList.add('hidden');
             document.body.classList.remove('overflow-hidden');
+            activeOfflineDetailId = null;
         }
 
         function scheduleOfflineLibraryRefresh() {
