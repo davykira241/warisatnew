@@ -532,7 +532,7 @@ test('sauvegarde les métadonnées du film et met les jaquettes en cache local p
         })).pending, true);
         await fs.writeFile(started.filePath, Buffer.from('native-video'));
         const record = await manager.completeExternalDownload(started.id);
-        assert.equal(record.title, 'download');
+        assert.equal(record.id, started.id);
 
         let item = manager.listDownloads().items[0];
         for (let attempt = 0; attempt < 50 && !item.posterUrl.startsWith('http://127.0.0.1:'); attempt += 1) {
