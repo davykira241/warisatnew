@@ -34,6 +34,8 @@ class MediaDetector {
             url: entry.url,
             pageUrl: entry.pageUrl,
             type: candidate.type,
+            mimeType: entry.mimeType || '',
+            resourceType: entry.resourceType || '',
             blockedReason: entry.blockedReason,
             headers: entry.headers || {}
         };
@@ -51,6 +53,8 @@ class MediaDetector {
             url: maskUrl(entry.url),
             pageOrigin: originOf(entry.pageUrl),
             type: candidate.type,
+            mimeType: entry.mimeType || '',
+            resourceType: entry.resourceType || '',
             blockedReason: entry.blockedReason
         });
         return streamId;
