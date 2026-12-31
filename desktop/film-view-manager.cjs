@@ -1,14 +1,9 @@
 'use strict';
 
 const { WebContentsView } = require('electron');
+const path = require('node:path');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
-const {
-    createDownloadAssistantToken,
-    suggestMediaTitle,
-    parseDownloadAssistantUrl,
-    buildDownloadAssistantScript,
-    buildDownloadAssistantUpdateScript
-} = require('./film-download-assistant.cjs');
+const { createDownloadAssistantToken, suggestMediaTitle } = require('./film-download-assistant.cjs');
 
 function isNavigationAbortedError(error) {
     const code = error?.errno ?? error?.code;
@@ -36,6 +31,11 @@ class FilmViewManager {
         this.pendingDownloadRequests = new Map();
         this.downloadTokensByJobId = new Map();
         this.activeDownloadPrompt = null;
+        this.downloadOverlayView = null;
+        this.downloadOverlayReady = false;
+        this.downloadOverlayExpanded = false;
+        this.downloadOverlayLoading = null;
+        this.downloadOverlayResizeHandler = null;
         this.view = null;
         this.loadingPromise = null;
         this.lastBounds = null;
@@ -104,41 +104,102 @@ class FilmViewManager {
     }
 
     handleWindowOpen(contents, details = {}) {
-        if (String(details.url || '').startsWith('warisat-download:')) {
-            this.handleDownloadAssistantRequest(details.url);
-            return { action: 'deny' };
-        }
-
         const targetUrl = normalizeHttpUrl(details.url);
         if (!targetUrl) return { action: 'deny' };
 
         const sourceUrl = details.referrer?.url || contents.getURL();
+        if (this.shouldBlockPopup(targetUrl, sourceUrl)) return { action: 'deny' };
 
-        // Le bloqueur peut reconnaître la publicité et mettre à jour ses statistiques.
-        // Mais une fenêtre secondaire ne doit jamais remplacer la page Films,
-        // même lorsque le bloqueur est désactivé ou ne reconnaît pas sa destination.
-        if (this.shouldBlockPopup(targetUrl, sourceUrl)) {
-            return { action: 'deny' };
-        }
-
-        // Conserver la détection des URL vidéo directes pour permettre une lecture
-        // volontaire avec MPV. Le résultat du détecteur ne donne jamais l'autorisation
-        // d'ouvrir une nouvelle page dans la WebContentsView Films.
         this.onDirectMediaPopup(targetUrl);
         return { action: 'deny' };
     }
 
-    runDownloadAssistantScript(script) {
-        const contents = this.webContents;
-        if (!contents || typeof contents.executeJavaScript !== 'function') return false;
-        void contents.executeJavaScript(script, true).catch(error => {
-            console.warn('Affichage du bouton WariSat de téléchargement impossible :', error.message);
+    async ensureDownloadOverlay() {
+        const win = this.getWindow();
+        if (!win || win.isDestroyed()) return null;
+        if (this.downloadOverlayView && !this.downloadOverlayView.webContents.isDestroyed()) {
+            return this.downloadOverlayLoading || this.downloadOverlayView;
+        }
+        if (this.downloadOverlayLoading) return this.downloadOverlayLoading;
+
+        const overlay = new WebContentsView({
+            webPreferences: {
+                preload: path.join(__dirname, 'film-download-overlay-preload.cjs'),
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true,
+                webSecurity: true
+            }
+        });
+        this.downloadOverlayView = overlay;
+        this.downloadOverlayReady = false;
+        this.downloadOverlayExpanded = false;
+        overlay.webContents.setBackgroundColor?.('#00000000');
+        win.contentView.addChildView(overlay);
+        this.setDownloadOverlayBounds();
+        overlay.setVisible(false);
+
+        overlay.webContents.on('did-finish-load', () => {
+            if (this.downloadOverlayView !== overlay || overlay.webContents.isDestroyed()) return;
+            this.downloadOverlayReady = true;
+            this.setDownloadOverlayBounds();
+            if (this.activeDownloadPrompt && this.visible) {
+                overlay.webContents.send('film-download-overlay:media', this.activeDownloadPrompt);
+                overlay.setVisible(true);
+            }
+        });
+
+        overlay.webContents.on('render-process-gone', () => {
+            if (this.downloadOverlayView === overlay) {
+                this.downloadOverlayReady = false;
+                overlay.setVisible(false);
+            }
+        });
+
+        overlay.webContents.on('destroyed', () => {
+            if (this.downloadOverlayView === overlay) {
+                this.downloadOverlayView = null;
+                this.downloadOverlayReady = false;
+                this.downloadOverlayLoading = null;
+            }
+        });
+
+        this.downloadOverlayResizeHandler = () => this.setDownloadOverlayBounds();
+        win.on('resize', this.downloadOverlayResizeHandler);
+
+        this.downloadOverlayLoading = overlay.webContents.loadFile(
+            path.join(__dirname, 'film-download-overlay.html')
+        ).then(() => overlay).catch(error => {
+            console.warn('Création de l’assistant flottant impossible :', error.message);
+            this.destroyDownloadOverlay();
+            return null;
+        }).finally(() => {
+            this.downloadOverlayLoading = null;
+        });
+        return this.downloadOverlayLoading;
+    }
+
+    setDownloadOverlayBounds() {
+        const win = this.getWindow();
+        const overlay = this.downloadOverlayView;
+        if (!win || win.isDestroyed() || !overlay || overlay.webContents.isDestroyed()) return false;
+        const [contentWidth, contentHeight] = win.getContentSize();
+        const width = Math.min(316, Math.max(250, contentWidth - 24));
+        const height = this.downloadOverlayExpanded ? 255 : 60;
+        const x = Math.max(8, contentWidth - width - 14);
+        const y = Math.min(Math.max(48, 58), Math.max(8, contentHeight - height - 8));
+        overlay.setBounds({
+            x: Math.round(x),
+            y: Math.round(y),
+            width: Math.round(width),
+            height: Math.round(height)
         });
         return true;
     }
 
     showDownloadAssistant(stream) {
         if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return false;
+        if (!this.visible) return false;
         const token = createDownloadAssistantToken();
         const prompt = {
             token,
@@ -153,60 +214,53 @@ class FilmViewManager {
         for (const [key, value] of this.pendingDownloadRequests) {
             if (Date.now() - value.createdAt > 2 * 60 * 1000) this.pendingDownloadRequests.delete(key);
         }
-        return this.runDownloadAssistantScript(buildDownloadAssistantScript(prompt));
-    }
-
-    clearDownloadAssistant() {
-        this.pendingDownloadRequests.clear();
-        this.downloadTokensByJobId.clear();
-        this.activeDownloadPrompt = null;
-        return this.runDownloadAssistantScript(
-            "(() => { document.getElementById('__warisat_download_assistant')?.remove(); return true; })();"
-        );
-    }
-
-    handleDownloadAssistantRequest(rawUrl) {
-        const request = parseDownloadAssistantUrl(rawUrl);
-        if (!request) return false;
-
-        const pending = this.pendingDownloadRequests.get(request.token);
-        this.pendingDownloadRequests.delete(request.token);
-        if (!pending || Date.now() - pending.createdAt > 2 * 60 * 1000) return false;
-
-        const title = request.title || pending.title || 'Vidéo WariSat';
-        Promise.resolve(this.onDownloadRequested({
-            token: pending.token,
-            streamId: pending.streamId,
-            title,
-            type: pending.type
-        })).then(result => {
-            if (result?.id) this.downloadTokensByJobId.set(result.id, pending.token);
-            this.updateDownloadAssistant(pending.token, {
-                state: 'started',
-                message: 'Téléchargement ajouté : ' + (result?.title || title)
-            });
-        }).catch(error => {
-            this.updateDownloadAssistant(pending.token, {
-                state: 'error',
-                message: error?.message || 'Impossible de télécharger ce flux.'
-            });
+        void this.ensureDownloadOverlay().then(overlay => {
+            if (!overlay || this.activeDownloadPrompt?.token !== token || !this.visible) return;
+            this.setDownloadOverlayBounds();
+            if (this.downloadOverlayReady) {
+                overlay.webContents.send('film-download-overlay:media', prompt);
+                overlay.setVisible(true);
+            }
         });
         return true;
     }
 
-    updateDownloadAssistant(token, details = {}) {
-        if (!token) return false;
-        return this.runDownloadAssistantScript(buildDownloadAssistantUpdateScript({
-            token,
-            state: details.state,
-            message: details.message,
-            downloadedBytes: details.downloadedBytes,
-            totalBytes: details.totalBytes
-        }));
+    async requestDownload(token, title) {
+        const prompt = this.pendingDownloadRequests.get(token);
+        this.pendingDownloadRequests.delete(token);
+        if (!prompt || Date.now() - prompt.createdAt > 2 * 60 * 1000) {
+            throw new Error('Ce flux vidéo n’est plus disponible. Relancez la lecture puis réessayez.');
+        }
+        if (typeof this.onDownloadRequested !== 'function') {
+            throw new Error('Le gestionnaire de téléchargements est indisponible.');
+        }
+        const chosenTitle = String(title || prompt.title || 'Vidéo WariSat').slice(0, 100);
+        const result = await this.onDownloadRequested({
+            token: prompt.token,
+            streamId: prompt.streamId,
+            title: chosenTitle,
+            type: prompt.type
+        });
+        if (!result?.id) throw new Error('WariSat n’a pas pu démarrer ce téléchargement.');
+        this.downloadTokensByJobId.set(result.id, prompt.token);
+        return { id: result.id, title: result.title || chosenTitle };
+    }
+
+    setDownloadOverlayExpanded(expanded) {
+        this.downloadOverlayExpanded = Boolean(expanded);
+        this.setDownloadOverlayBounds();
+    }
+
+    hideDownloadAssistant({ clearPrompt = false } = {}) {
+        if (clearPrompt) {
+            this.pendingDownloadRequests.clear();
+            this.activeDownloadPrompt = null;
+        }
+        this.downloadOverlayView?.setVisible(false);
     }
 
     updateDownloadProgress(progress) {
-        if (!progress?.id) return false;
+        if (!progress?.id || !this.downloadOverlayView || !this.downloadOverlayReady) return false;
         const token = this.downloadTokensByJobId.get(progress.id);
         if (!token) return false;
         const state = progress.state === 'completed' ? 'completed'
@@ -214,17 +268,46 @@ class FilmViewManager {
             : progress.state === 'cancelled' ? 'cancelled'
             : 'downloading';
         const message = progress.message || (
-            state === 'completed' ? 'Téléchargement terminé. Retrouvez le fichier dans Hors ligne.'
-                : state === 'downloading' ? 'Téléchargement en cours · ' + Math.round(Number(progress.downloadedBytes || 0) / (1024 * 1024)) + ' Mo reçus.'
+            state === 'completed' ? 'Téléchargement terminé. Retrouvez la vidéo dans Téléchargements.'
+                : state === 'downloading' ? 'Téléchargement en cours · ' +
+                    Math.round(Number(progress.downloadedBytes || 0) / (1024 * 1024)) + ' Mo reçus.'
                 : state === 'cancelled' ? 'Téléchargement annulé.'
                 : 'Le téléchargement a échoué.'
         );
-        return this.updateDownloadAssistant(token, {
+        this.downloadOverlayView.webContents.send('film-download-overlay:progress', {
+            token,
             state,
             message,
             downloadedBytes: progress.downloadedBytes,
             totalBytes: progress.totalBytes
         });
+        if (['completed', 'error', 'cancelled'].includes(state)) {
+            this.downloadTokensByJobId.delete(progress.id);
+        }
+        return true;
+    }
+
+    destroyDownloadOverlay() {
+        const overlay = this.downloadOverlayView;
+        this.downloadOverlayView = null;
+        this.downloadOverlayReady = false;
+        this.downloadOverlayLoading = null;
+        const win = this.getWindow();
+        if (win && !win.isDestroyed() && this.downloadOverlayResizeHandler) {
+            win.removeListener('resize', this.downloadOverlayResizeHandler);
+        }
+        this.downloadOverlayResizeHandler = null;
+        if (!overlay) return;
+        try {
+            if (win && !win.isDestroyed()) win.contentView.removeChildView(overlay);
+        } catch (error) {
+            console.warn('Retrait de l’assistant de téléchargement impossible :', error.message);
+        }
+        try {
+            if (!overlay.webContents.isDestroyed()) overlay.webContents.destroy();
+        } catch (error) {
+            console.warn('Destruction de l’assistant de téléchargement impossible :', error.message);
+        }
     }
 
     createView() {
@@ -294,13 +377,8 @@ class FilmViewManager {
 
         contents.on('did-navigate', () => {
             this.lastError = null;
-            this.clearDownloadAssistant();
+            this.hideDownloadAssistant({ clearPrompt: true });
             this.emitState();
-        });
-        contents.on('did-finish-load', () => {
-            if (this.activeDownloadPrompt) {
-                this.runDownloadAssistantScript(buildDownloadAssistantScript(this.activeDownloadPrompt));
-            }
         });
         contents.on('did-navigate-in-page', () => this.emitState());
 
@@ -434,6 +512,7 @@ class FilmViewManager {
 
         view.setVisible(visible);
         this.visible = visible;
+        if (!visible) this.hideDownloadAssistant({ clearPrompt: true });
         this.emitState();
 
         return { success: true, visible };
@@ -475,6 +554,7 @@ class FilmViewManager {
         this.pendingDownloadRequests.clear();
         this.downloadTokensByJobId.clear();
         this.activeDownloadPrompt = null;
+        this.destroyDownloadOverlay();
 
         if (!view) return;
 
