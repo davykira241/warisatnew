@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 
 const VIDEO_EXTENSIONS = /\.(?:m3u8|mp4|m4v|webm|mov|mkv|mpd|ts)$/i;
-const GENERIC_MEDIA_NAMES = /^(?:master|index|playlist|stream|video|media|manifest|chunk|segment|file|player)$/i;
+const GENERIC_MEDIA_NAMES = /^(?:master|index|playlist|stream|video|media|manifest|chunk|segment|file|player|get|download|api|hls|view|watch|play|source|proxy)$/i;
 
 function sanitizeDownloadTitle(value, fallback = 'Vidéo WariSat') {
     const cleaned = String(value || '')
@@ -65,10 +65,23 @@ function suggestMediaTitle(urlValue, pageUrl = '', responseHeaders = {}, pageTit
         } catch {}
     }
 
+    // Une vraie URL de fichier vidéo est généralement plus fiable que le titre
+    // générique du site qui héberge le lecteur.
+    for (const candidate of [urlValue]) {
+        try {
+            const url = new URL(candidate);
+            const segments = url.pathname.split('/').filter(Boolean).reverse();
+            for (const segment of segments) {
+                const title = usableTitle(segment);
+                if (title) return title;
+            }
+        } catch {}
+    }
+
     const documentTitle = usableTitle(pageTitle);
     if (documentTitle) return documentTitle;
 
-    for (const candidate of [pageUrl, urlValue]) {
+    for (const candidate of [pageUrl]) {
         try {
             const url = new URL(candidate);
             const segments = url.pathname.split('/').filter(Boolean).reverse();
