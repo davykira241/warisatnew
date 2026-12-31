@@ -127,7 +127,7 @@
     });
 
     bridge.onProgress(update => {
-        if (!update) return;
+        if (!update || update.token !== currentMedia?.token) return;
         setMessage(update.message || 'Téléchargement en cours…');
         if (Number(update.totalBytes) > 0) {
             progress.classList.add('visible');
