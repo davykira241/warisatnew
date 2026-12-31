@@ -92,3 +92,13 @@ test('always includes the selected stream when other related entries are outside
     });
     assert.deepEqual(cache.getRelatedCandidates(id).map(item=>item.id),[id]);
 });
+
+
+test('routes selected Films source IDs through server-side playlist inspection and local AI ranking', () => {
+    const main = fs.readFileSync(path.join(projectRoot, 'desktop/main.cjs'), 'utf8');
+    assert.match(main, /filmDownloadSourceCache\.getRelatedCandidates\(streamId\)/);
+    assert.match(main, /offlineDownloadManager\.inspectDownloadSources\(candidates\)/);
+    assert.match(main, /mediaAiEngine\.planDownloadSources\(inspected\)/);
+    assert.match(main, /offlineDownloadManager\.startDownload\(\{\s*stream: selected/s);
+    assert.doesNotMatch(main, /offline:start-download'[^\n]*url/);
+});

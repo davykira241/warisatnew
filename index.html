@@ -3363,13 +3363,13 @@
                 action.type = 'button';
                 action.dataset.downloadStart = 'true';
                 action.className = 'w-full rounded-lg bg-gradient-to-r from-amber-400 to-yellow-200 px-3 py-2 text-xs font-extrabold text-black hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60';
-                action.textContent = item.downloadId ? 'Téléchargement lancé' : '↓ Télécharger cette source';
+                action.textContent = item.downloadId ? 'Téléchargement lancé' : '↓ Analyser et télécharger';
                 action.disabled = Boolean(item.downloadId);
 
                 const feedback = document.createElement('p');
                 feedback.dataset.downloadFeedback = 'true';
                 feedback.className = 'min-h-3 break-words text-[10px] text-neutral-400';
-                feedback.textContent = item.downloadId ? 'Téléchargement ajouté · suivi dans Hors ligne.' : 'Source détectée et prête à être téléchargée.';
+                feedback.textContent = item.downloadId ? 'Téléchargement ajouté · suivi dans Hors ligne.' : 'L’IA compare les sources de ce lecteur et vérifie la playlist avant le transfert.';
 
                 const progress = document.createElement('progress');
                 progress.dataset.downloadProgress = 'true';
@@ -3431,7 +3431,7 @@
                     button.disabled = true;
                     button.textContent = 'Téléchargement lancé';
                 }
-                if (feedback) feedback.textContent = 'Téléchargement ajouté. Suivez la progression dans Hors ligne.';
+                if (feedback) feedback.textContent = (started.sourceSelection?.message ? 'IA : ' + started.sourceSelection.message + ' ' : '') + 'Téléchargement ajouté. Suivez la progression dans Hors ligne.';
                 const earlyProgress = recentOfflineDownloadProgress.get(started.id);
                 if (earlyProgress && row) updateMediaDownloadRowProgress(row, earlyProgress);
                 showToast('Téléchargement ajouté à WariSat.');

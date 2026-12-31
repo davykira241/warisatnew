@@ -6,7 +6,7 @@ La bibliothèque hors ligne conserve les vidéos autorisées sur le PC, dans le 
 
 1. Ouvrir le serveur Films.
 2. Lancer une vidéo : le bouton **Télécharger** de la barre WariSat s'active lorsqu'une ou plusieurs sources vidéo compatibles sont détectées.
-3. Ouvrir le menu et choisir la source exacte à télécharger. Aucun téléchargement ne démarre automatiquement.
+3. Ouvrir le menu et lancer « Analyser et télécharger » sur une source détectée. Le moteur IA local regroupe les ressources du même lecteur, vérifie la playlist maître et ses pistes via le proxy authentifié, puis choisit la source vidéo cohérente. Aucun transfert ne démarre sans cette action.
 4. Ouvrir **Hors ligne** depuis la barre WariSat pour suivre les transferts actifs, leur progression, les annuler et consulter la bibliothèque terminée.
 5. Dans la bibliothèque, choisir **Lire** pour lancer MPV à partir du fichier local, ou **Supprimer** pour libérer l'espace disque.
 
@@ -15,9 +15,9 @@ Les téléchargements sont réservés au serveur Films. Le menu est intégré à
 ## Formats pris en charge
 
 - Fichiers vidéo directs : MP4, M4V, WebM, MOV, MKV et TS.
-- HLS VOD non chiffré, avec playlist complète EXT-X-ENDLIST et ressources compatibles avec le gestionnaire hors ligne.
+- HLS VOD non chiffré, avec playlist complète EXT-X-ENDLIST et ressources compatibles avec le gestionnaire hors ligne.\n- Les playlists maîtres avec pistes audio séparées sont analysées avant transfert ; N_m3u8DL-RE sélectionne et assemble les pistes, puis FFprobe vérifie la présence du son et de l’image.
 
-Les flux HLS en direct, les variantes avec pistes audio ou sous-titres séparés, les plages d’octets, les flux DASH et les playlists HLS chiffrées ou protégées sont refusés. Le mécanisme ne contourne ni DRM ni contrôle d’accès. La source doit autoriser le téléchargement.
+Les flux HLS en direct ou incomplets, les playlists chiffrées/protégées, les flux DASH et les sources sans piste vidéo vérifiable sont refusés. Les pistes audio séparées référencées par une playlist maître sont prises en charge par N_m3u8DL-RE. Le mécanisme ne contourne ni DRM ni contrôle d’accès. La source doit autoriser le téléchargement.
 
 Deux téléchargements peuvent être actifs simultanément. La limite est de 20 Go par téléchargement. La progression est envoyée pendant la réception des données, même lorsque le serveur ne fournit pas de taille totale. Les téléchargements incomplets sont supprimés au redémarrage.
 
