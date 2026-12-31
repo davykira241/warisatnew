@@ -87,3 +87,23 @@ test('emits the CORS and range headers required by HLS.js', () => {
     assert.match(headers['access-control-expose-headers'], /Content-Range/);
     assert.match(headers['access-control-allow-headers'], /Range/);
 });
+
+test('resolves cookies for each proxied host and path without reusing other-host credentials', async () => {
+    const lookups = [];
+    const proxy = new StreamProxy({
+        cookieResolver: async value => {
+            const url = new URL(value);
+            lookups.push(url.href);
+            if (url.hostname === 'segments.example') {
+                return [{ domain: 'segments.example', path: '/chunks', name: 'segment', value: 's' }];
+            }
+            return [{ domain: 'keys.example', path: '/keys', name: 'key', value: 'k' }];
+        }
+    });
+    const session = { cookieJar: [] };
+    const segment = await proxy.resolveCookieHeader(session, new URL('https://segments.example/chunks/001.ts'));
+    const key = await proxy.resolveCookieHeader(session, new URL('https://keys.example/keys/key.bin'));
+    assert.equal(segment, 'segment=s');
+    assert.equal(key, 'key=k');
+    assert.equal(lookups.length, 2);
+});
