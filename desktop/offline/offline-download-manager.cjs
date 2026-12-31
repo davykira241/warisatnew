@@ -68,7 +68,7 @@ function mimeTypeForFile(filePath) {
     })[extension] || 'application/octet-stream';
 }
 
-function extensionForHlsResource(contentType, isInit = false) {
+function extensionForHlsResource(contentType, isInit = false, sourceUrl = '') {
     const mime = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
     if (mime === 'video/mp2t' || mime === 'video/mpeg') return 'ts';
     if (mime === 'video/iso.segment' || mime === 'video/mp4' || mime === 'audio/mp4' || mime === 'application/mp4') {
@@ -77,6 +77,10 @@ function extensionForHlsResource(contentType, isInit = false) {
     if (mime === 'audio/aac' || mime === 'audio/aacp') return 'aac';
     if (mime === 'audio/mpeg') return 'mp3';
     if (mime === 'video/webm') return 'webm';
+    try {
+        const sourceExtension = path.extname(new URL(sourceUrl).pathname).slice(1).toLowerCase();
+        if (['ts', 'm4s', 'mp4', 'aac', 'mp3', 'webm'].includes(sourceExtension)) return sourceExtension;
+    } catch {}
     return 'bin';
 }
 
@@ -410,7 +414,13 @@ class OfflineDownloadManager {
                 const resource = resources[index];
                 try {
                     const response = await this.fetchProxy(resource.url, job.controller.signal);
-                    const extension = extensionForHlsResource(response.headers.get('content-type'), resource.isInit);
+                    const token = new URL(resource.url).pathname.split('/').filter(Boolean).at(-1);
+                    const sourceUrl = this.streamManager.streamProxy.sessions.get(token)?.url || '';
+                    const extension = extensionForHlsResource(
+                        response.headers.get('content-type'),
+                        resource.isInit,
+                        sourceUrl
+                    );
                     const relativeName = resource.prefix + '.' + extension;
                     outputLines[resource.lineIndex] = outputLines[resource.lineIndex].replace(resource.placeholder, relativeName);
                     await this.writeResponse(response, path.join(directory, relativeName), job);
