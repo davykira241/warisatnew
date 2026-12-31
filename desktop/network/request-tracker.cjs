@@ -66,6 +66,7 @@ class RequestTracker {
         if (!entry || !params.response) return null;
         entry.mimeType = params.response.mimeType || entry.mimeType;
         entry.status = params.response.status;
+        entry.responseUrl = typeof params.response.url === 'string' ? params.response.url : (entry.responseUrl || entry.url);
         entry.responseHeaders = selectSafeResponseHeaders(params.response.headers);
         entry.blockedReason = params.response.blockedReason || entry.blockedReason;
         return entry;
