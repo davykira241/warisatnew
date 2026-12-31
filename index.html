@@ -649,17 +649,11 @@
                     <div class="flex items-center gap-1.5 shrink-0">
                         <button
                             type="button"
-                            onclick="openVideoPlayer()"
-                            class="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 transition-colors"
-                        >
-                            Lecteur MPV
-                        </button>
-                        <button
-                            type="button"
-                            onclick="openOfflineLibrary()"
+                            id="offline-page-button"
+                            onclick="openOfflinePage()"
                             class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 transition-colors"
                         >
-                            Hors ligne
+                            Téléchargements
                         </button>
                         <button
                             type="button"
@@ -947,6 +941,36 @@
         </div>
 
         <section
+            id="media-download-assistant"
+            class="hidden fixed top-[62px] right-4 z-[58] w-[286px] max-w-[calc(100vw-2rem)]"
+            aria-label="Téléchargement du flux vidéo détecté"
+        >
+            <button
+                type="button"
+                onclick="toggleMediaDownloadMenu()"
+                class="ml-auto flex items-center gap-2 rounded-full border border-amber-300/40 bg-neutral-950/95 px-3 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-md transition-colors hover:bg-neutral-800"
+            >
+                <span class="grid h-6 w-6 place-items-center rounded-full bg-amber-400 text-base font-black text-black">↓</span>
+                WariSat · Télécharger
+            </button>
+            <div id="media-download-menu" class="hidden mt-2 space-y-3 rounded-2xl border border-amber-300/25 bg-neutral-950/98 p-4 text-white shadow-2xl backdrop-blur-xl">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-xs font-extrabold">Flux vidéo détecté</p>
+                        <p id="media-download-format" class="mt-1 text-[10px] text-neutral-400"></p>
+                    </div>
+                    <button type="button" onclick="hideMediaDownloadAssistant()" class="text-xl leading-none text-neutral-500 hover:text-white" aria-label="Fermer">×</button>
+                </div>
+                <input id="media-download-title" type="text" maxlength="100" autocomplete="off" class="w-full rounded-lg border border-white/15 bg-black px-3 py-2.5 text-xs text-white outline-none focus:border-amber-400" placeholder="Nom du téléchargement" />
+                <button id="media-download-start" type="button" onclick="downloadDetectedStream()" class="w-full rounded-lg bg-gradient-to-r from-amber-400 to-yellow-200 px-3 py-2.5 text-xs font-extrabold text-black hover:brightness-105">
+                    ↓ Télécharger ce flux
+                </button>
+                <p id="media-download-feedback" role="status" aria-live="polite" class="min-h-4 text-[11px] text-neutral-400"></p>
+                <progress id="media-download-progress" class="hidden h-1.5 w-full accent-amber-400" max="100" value="0"></progress>
+            </div>
+        </section>
+
+        <section
             id="video-player-modal"
             role="dialog"
             aria-modal="true"
@@ -962,10 +986,10 @@
                     <div class="flex items-center gap-2">
                         <button
                             type="button"
-                            onclick="openOfflineLibrary()"
+                            onclick="openOfflinePage()"
                             class="rounded-lg border border-sky-400/30 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-400/10"
                         >
-                            Mes téléchargements
+                            Téléchargements
                         </button>
                         <button
                             type="button"
@@ -1028,30 +1052,74 @@
 
     </div>
 
-        <section
-            id="offline-library-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="offline-library-title"
-            class="hidden fixed inset-0 z-[70] flex items-center justify-center bg-black/95 p-4"
-        >
-            <div class="w-full max-w-3xl max-h-[85vh] overflow-y-auto space-y-4 rounded-2xl border border-white/10 bg-neutral-950 p-4 sm:p-6">
+    <main
+        id="offline-screen"
+        class="hidden fixed inset-0 z-[80] overflow-y-auto bg-[#050507] text-white"
+        aria-label="Bibliothèque hors ligne"
+    >
+        <div class="mx-auto min-h-full max-w-6xl px-4 pb-10 pt-5 sm:px-7 sm:pt-7">
+            <header class="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
+                <div class="flex min-w-0 items-center gap-3">
+                    <div class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-amber-300/20 bg-amber-400/10 text-xl text-amber-300">↓</div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] font-bold uppercase tracking-[0.25em] text-amber-300">WARISAT · LOCAL</p>
+                        <h1 class="truncate text-xl font-extrabold sm:text-2xl">Téléchargements</h1>
+                        <p class="mt-1 text-xs text-neutral-500">Suivez vos transferts et regardez vos vidéos sans connexion.</p>
+                    </div>
+                </div>
+                <button type="button" onclick="returnFromOfflinePage()" class="shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-neutral-200 transition-colors hover:bg-white/10">
+                    ← Retour
+                </button>
+            </header>
+
+            <section class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div class="rounded-2xl border border-amber-300/20 bg-amber-400/[0.06] p-4">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-amber-200/70">En cours</p>
+                    <p id="offline-active-count" class="mt-2 text-3xl font-extrabold tabular-nums">0</p>
+                    <p class="mt-1 text-[11px] text-neutral-500">Téléchargements actifs</p>
+                </div>
+                <div class="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Disponibles</p>
+                    <p id="offline-complete-count" class="mt-2 text-3xl font-extrabold tabular-nums">0</p>
+                    <p class="mt-1 text-[11px] text-neutral-500">Vidéos enregistrées sur ce PC</p>
+                </div>
+                <div class="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Stockage utilisé</p>
+                    <p id="offline-total-size" class="mt-2 text-3xl font-extrabold tabular-nums">0 o</p>
+                    <p class="mt-1 text-[11px] text-neutral-500">Espace occupé par les vidéos</p>
+                </div>
+            </section>
+
+            <div class="mt-7 flex items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-extrabold">Transferts en cours</h2>
+                    <p class="mt-1 text-xs text-neutral-500">Progression, volume reçu et annulation.</p>
+                </div>
+                <button type="button" onclick="refreshOfflineLibrary()" class="rounded-lg border border-white/10 px-3 py-2 text-[11px] font-semibold text-neutral-300 hover:bg-white/5">Actualiser</button>
+            </div>
+            <p id="offline-download-status" role="status" aria-live="polite" class="mt-3 text-xs text-neutral-400">Chargement de la bibliothèque…</p>
+            <div id="offline-active-list" class="mt-3 space-y-3">
+                <p class="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-neutral-500">Aucun téléchargement en cours.</p>
+            </div>
+
+            <div class="mt-9 border-t border-white/10 pt-6">
                 <div class="flex items-center justify-between gap-3">
                     <div>
-                        <h2 id="offline-library-title" class="text-lg font-bold text-white">Bibliothèque hors ligne</h2>
-                        <p class="mt-1 text-xs text-neutral-400">Vos vidéos téléchargées, disponibles sans connexion.</p>
+                        <h2 class="text-base font-extrabold">Ma bibliothèque</h2>
+                        <p class="mt-1 text-xs text-neutral-500">Vos vidéos prêtes à être regardées hors ligne.</p>
                     </div>
-                    <button type="button" onclick="closeOfflineLibrary()" class="rounded-lg px-3 py-2 text-sm text-neutral-300 hover:bg-white/10">Fermer</button>
+                    <span class="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[10px] font-semibold text-neutral-400">Stockage local</span>
                 </div>
-                <p id="offline-download-status" role="status" aria-live="polite" class="text-xs text-neutral-400">Chargement de la bibliothèque…</p>
-                <div id="offline-download-list" class="space-y-2">
-                    <p class="text-sm text-neutral-500">Aucun téléchargement pour le moment.</p>
+                <div id="offline-download-list" class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <p class="rounded-xl border border-dashed border-white/10 p-7 text-center text-sm text-neutral-500">Aucune vidéo téléchargée pour le moment.</p>
                 </div>
-                <p class="border-t border-white/10 pt-3 text-[11px] leading-relaxed text-neutral-500">
-                    Les fichiers sont conservés localement sur ce PC. Les sources protégées, chiffrées ou non autorisées au téléchargement ne sont pas enregistrées.
-                </p>
             </div>
-        </section>
+
+            <p class="mt-8 border-t border-white/10 pt-4 text-[11px] leading-relaxed text-neutral-600">
+                Les fichiers restent sur ce PC. Les flux protégés, chiffrés ou non autorisés au téléchargement ne sont pas enregistrés. L’accès hors ligne reste soumis à la période de validité de votre autorisation locale.
+            </p>
+        </div>
+    </main>
 
     <!-- Notification toast discrète -->
     <div
