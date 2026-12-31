@@ -51,3 +51,30 @@ test('rejects future timestamps, invalid identities and missing records', () => 
     assert.equal(validateOfflineAccessRecord({ ...valid, email: 'not-an-email' }, now).allowed, false);
     assert.equal(validateOfflineAccessRecord({ ...valid, verifiedAt: now + 10 * 60 * 1000 }, now).reason, 'clock-invalid');
 });
+
+
+test('accepts ISO date subscription expiry values returned by authentication profiles', () => {
+    const now = Date.now();
+    const expiryIso = new Date(now + 2 * OFFLINE_GRACE_MS).toISOString();
+    const record = buildOfflineAccessRecord({
+        id: 'user-iso',
+        email: 'viewer@example.com',
+        expiresAt: expiryIso
+    }, now);
+
+    assert.equal(record.expiresAt, Date.parse(expiryIso));
+    assert.equal(validateOfflineAccessRecord(record, now).allowed, true);
+});
+
+test('normalizes a Unix-seconds subscription expiry into milliseconds', () => {
+    const now = Date.now();
+    const expirySeconds = Math.floor((now + OFFLINE_GRACE_MS) / 1000);
+    const record = buildOfflineAccessRecord({
+        id: 'user-seconds',
+        email: 'viewer@example.com',
+        expiresAt: expirySeconds
+    }, now);
+
+    assert.equal(record.expiresAt, expirySeconds * 1000);
+    assert.equal(validateOfflineAccessRecord(record, now).allowed, true);
+});
