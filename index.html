@@ -3970,7 +3970,11 @@
                     }
                     if (bar && progress.totalBytes > 0) {
                         bar.classList.remove('hidden');
+                        bar.max = 100;
                         bar.value = Math.min(100, progress.downloadedBytes / progress.totalBytes * 100);
+                    } else if (bar && progress.downloadedBytes > 0) {
+                        bar.classList.remove('hidden');
+                        bar.removeAttribute('value');
                     }
                 }
                 if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
