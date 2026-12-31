@@ -47,7 +47,9 @@ function normalizeCookieJar(cookies) {
     if (!Array.isArray(cookies)) return [];
     return cookies.slice(0, 500).map(cookie => {
         if (!cookie || typeof cookie !== 'object') return null;
-        const domain = String(cookie.domain || '').replace(/^\./, '').toLowerCase();
+        const rawDomain = String(cookie.domain || '').toLowerCase();
+        const includeSubdomains = rawDomain.startsWith('.');
+        const domain = rawDomain.replace(/^\./, '');
         const name = String(cookie.name || '');
         const value = String(cookie.value || '');
         const cookiePath = typeof cookie.path === 'string' && cookie.path.startsWith('/')
@@ -58,6 +60,7 @@ function normalizeCookieJar(cookies) {
             /[;\r\n\0]/.test(value) || value.length > 4096) return null;
         return {
             domain,
+            includeSubdomains,
             name,
             value,
             path: cookiePath,
@@ -69,7 +72,8 @@ function normalizeCookieJar(cookies) {
 
 function cookieMatchesTarget(cookie, target, nowSeconds = Date.now() / 1000) {
     const host = target.hostname.toLowerCase();
-    const domainMatches = host === cookie.domain || host.endsWith('.' + cookie.domain);
+    const domainMatches = host === cookie.domain ||
+        (cookie.includeSubdomains === true && host.endsWith('.' + cookie.domain));
     if (!domainMatches) return false;
     if (cookie.secure && target.protocol !== 'https:') return false;
     if (cookie.expirationDate > 0 && cookie.expirationDate <= nowSeconds) return false;
