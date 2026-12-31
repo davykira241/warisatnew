@@ -434,14 +434,18 @@ test('le lecteur Hors ligne bascule automatiquement vers MPV si Chromium ne déc
 
     const fallback = html.match(/async function fallbackOfflinePlaybackToMpv\(\) \{[\s\S]*?\n        \}/);
     const videoError = html.match(/video\.addEventListener\('error', \(\) => \{[\s\S]*?\n            \}\);/);
-    const initialPlay = html.match(/await video\.play\(\);[\s\S]*?\n                \}/);
+    const playbackToggle = html.match(/async function toggleOfflinePlayerPlayback\(\) \{[\s\S]*?\n        \}/);
+    const playOffline = html.match(/async function playOfflineDownload\(id\) \{[\s\S]*?\n        \}/);
 
     assert.ok(fallback, 'Le repli automatique vers MPV doit exister.');
-    assert.match(fallback[0], /playOfflineDownload\(id\)/);
+    assert.match(fallback[0], /window\.warisatDesktop\?\.playOfflineDownload/);
+    assert.match(fallback[0], /playWithMpv\(id\)/);
     assert.match(fallback[0], /closeOfflineInlinePlayer\(\)/);
     assert.match(videoError?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
-    assert.match(initialPlay?.[0] || '', /NotSupportedError/);
-    assert.match(initialPlay?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
+    assert.match(playbackToggle?.[0] || '', /NotSupportedError/);
+    assert.match(playbackToggle?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
+    assert.match(playOffline?.[0] || '', /NotSupportedError/);
+    assert.match(playOffline?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
     assert.match(preload, /playOfflineDownload: id => ipcRenderer\.invoke\('offline:play', id\)/);
     assert.match(main, /ipcMain\.handle\('offline:play'[\s\S]*?mpvManager\.play\(\{ url \}\)/);
 });
