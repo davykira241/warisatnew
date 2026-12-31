@@ -126,6 +126,13 @@ test('cancels an unsupported native download and reports a recoverable error', a
 });
 
 
+test('le gestionnaire initialise sa mémoire de liens signés sans persister les jetons', () => {
+    const capture = new FilmSiteDownloadCapture();
+    assert.ok(capture.pendingSignedDownloads instanceof Map);
+    capture.dispose();
+    assert.equal(capture.pendingSignedDownloads.size, 0);
+});
+
 test('un HTTP 403 ou 410 sur une URL signée signale une expiration sans exposer son jeton', () => {
     const errors = [];
     const capture = new FilmSiteDownloadCapture({ onError: error => errors.push(error) });
