@@ -333,6 +333,7 @@ test('l’assistant de téléchargement Films est une vue native isolée au-dess
         }
     });
     manager.visible = true;
+    manager.downloadAssistantArmed = true;
 
     assert.equal(manager.showDownloadAssistant({
         id: 'stream-1',
