@@ -275,7 +275,7 @@ test('streams live progress notifications while receiving a large direct video',
         rootPath,
         electronSession,
         streamManager,
-        maxBytes: 1024 * 1024,
+        maxBytes: 4 * 1024 * 1024,
         onProgress: progress => progressEvents.push(progress)
     });
 
