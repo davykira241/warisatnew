@@ -143,6 +143,7 @@ class OfflineDownloadManager {
         this.maxConcurrent = maxConcurrent;
         this.records = new Map();
         this.jobs = new Map();
+        this.metadataTasks = new Set();
         this.server = http.createServer((request, response) => { void this.serveLocalMedia(request, response); });
         this.port = 0;
     }
@@ -385,6 +386,19 @@ class OfflineDownloadManager {
         return { success: true, item: updated };
     }
 
+    scheduleMetadataUpdate(id, value) {
+        let task;
+        task = Promise.resolve()
+            .then(() => this.updateDownloadMetadata(id, value))
+            .catch(error => {
+                console.warn('Mise en cache des métadonnées du film impossible :', error.message);
+                return { success: false, reason: 'metadata-cache-failed' };
+            })
+            .finally(() => this.metadataTasks.delete(task));
+        this.metadataTasks.add(task);
+        return task;
+    }
+
     reportExternalDownloadProgress(id, receivedBytes, totalBytes = 0) {
         const job = this.jobs.get(id);
         if (!job?.external || job.state !== 'downloading' || job.limitExceeded) return false;
@@ -438,9 +452,7 @@ class OfflineDownloadManager {
                 id: job.id, title: job.title, kind: 'file', source: 'site', state: 'completed',
                 downloadedBytes: stat.size, totalBytes: stat.size
             });
-            if (job.metadata) {
-                void this.updateDownloadMetadata(job.id, job.metadata).catch(() => {});
-            }
+            if (job.metadata) this.scheduleMetadataUpdate(job.id, job.metadata);
             return record;
         } catch (error) {
             await this.failExternalDownload(id, error.message, false);
@@ -673,11 +685,7 @@ class OfflineDownloadManager {
                 id: job.id, title: job.title, kind: job.kind, state: 'completed',
                 downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
             });
-            if (job.metadata) {
-                void this.updateDownloadMetadata(job.id, job.metadata).catch(error => {
-                    console.warn('Mise à jour des métadonnées du film impossible :', error.message);
-                });
-            }
+            if (job.metadata) this.scheduleMetadataUpdate(job.id, job.metadata);
         } catch (error) {
             await fs.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
             job.state = job.controller.signal.aborted && !job.limitExceeded ? 'cancelled' : 'error';
@@ -1002,6 +1010,9 @@ class OfflineDownloadManager {
         for (const job of this.jobs.values()) {
             if (job.external && job.cancelExternal) { try { job.cancelExternal(); } catch {} }
             job.controller?.abort();
+        }
+        while (this.metadataTasks.size) {
+            await Promise.allSettled(Array.from(this.metadataTasks));
         }
         await new Promise(resolve => {
             if (!this.server.listening) return resolve();
