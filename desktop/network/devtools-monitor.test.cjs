@@ -29,7 +29,8 @@ async function recordResponse(monitor, {
     mimeType = 'video/mp4',
     status = 200,
     blockedReason,
-    responseHeaders = {}
+    responseHeaders = {},
+    responseUrl
 }) {
     monitor.frames.update({ id: 'frame-1', url: pageUrl }, {
         rootSession: true,
@@ -51,7 +52,7 @@ async function recordResponse(monitor, {
     });
     return monitor.handleProtocolMessage('Network.responseReceived', {
         requestId: id,
-        response: { status, mimeType, blockedReason, headers: responseHeaders }
+        response: { status, mimeType, blockedReason, headers: responseHeaders, url: responseUrl }
     });
 }
 
@@ -158,4 +159,20 @@ test('uses a safe Content-Disposition filename before generic playlist names', a
     assert.equal(emitted.length, 1);
     assert.equal(emitted[0].title, 'Le Film');
     assert.equal(JSON.stringify(emitted[0]).includes('must-not-be-forwarded'), false);
+});
+
+
+test('uses the final redirected media URL to recover a title from an opaque request URL', async () => {
+    const { monitor, emitted } = buildMonitor();
+    await recordResponse(monitor, {
+        id: 'redirected-video',
+        url: 'https://cdn.example/get.php?id=7834&token=private',
+        responseUrl: 'https://media.example/catalogue/Le-Film-Final.mp4',
+        resourceType: 'XHR',
+        mimeType: 'video/mp4'
+    });
+
+    assert.equal(emitted.length, 1);
+    assert.equal(emitted[0].title, 'Le-Film-Final');
+    assert.equal(emitted[0].url.includes('private'), false);
 });
