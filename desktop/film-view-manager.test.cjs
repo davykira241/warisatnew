@@ -332,8 +332,12 @@ test('la WebContentsView native est réellement masquée et réaffichée par le 
     };
     manager.lastBounds = { x: 0, y: 48, width: 1280, height: 752 };
 
-    assert.deepEqual(manager.setVisible(false), { success: true, visible: false });
-    assert.deepEqual(manager.setVisible(true), { success: true, visible: true });
+    const hidden = manager.setVisible(false);
+    assert.equal(hidden.success, true);
+    assert.equal(hidden.visible, false);
+    const shown = manager.setVisible(true);
+    assert.equal(shown.success, true);
+    assert.equal(shown.visible, true);
     assert.deepEqual(visibilityChanges, [false, true]);
 });
 
