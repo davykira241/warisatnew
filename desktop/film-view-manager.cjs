@@ -37,6 +37,8 @@ class FilmViewManager {
         this.downloadOverlayExpanded = false;
         this.downloadOverlayLoading = null;
         this.downloadOverlayResizeHandler = null;
+        this.downloadAssistantArmed = false;
+        this.downloadOverlayCurrentToken = null;
         this.view = null;
         this.loadingPromise = null;
         this.lastBounds = null;
@@ -145,8 +147,7 @@ class FilmViewManager {
             this.downloadOverlayReady = true;
             this.setDownloadOverlayBounds();
             if (this.activeDownloadPrompt && this.visible) {
-                overlay.webContents.send('film-download-overlay:media', this.activeDownloadPrompt);
-                overlay.setVisible(true);
+                this.sendDownloadAssistantMedia(this.activeDownloadPrompt);
             }
         });
 
@@ -200,7 +201,7 @@ class FilmViewManager {
 
     showDownloadAssistant(stream) {
         if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return false;
-        if (!this.visible) return false;
+        if (!this.downloadAssistantArmed) return false;
         const token = createDownloadAssistantToken();
         const prompt = {
             token,
@@ -217,11 +218,7 @@ class FilmViewManager {
         }
         void this.ensureDownloadOverlay().then(overlay => {
             if (!overlay || this.activeDownloadPrompt?.token !== token || !this.visible) return;
-            this.setDownloadOverlayBounds();
-            if (this.downloadOverlayReady) {
-                overlay.webContents.send('film-download-overlay:media', prompt);
-                overlay.setVisible(true);
-            }
+            this.sendDownloadAssistantMedia(prompt);
         });
         return true;
     }
@@ -250,6 +247,20 @@ class FilmViewManager {
             this.updateDownloadProgress(earlyProgress);
         }
         return { id: result.id, title: result.title || chosenTitle };
+    }
+
+    sendDownloadAssistantMedia(prompt) {
+        const overlay = this.downloadOverlayView;
+        if (!overlay || !this.downloadOverlayReady || !this.visible || !prompt) return false;
+        this.setDownloadOverlayBounds();
+        if (this.downloadOverlayCurrentToken === prompt.token) {
+            overlay.setVisible(true);
+            return true;
+        }
+        overlay.webContents.send('film-download-overlay:media', prompt);
+        overlay.setVisible(true);
+        this.downloadOverlayCurrentToken = prompt.token;
+        return true;
     }
 
     setDownloadOverlayExpanded(expanded) {
@@ -304,6 +315,7 @@ class FilmViewManager {
         this.downloadOverlayView = null;
         this.downloadOverlayReady = false;
         this.downloadOverlayLoading = null;
+        this.downloadOverlayCurrentToken = null;
         const win = this.getWindow();
         if (win && !win.isDestroyed() && this.downloadOverlayResizeHandler) {
             win.removeListener('resize', this.downloadOverlayResizeHandler);
@@ -441,6 +453,7 @@ class FilmViewManager {
         }
 
         const view = this.createView();
+        this.downloadAssistantArmed = true;
         const contents = view.webContents;
 
         // Éviter de relancer la navigation si la page est déjà chargée
@@ -525,7 +538,15 @@ class FilmViewManager {
 
         view.setVisible(visible);
         this.visible = visible;
-        if (!visible) this.hideDownloadAssistant({ clearPrompt: true });
+        this.downloadAssistantArmed = visible;
+        if (!visible) {
+            this.hideDownloadAssistant({ clearPrompt: true });
+            this.downloadOverlayCurrentToken = null;
+        } else if (this.activeDownloadPrompt) {
+            void this.ensureDownloadOverlay().then(() => {
+                this.sendDownloadAssistantMedia(this.activeDownloadPrompt);
+            });
+        }
         this.emitState();
 
         return { success: true, visible };
@@ -564,6 +585,8 @@ class FilmViewManager {
         this.lastBounds = null;
         this.lastError = null;
         this.setFilmFullscreen(false);
+        this.downloadAssistantArmed = false;
+        this.downloadOverlayCurrentToken = null;
         this.pendingDownloadRequests.clear();
         this.downloadTokensByJobId.clear();
         this.pendingDownloadProgress.clear();
