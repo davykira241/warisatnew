@@ -21,3 +21,22 @@ test('does not classify HLS transport fragments as downloadable files', () => {
     assert.equal(classifyMediaResource('https://cdn.example/segment.ts', 'video/mp2t', 'Media').type, 'mpeg-ts');
     assert.equal(classifyMediaResource('https://cdn.example/segment.m4s', 'video/iso.segment', 'Media').type, 'segment');
 });
+
+
+test('recognizes direct AVI and MPEG-TS streams by MIME type', () => {
+    assert.deepEqual(classifyMediaResource('https://cdn.example/download?id=9', 'video/mp2t', 'Media'), {
+        type: 'mpeg-ts', extension: 'mpeg-ts'
+    });
+    assert.deepEqual(classifyMediaResource('https://cdn.example/download?id=9', 'video/x-msvideo', 'Media'), {
+        type: 'avi', extension: 'avi'
+    });
+});
+
+test('recognizes an opaque download endpoint using its safe Content-Disposition filename', () => {
+    assert.deepEqual(classifyMediaResource(
+        'https://cdn.example/download.php?id=42',
+        'application/octet-stream',
+        'Fetch',
+        { 'content-disposition': "attachment; filename*=UTF-8''Le%20Film%20Complet.mkv" }
+    ), { type: 'mkv', extension: 'mkv' });
+});

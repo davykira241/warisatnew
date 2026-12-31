@@ -5,6 +5,21 @@ const { MediaDetector } = require('./media-detector.cjs');
 const DOWNLOADABLE_TYPES = new Set(['hls', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mpeg-ts']);
 const HLS_CONTEXT_TTL_MS = 30 * 60 * 1000;
 
+function isLikelyHlsSegment(entry) {
+    if (!entry?.url) return false;
+    try {
+        const url = new URL(entry.url);
+        const leaf = url.pathname.split('/').filter(Boolean).pop() || '';
+        const segmentName = /^(?:(?:segment|seg|chunk|part|frag|fragment|filesequence)[-_]?)\\d+(?:[-_.][a-z0-9]+)*\\.ts$/i;
+        const numberedSegment = /^\\d{4,}\\.ts$/i;
+        const segmentDirectory = /(?:^|\\/)(?:segments?|chunks?|fragments?)(?:\\/|$)/i.test(url.pathname);
+        const segmentParameter = /(?:[?&])(?:segment|seg|chunk|part)=\\d+(?:&|$)/i.test(url.search);
+        return segmentName.test(leaf) || numberedSegment.test(leaf) || segmentDirectory || segmentParameter;
+    } catch {
+        return false;
+    }
+}
+
 function isDownloadableMedia(candidate) {
     return Boolean(candidate && DOWNLOADABLE_TYPES.has(candidate.type));
 }
@@ -198,7 +213,7 @@ class DevtoolsMonitor {
             });
             const candidate = this.requests.classify(entry);
             if (candidate?.type === 'hls') this.rememberHlsContext(entry);
-            if (candidate?.type === 'mpeg-ts' && this.isHlsSegment(entry)) return;
+            if (candidate?.type === 'mpeg-ts' && this.isHlsSegment(entry) && isLikelyHlsSegment(entry)) return;
             if (entry?.blockedReason && isDownloadableMedia(candidate)) {
                 return this.offerMedia(entry, candidate);
             }
@@ -265,4 +280,4 @@ class DevtoolsMonitor {
     }
 }
 
-module.exports = { DevtoolsMonitor, isDownloadableMedia };
+module.exports = { DevtoolsMonitor, isDownloadableMedia, isLikelyHlsSegment };

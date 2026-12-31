@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 
-const VIDEO_EXTENSIONS = /\.(?:m3u8|mp4|m4v|webm|mov|mkv|mpd|ts)$/i;
+const VIDEO_EXTENSIONS = /\.(?:m3u8|mp4|m4v|webm|mov|mkv|mpd|ts|avi)$/i;
 const GENERIC_MEDIA_NAMES = /^(?:master|index|playlist|stream|video|media|manifest|chunk|segment|file|player|get|download|api|hls|view|watch|play|source|proxy)$/i;
 const GENERIC_PAGE_SEGMENTS = /^(?:movie|movies|film|films|home|accueil|streaming)$/i;
 
