@@ -187,19 +187,7 @@ class MpvManager {
                         });
                         return;
                     }
-                    if (event.event === 'log-message' && event.level === 'error' && !player.playbackStarted) {
-                        const category = classifyFailure(String(event.text || ''));
-                        if (category !== 'unknown') {
-                            this.onStateChange({
-                                state: 'error',
-                                engine: 'mpv',
-                                failureCategory: category,
-                                message: 'MPV a signalé une erreur avant le début de la lecture.'
-                            });
-                        }
-                    }
                 });
-                void player.ipc.sendCommand(['request_log_messages', 'warn']).catch(() => {});
                 return;
             } catch {
                 await new Promise(resolve => setTimeout(resolve, 200));
