@@ -206,6 +206,27 @@ async function withMpvWindow(play) {
     return await play();
 }
 
+async function startOfflineDownloadForStream(streamId, title, source = 'any') {
+    if (typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
+        throw new Error('Le flux ou le gestionnaire de téléchargements est indisponible.');
+    }
+    const access = await readOfflineEntitlement();
+    if (!access.allowed) {
+        throw new Error('Un abonnement actif et récemment vérifié est nécessaire pour télécharger.');
+    }
+    const detector = source === 'films'
+        ? filmMonitor?.detector
+        : source === 'main'
+            ? monitor?.detector
+            : (monitor?.detector || filmMonitor?.detector);
+    const stream = detector?.get(streamId);
+    if (!stream) throw new Error('Ce flux vidéo n’est plus disponible. Actualisez la page puis réessayez.');
+    return offlineDownloadManager.startDownload({
+        stream,
+        title: typeof title === 'string' ? title.slice(0, 120) : ''
+    });
+}
+
 function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1280,
@@ -235,7 +256,10 @@ function createWindow() {
         onWebContentsCreated: webContents => {
             filmMonitor?.detach();
             filmMonitor = new DevtoolsMonitor(webContents, {
-                onMediaDetected: stream => sendToMain('media-stream-detected', stream),
+                onMediaDetected: stream => {
+                    sendToMain('media-stream-detected', { ...stream, source: 'films' });
+                    filmViewManager?.showDownloadAssistant(stream);
+                },
                 onError: () => sendToMain('network-monitor-status', {
                     status: 'limited',
                     source: 'films'
@@ -255,7 +279,12 @@ function createWindow() {
         onDirectMediaPopup: url => {
             if (!isDirectMediaUrl(url)) return false;
             return Boolean(filmMonitor?.offerPopup(url));
-        }
+        },
+        onDownloadRequested: request => startOfflineDownloadForStream(
+            request.streamId,
+            request.title,
+            'films'
+        )
     });
 
     const appDocumentUrl = pathToFileURL(path.join(app.getAppPath(), 'index.html')).href;
@@ -292,7 +321,7 @@ function createWindow() {
         mainWindowRendererReady = true;
         dispatchWarisatAuthDeepLink();
         monitor = new DevtoolsMonitor(mainWindow.webContents, {
-            onMediaDetected: stream => sendToMain('media-stream-detected', stream),
+            onMediaDetected: stream => sendToMain('media-stream-detected', { ...stream, source: 'main' }),
             onError: () => sendToMain('network-monitor-status', { status: 'limited' })
         });
         void monitor.attach();
@@ -439,16 +468,10 @@ ipcMain.handle('offline:clear-access', async event => {
     return clearOfflineEntitlement();
 });
 
-ipcMain.handle('offline:start-download', async (event, streamId, title) => {
+ipcMain.handle('offline:start-download', async (event, streamId, title, source = 'any') => {
     assertTrustedFrame(event);
-    if (typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
-        throw new Error('La référence du flux ou la bibliothèque hors ligne est indisponible.');
-    }
-    const access = await readOfflineEntitlement();
-    if (!access.allowed) throw new Error('Un abonnement actif et récemment vérifié est nécessaire pour télécharger.');
-    const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
-    if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
-    return offlineDownloadManager.startDownload({ stream, title: typeof title === 'string' ? title.slice(0, 120) : '' });
+    if (!['any', 'main', 'films'].includes(source)) throw new Error('Origine du flux invalide.');
+    return startOfflineDownloadForStream(streamId, title, source);
 });
 
 ipcMain.handle('offline:list', event => {
@@ -743,7 +766,10 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         rootPath: path.join(app.getPath('userData'), 'offline-media'),
         electronSession: browserSession,
         streamManager,
-        onProgress: progress => sendToMain('offline:download-progress', progress)
+        onProgress: progress => {
+            sendToMain('offline:download-progress', progress);
+            filmViewManager?.updateDownloadProgress(progress);
+        }
     });
     try {
         await offlineDownloadManager.initialize();
