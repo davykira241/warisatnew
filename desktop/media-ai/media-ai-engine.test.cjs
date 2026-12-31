@@ -56,6 +56,7 @@ test('classifies representative media and network failures safely', () => {
     assert.equal(classifyFailure(new Error('Failed to resolve host: ERR_NAME_NOT_RESOLVED')), 'network');
     assert.equal(classifyFailure(new Error('HTTP error 403 Forbidden')), 'authentication');
     assert.equal(classifyFailure(new Error('Playback aborted by user')), 'cancelled');
+    assert.equal(classifyFailure(Object.assign(new Error('spawn mpv ENOENT'), { code: 'ENOENT' })), 'crash');
 });
 
 test('learns a local engine preference from repeated outcomes', async t => {
@@ -81,4 +82,26 @@ test('persists only hashed profiles and aggregate counters, not URLs or credenti
     const reopened = new MediaAiEngine({ storagePath });
     await reopened.initialize();
     assert.equal(reopened.getStatus().samples, 1);
+});
+
+test('uses MIME metadata when a stream URL has no filename extension', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planPlayback({
+        url: 'https://cdn.example/live?id=42',
+        mimeType: 'video/mp4'
+    });
+    assert.equal(plan.primaryEngine, 'browser');
+    assert.equal(plan.fallbackEngine, 'mpv');
+});
+
+test('learns a faster engine when reliability is equivalent', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planPlayback({ url: 'https://cdn.example/movie.mp4' });
+    for (let i = 0; i < 3; i += 1) {
+        await engine.recordOutcome({ plan, engine: 'browser', success: true, startupMs: 900 });
+        await engine.recordOutcome({ plan, engine: 'mpv', success: true, startupMs: 2400 });
+    }
+    const learned = engine.planPlayback({ url: 'https://cdn.example/movie.mp4' });
+    assert.equal(learned.primaryEngine, 'browser');
+    assert.equal(learned.learnedPreference, 'browser');
 });
