@@ -456,7 +456,10 @@ class OfflineDownloadManager {
         if (length > this.maxBytes || job.downloadedBytes + length > this.maxBytes) {
             throw new Error('Le téléchargement dépasserait la limite de stockage de 20 Go.');
         }
+        if (job.kind === 'hls' && length > 0) job.totalBytes += length;
+        else if (job.kind === 'file' && length > 0) job.totalBytes = length;
         let fileBytes = 0;
+        let nextProgressAt = job.downloadedBytes + 256 * 1024;
         const meter = new Transform({
             transform: (chunk, _encoding, callback) => {
                 fileBytes += chunk.length;
@@ -465,6 +468,13 @@ class OfflineDownloadManager {
                     return;
                 }
                 job.downloadedBytes += chunk.length;
+                if (job.downloadedBytes >= nextProgressAt) {
+                    nextProgressAt = job.downloadedBytes + 256 * 1024;
+                    this.notify({
+                        id: job.id, title: job.title, kind: job.kind, state: 'downloading',
+                        downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
+                    });
+                }
                 callback(null, chunk);
             }
         });
