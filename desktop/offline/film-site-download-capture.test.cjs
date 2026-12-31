@@ -33,7 +33,7 @@ test('captures downloads only from the native Films WebContents', async () => {
     const calls = [];
     const manager = {
         async startExternalDownload(input) {
-            calls.push(['start', input.fileName, input.mimeType]);
+            calls.push(['start', input.fileName, input.mimeType, input.contentDisposition]);
             return { id: 'native-1', filePath: '/offline/.incoming/native-1/source.mkv' };
         },
         reportExternalDownloadProgress(id, received, total) {

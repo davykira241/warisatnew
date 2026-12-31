@@ -54,6 +54,7 @@ class FilmSiteDownloadCapture {
             started = await manager.startExternalDownload({
                 fileName: item.getFilename?.() || '',
                 mimeType: item.getMimeType?.() || '',
+                contentDisposition: item.getContentDisposition?.() || '',
                 totalBytes: item.getTotalBytes?.() || 0,
                 cancel: () => item.cancel?.()
             });

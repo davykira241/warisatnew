@@ -421,3 +421,30 @@ test('recognizes AVI direct files and opaque MKV response filenames', () => {
     assert.equal(extensionForDirect('https://cdn.example/download','video/x-msvideo'),'avi');
     assert.equal(extensionForDirect('https://cdn.example/download.php','application/octet-stream',{'content-disposition':'attachment; filename="film.mkv"'}),'mkv');
 });
+
+
+test('uses the native Content-Disposition filename when DownloadItem only suggests a generic name', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-native-content-disposition-'));
+    const manager = new OfflineDownloadManager({
+        rootPath, electronSession: {},
+        streamManager: { streamProxy: { port: 43212 } },
+        maxBytes: 1024
+    });
+    try {
+        await manager.initialize();
+        const started = await manager.startExternalDownload({
+            fileName: 'download',
+            mimeType: 'application/octet-stream',
+            contentDisposition: "attachment; filename*=UTF-8''Le%20Vrai%20Film.mkv"
+        });
+        assert.equal(started.title, 'Le Vrai Film');
+        assert.match(started.filePath, /source\.mkv$/i);
+        await fs.writeFile(started.filePath, Buffer.from('movie'));
+        const result = await manager.completeExternalDownload(started.id);
+        assert.equal(result.source, 'site');
+        assert.equal(result.title, 'Le Vrai Film');
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
