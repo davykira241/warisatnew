@@ -285,6 +285,58 @@ test('les commandes WebContentsView sont exposées par preload et enregistrées 
     }
 });
 
+test('la WebContentsView native est réellement masquée et réaffichée par le gestionnaire', () => {
+    const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    const moduleStub = { exports: {} };
+    const fakeRequire = id => {
+        if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === 'node:path') return path;
+        if (id === './film-download-assistant.cjs') return require(path.join(projectRoot, 'desktop/film-download-assistant.cjs'));
+        if (id === './security/url-validator.cjs') return {
+            normalizeHttpUrl: value => {
+                try {
+                    const url = new URL(value);
+                    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+                } catch {
+                    return null;
+                }
+            }
+        };
+        throw new Error('Module inattendu dans le test : ' + id);
+    };
+    vm.runInNewContext(source, {
+        module: moduleStub,
+        exports: moduleStub.exports,
+        require: fakeRequire,
+        console,
+        setImmediate,
+        URL
+    });
+
+    const { FilmViewManager } = moduleStub.exports;
+    const visibilityChanges = [];
+    const contents = {
+        isDestroyed: () => false,
+        getURL: () => 'https://films.example/',
+        isLoading: () => false,
+        canGoBack: () => false,
+        canGoForward: () => false
+    };
+    const manager = new FilmViewManager({
+        getWindow: () => null,
+        partition: 'persist:test'
+    });
+    manager.view = {
+        webContents: contents,
+        setVisible: visible => visibilityChanges.push(visible)
+    };
+    manager.lastBounds = { x: 0, y: 48, width: 1280, height: 752 };
+
+    assert.deepEqual(manager.setVisible(false), { success: true, visible: false });
+    assert.deepEqual(manager.setVisible(true), { success: true, visible: true });
+    assert.deepEqual(visibilityChanges, [false, true]);
+});
+
 test('le menu Télécharger passe devant la WebContentsView native et restaure Films à la fermeture', () => {
     const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
     const blockingOverlay = html.match(/function filmViewHasBlockingOverlay\(\) \{[\s\S]*?\n        \}/);
