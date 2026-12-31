@@ -2,6 +2,13 @@
 
 const { WebContentsView } = require('electron');
 const { normalizeHttpUrl } = require('./security/url-validator.cjs');
+const {
+    createDownloadAssistantToken,
+    suggestMediaTitle,
+    parseDownloadAssistantUrl,
+    buildDownloadAssistantScript,
+    buildDownloadAssistantUpdateScript
+} = require('./film-download-assistant.cjs');
 
 function isNavigationAbortedError(error) {
     const code = error?.errno ?? error?.code;
@@ -13,7 +20,7 @@ function isNavigationAbortedError(error) {
 const DEFAULT_FILMS_URL = 'https://french-stream.net';
 
 class FilmViewManager {
-    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {}, shouldBlockPopup = () => false, onDirectMediaPopup = () => {} }) {
+    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {}, shouldBlockPopup = () => false, onDirectMediaPopup = () => {}, onDownloadRequested = () => {} }) {
         if (typeof getWindow !== 'function') {
             throw new TypeError('getWindow doit être une fonction.');
         }
@@ -25,6 +32,10 @@ class FilmViewManager {
         this.onWebContentsDestroyed = onWebContentsDestroyed;
         this.shouldBlockPopup = shouldBlockPopup;
         this.onDirectMediaPopup = onDirectMediaPopup;
+        this.onDownloadRequested = onDownloadRequested;
+        this.pendingDownloadRequests = new Map();
+        this.downloadTokensByJobId = new Map();
+        this.activeDownloadPrompt = null;
         this.view = null;
         this.loadingPromise = null;
         this.lastBounds = null;
@@ -93,6 +104,11 @@ class FilmViewManager {
     }
 
     handleWindowOpen(contents, details = {}) {
+        if (String(details.url || '').startsWith('warisat-download:')) {
+            this.handleDownloadAssistantRequest(details.url);
+            return { action: 'deny' };
+        }
+
         const targetUrl = normalizeHttpUrl(details.url);
         if (!targetUrl) return { action: 'deny' };
 
@@ -110,6 +126,105 @@ class FilmViewManager {
         // d'ouvrir une nouvelle page dans la WebContentsView Films.
         this.onDirectMediaPopup(targetUrl);
         return { action: 'deny' };
+    }
+
+    runDownloadAssistantScript(script) {
+        const contents = this.webContents;
+        if (!contents || typeof contents.executeJavaScript !== 'function') return false;
+        void contents.executeJavaScript(script, true).catch(error => {
+            console.warn('Affichage du bouton WariSat de téléchargement impossible :', error.message);
+        });
+        return true;
+    }
+
+    showDownloadAssistant(stream) {
+        if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return false;
+        const token = createDownloadAssistantToken();
+        const prompt = {
+            token,
+            streamId: stream.id,
+            title: String(stream.title || suggestMediaTitle(stream.url, stream.pageOrigin || '')),
+            type: String(stream.type || 'vidéo'),
+            createdAt: Date.now()
+        };
+        this.pendingDownloadRequests.set(token, prompt);
+        this.activeDownloadPrompt = prompt;
+
+        for (const [key, value] of this.pendingDownloadRequests) {
+            if (Date.now() - value.createdAt > 2 * 60 * 1000) this.pendingDownloadRequests.delete(key);
+        }
+        return this.runDownloadAssistantScript(buildDownloadAssistantScript(prompt));
+    }
+
+    clearDownloadAssistant() {
+        this.pendingDownloadRequests.clear();
+        this.downloadTokensByJobId.clear();
+        this.activeDownloadPrompt = null;
+        return this.runDownloadAssistantScript(
+            "(() => { document.getElementById('__warisat_download_assistant')?.remove(); return true; })();"
+        );
+    }
+
+    handleDownloadAssistantRequest(rawUrl) {
+        const request = parseDownloadAssistantUrl(rawUrl);
+        if (!request) return false;
+
+        const pending = this.pendingDownloadRequests.get(request.token);
+        this.pendingDownloadRequests.delete(request.token);
+        if (!pending || Date.now() - pending.createdAt > 2 * 60 * 1000) return false;
+
+        const title = request.title || pending.title || 'Vidéo WariSat';
+        Promise.resolve(this.onDownloadRequested({
+            token: pending.token,
+            streamId: pending.streamId,
+            title,
+            type: pending.type
+        })).then(result => {
+            if (result?.id) this.downloadTokensByJobId.set(result.id, pending.token);
+            this.updateDownloadAssistant(pending.token, {
+                state: 'started',
+                message: 'Téléchargement ajouté : ' + (result?.title || title)
+            });
+        }).catch(error => {
+            this.updateDownloadAssistant(pending.token, {
+                state: 'error',
+                message: error?.message || 'Impossible de télécharger ce flux.'
+            });
+        });
+        return true;
+    }
+
+    updateDownloadAssistant(token, details = {}) {
+        if (!token) return false;
+        return this.runDownloadAssistantScript(buildDownloadAssistantUpdateScript({
+            token,
+            state: details.state,
+            message: details.message,
+            downloadedBytes: details.downloadedBytes,
+            totalBytes: details.totalBytes
+        }));
+    }
+
+    updateDownloadProgress(progress) {
+        if (!progress?.id) return false;
+        const token = this.downloadTokensByJobId.get(progress.id);
+        if (!token) return false;
+        const state = progress.state === 'completed' ? 'completed'
+            : progress.state === 'error' ? 'error'
+            : progress.state === 'cancelled' ? 'cancelled'
+            : 'downloading';
+        const message = progress.message || (
+            state === 'completed' ? 'Téléchargement terminé. Retrouvez le fichier dans Hors ligne.'
+                : state === 'downloading' ? 'Téléchargement en cours · ' + Math.round(Number(progress.downloadedBytes || 0) / (1024 * 1024)) + ' Mo reçus.'
+                : state === 'cancelled' ? 'Téléchargement annulé.'
+                : 'Le téléchargement a échoué.'
+        );
+        return this.updateDownloadAssistant(token, {
+            state,
+            message,
+            downloadedBytes: progress.downloadedBytes,
+            totalBytes: progress.totalBytes
+        });
     }
 
     createView() {
@@ -179,7 +294,13 @@ class FilmViewManager {
 
         contents.on('did-navigate', () => {
             this.lastError = null;
+            this.clearDownloadAssistant();
             this.emitState();
+        });
+        contents.on('did-finish-load', () => {
+            if (this.activeDownloadPrompt) {
+                this.runDownloadAssistantScript(buildDownloadAssistantScript(this.activeDownloadPrompt));
+            }
         });
         contents.on('did-navigate-in-page', () => this.emitState());
 
@@ -351,6 +472,9 @@ class FilmViewManager {
         this.lastBounds = null;
         this.lastError = null;
         this.setFilmFullscreen(false);
+        this.pendingDownloadRequests.clear();
+        this.downloadTokensByJobId.clear();
+        this.activeDownloadPrompt = null;
 
         if (!view) return;
 
