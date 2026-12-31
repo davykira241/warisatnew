@@ -55,7 +55,8 @@ class StreamManager {
         const proxiedUrl = this.streamProxy.createStreamUrl({
             url,
             headers,
-            cookies
+            cookies,
+            ttlMs: options.sessionTtlMs
         });
         if (typeof proxiedUrl !== 'string' || !proxiedUrl.startsWith('http://127.0.0.1:')) {
             throw new Error('Le proxy média n’a pas fourni une URL locale valide.');
