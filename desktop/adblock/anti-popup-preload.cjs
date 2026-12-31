@@ -303,16 +303,43 @@ function installWarisatPopupProtection() {
         pageWindow[guardKey] = true;
     }
 
-    const denyWindowOpen = () => null;
+    const isSignedFilmDownload = value => {
+        if (typeof value !== 'string' || value.length > 8192 || /[\r\n]/.test(value)) return false;
+        try {
+            const url = new URL(value, pageWindow.location.href);
+            const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
+            const trustedHost = hostname === 'vidzy.org' || hostname.endsWith('.vidzy.org');
+            const videoPath = /\.(?:mp4|m4v|mkv|webm|mov|avi|ts|m2ts)$/i.test(url.pathname);
+            const expires = url.searchParams.get('e') || '';
+            const signature = url.searchParams.get('s') || '';
+            return url.protocol === 'https:' && !url.username && !url.password &&
+                trustedHost && url.pathname.startsWith('/dl/') && videoPath &&
+                /^\d{9,12}$/.test(expires) && signature.length > 0 && signature.length <= 2048;
+        } catch {
+            return false;
+        }
+    };
+
+    const originalWindowOpen = typeof pageWindow.open === 'function'
+        ? pageWindow.open.bind(pageWindow)
+        : null;
+    const guardedWindowOpen = (value, target, features) => {
+        if (!isSignedFilmDownload(value) || !originalWindowOpen) return null;
+        try {
+            return originalWindowOpen(value, target || '_blank', features);
+        } catch {
+            return null;
+        }
+    };
     try {
         Object.defineProperty(pageWindow, 'open', {
             configurable: false,
             enumerable: true,
             writable: false,
-            value: denyWindowOpen
+            value: guardedWindowOpen
         });
     } catch {
-        try { pageWindow.open = denyWindowOpen; } catch {}
+        try { pageWindow.open = guardedWindowOpen; } catch {}
     }
 
     const cancelNewContext = event => {
@@ -327,6 +354,7 @@ function installWarisatPopupProtection() {
         const target = String(anchor.target || anchor.getAttribute?.('target') || '').toLowerCase();
         const modifiedClick = event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey;
         if (target !== '_blank' && !modifiedClick) return;
+        if (isSignedFilmDownload(anchor.href || anchor.getAttribute?.('href') || '')) return;
 
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -336,6 +364,8 @@ function installWarisatPopupProtection() {
         const form = event.target;
         if (!form || String(form.tagName).toUpperCase() !== 'FORM') return;
         if (String(form.target || '').toLowerCase() !== '_blank') return;
+        const method = String(form.method || 'get').toLowerCase();
+        if (method === 'get' && isSignedFilmDownload(form.action || '')) return;
 
         event.preventDefault();
         event.stopImmediatePropagation();
