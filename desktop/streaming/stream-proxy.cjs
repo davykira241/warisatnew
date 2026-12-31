@@ -159,7 +159,7 @@ class StreamProxy {
         }
     }
 
-    createSession({ url, headers = {}, cookies = [] } = {}) {
+    createSession({ url, headers = {}, cookies = [], ttlMs } = {}) {
         if (typeof url !== 'string') throw new Error('URL cible absente de la session proxy.');
         const target = new URL(url);
         if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
@@ -172,15 +172,19 @@ class StreamProxy {
         const legacyCookies = typeof cookies === 'string' && !/[\r\n]/.test(cookies)
             ? cookies.slice(0, 8192)
             : '';
+        const sessionTtlMs = Number.isFinite(ttlMs)
+            ? Math.max(1000, Math.min(ttlMs, 24 * 60 * 60 * 1000))
+            : this.ttlMs;
         const session = {
             token,
+            ttlMs: sessionTtlMs,
             url: target.href,
             initialHost: target.hostname.toLowerCase(),
             headers: cleanHeaders,
             cookieJar,
             legacyCookies,
             legacyCookieHost: target.hostname.toLowerCase(),
-            expiresAt: Date.now() + this.ttlMs
+            expiresAt: Date.now() + sessionTtlMs
         };
         this.sessions.set(token, session);
         return session;
@@ -190,9 +194,9 @@ class StreamProxy {
         return 'http://' + this.host + ':' + this.port + '/s/' + token;
     }
 
-    createStreamUrl({ url, headers = {}, cookies = '' } = {}) {
+    createStreamUrl({ url, headers = {}, cookies = '', ttlMs } = {}) {
         if (!this.port) return url;
-        const session = this.createSession({ url, headers, cookies });
+        const session = this.createSession({ url, headers, cookies, ttlMs });
         return this.getLocalStreamUrl(session.token);
     }
 
@@ -200,7 +204,8 @@ class StreamProxy {
         const session = this.createSession({
             url,
             headers: parentSession?.headers || {},
-            cookies: parentSession?.cookieJar || parentSession?.legacyCookies || ''
+            cookies: parentSession?.cookieJar || parentSession?.legacyCookies || '',
+            ttlMs: parentSession?.ttlMs
         });
         return this.getLocalStreamUrl(session.token);
     }
