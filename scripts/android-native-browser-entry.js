@@ -1,4 +1,5 @@
 import { InAppBrowser } from '@capgo/capacitor-inappbrowser';
+import { App } from '@capacitor/app';
 import './android-native-media-entry.js';
 import { classifyAndroidPopup, BLOCKED_POPUP_HOSTS } from './android/popup-policy.mjs';
 import { BraveAdblockManager } from './android/brave-adblock-manager.mjs';
@@ -536,7 +537,9 @@ async function open(value) {
         textZoom: 100,
         // Empty rules keep normal WebView networking; Brave filtering runs in native JNI.
         outboundProxyRules: [],
-        javascriptBridgeOrigins: []
+        // Restrict the WebView message bridge to the exact initial page origin.
+        // Never expose the native message bridge to arbitrary external origins.
+        javascriptBridgeOrigins: [new URL(url).origin]
     });
 
     if (!result?.id) {
@@ -699,6 +702,33 @@ async function reload() {
     if (!activeWebViewId) return false;
     await InAppBrowser.reload({ id: activeWebViewId });
     return true;
+}
+
+
+function forwardWarisatAuthDeepLink(rawUrl) {
+    const url = String(rawUrl || '');
+    if (!url) return false;
+    try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'com.warisat.android:' ||
+            parsed.hostname !== 'auth' ||
+            parsed.pathname !== '/callback') return false;
+        window.__WARISAT_PENDING_AUTH_DEEP_LINK__ = parsed.href;
+        emit('warisatAuthDeepLink', { url: parsed.href });
+        return true;
+    } catch (error) {
+        console.warn('[WariSat] Lien de confirmation ignoré :', error);
+        return false;
+    }
+}
+
+if (isAndroid()) {
+    void App.addListener('appUrlOpen', event => {
+        forwardWarisatAuthDeepLink(event?.url);
+    }).catch(error => console.warn('[WariSat] Écoute des liens profonds indisponible :', error));
+    void App.getLaunchUrl().then(result => {
+        if (result?.url) forwardWarisatAuthDeepLink(result.url);
+    }).catch(error => console.warn('[WariSat] Lecture du lien de lancement impossible :', error));
 }
 
 window.WarisatAndroidBrowser = {
