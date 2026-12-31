@@ -794,9 +794,15 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         }
     });
     headerModifier = new HeaderModifier();
-    webRequestCoordinator.addHandler('beforeSendHeaders', 'header-modifier', details =>
-        headerModifier.apply(details)
-    );
+    webRequestCoordinator.addHandler('beforeSendHeaders', 'header-modifier', details => {
+        const contents = filmViewManager?.webContents;
+        const signedFilmDownload = isSignedFilmDownloadUrl(details.url) && contents &&
+            (details.webContents === contents || details.webContentsId === contents.id);
+        // Ne pas remplacer les en-têtes explicites de downloadURL pour ce seul lien signé.
+        return signedFilmDownload
+            ? { requestHeaders: details.requestHeaders }
+            : headerModifier.apply(details);
+    });
     adBlockManager = new AdblockManager({
         electronSession: browserSession,
         ipcMain,
