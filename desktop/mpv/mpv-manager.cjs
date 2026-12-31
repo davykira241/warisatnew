@@ -7,6 +7,7 @@ const { MpvIpc } = require('./mpv-ipc.cjs');
 const { normalizeHttpUrl } = require('../security/url-validator.cjs');
 const { createMpvConfig } = require('../streaming/stream-headers.cjs');
 const { serializeNetscapeCookies } = require('../streaming/cookie-manager.cjs');
+const { classifyFailure } = require('../media-ai/media-ai-engine.cjs');
 
 function hasExited(child) {
     return (child.exitCode !== null && child.exitCode !== undefined) ||
@@ -122,19 +123,33 @@ class MpvManager {
             throw new Error('MPV n’a pas pu être démarré.', { cause: error });
         }
 
-        const player = { child, tempDirectory, ipcAddress, ipc: null, cleaning: null };
+        const player = { child, tempDirectory, ipcAddress, ipc: null, cleaning: null, playbackStarted: false };
         this.current = player;
-        child.once('error', () => {
-            void this.cleanup(player).catch(error => {
-                this.onStateChange({ state: 'error', message: error.message });
+        child.once('error', error => {
+            void this.cleanup(player).catch(cleanupError => {
+                this.onStateChange({ state: 'error', message: cleanupError.message, failureCategory: 'crash', engine: 'mpv' });
             });
-            this.onStateChange({ state: 'error' });
+            this.onStateChange({
+                state: 'error',
+                engine: 'mpv',
+                failureCategory: classifyFailure(error),
+                message: 'Le processus MPV n’a pas pu être lancé.'
+            });
         });
         child.once('exit', (code, signal) => {
             void this.cleanup(player).catch(error => {
-                this.onStateChange({ state: 'error', message: error.message });
+                this.onStateChange({ state: 'error', message: error.message, failureCategory: 'crash', engine: 'mpv' });
             });
-            this.onStateChange({ state: 'stopped', code, signal });
+            if (code !== 0 && !player.playbackStarted) {
+                this.onStateChange({
+                    state: 'error',
+                    engine: 'mpv',
+                    failureCategory: 'crash',
+                    message: 'MPV s’est arrêté avant le début de la lecture.'
+                });
+            } else {
+                this.onStateChange({ state: 'stopped', code, signal, engine: 'mpv' });
+            }
         });
         try {
             await new Promise((resolve, reject) => {
@@ -146,7 +161,7 @@ class MpvManager {
             throw new Error('MPV n’a pas pu être démarré. Vérifiez ses bibliothèques et sa compatibilité.', { cause: error });
         }
 
-        this.onStateChange({ state: 'playing' });
+        this.onStateChange({ state: 'starting', engine: 'mpv' });
         void this.connectIpc(player);
         return { success: true };
     }
@@ -155,6 +170,36 @@ class MpvManager {
         for (let attempt = 0; attempt < 10 && this.current === player; attempt += 1) {
             try {
                 player.ipc = await MpvIpc.connect(player.ipcAddress, { timeoutMs: 500 });
+                player.ipc.on('event', event => {
+                    if (this.current !== player) return;
+                    if (event.event === 'playback-restart') {
+                        player.playbackStarted = true;
+                        this.onStateChange({ state: 'playing', engine: 'mpv', signal: 'playback-restart' });
+                        return;
+                    }
+                    if (event.event === 'end-file' && event.reason === 'error') {
+                        const message = String(event.file_error || event.error || 'MPV a rencontré une erreur de lecture.');
+                        this.onStateChange({
+                            state: 'error',
+                            engine: 'mpv',
+                            failureCategory: classifyFailure(message),
+                            message: 'MPV n’a pas pu décoder ou lire ce flux.'
+                        });
+                        return;
+                    }
+                    if (event.event === 'log-message' && event.level === 'error' && !player.playbackStarted) {
+                        const category = classifyFailure(String(event.text || ''));
+                        if (category !== 'unknown') {
+                            this.onStateChange({
+                                state: 'error',
+                                engine: 'mpv',
+                                failureCategory: category,
+                                message: 'MPV a signalé une erreur avant le début de la lecture.'
+                            });
+                        }
+                    }
+                });
+                void player.ipc.sendCommand(['request_log_messages', 'warn']).catch(() => {});
                 return;
             } catch {
                 await new Promise(resolve => setTimeout(resolve, 200));
@@ -178,6 +223,7 @@ class MpvManager {
     async cleanup(player) {
         if (player.cleaning) return player.cleaning;
         player.cleaning = (async () => {
+            if (player.startupTimer) clearTimeout(player.startupTimer);
             player.ipc?.close();
             player.ipc = null;
             try {
