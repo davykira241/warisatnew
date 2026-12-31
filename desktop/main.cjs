@@ -805,7 +805,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         allowSignedDownloadRequest: details => {
             const contents = filmViewManager?.webContents;
             return Boolean(contents && !contents.isDestroyed?.() &&
-                details.webContentsId === contents.id && isSignedFilmDownloadUrl(details.url));
+                (details.webContents === contents || details.webContentsId === contents.id) &&
+                isSignedFilmDownloadUrl(details.url));
         },
         onStatusChange: status => sendToMain('adblock-status-changed', status),
         onError: (error, source) => {
@@ -873,6 +874,9 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         getDownloadManager: () => offlineDownloadManager,
         getOfflineAccess: readOfflineEntitlement,
         onError: error => sendToMain('offline:download-error', error)
+    });
+    webRequestCoordinator.addHandler('headersReceived', 'signed-film-download-response-headers', details => {
+        return filmSiteDownloadCapture?.handleResponseHeaders(details) || {};
     });
     webRequestCoordinator.addHandler('completed', 'signed-film-download-completed', details => {
         filmSiteDownloadCapture?.handleRequestCompleted(details);
