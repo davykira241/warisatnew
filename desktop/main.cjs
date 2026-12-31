@@ -23,6 +23,7 @@ const { N_m3u8DlRunner } = require('./offline/n-m3u8dl-runner.cjs');
 const { FilmDownloadSourceCache } = require('./offline/film-download-source-cache.cjs');
 const { FilmSiteDownloadCapture } = require('./offline/film-site-download-capture.cjs');
 const { isSignedFilmDownloadUrl, buildSignedFilmDownloadHeaders } = require('./offline/signed-film-download-url.cjs');
+const { buildFilmMetadataScript } = require('./offline/film-page-metadata.cjs');
 const { buildOfflineAccessRecord, validateOfflineAccessRecord } = require('./offline/offline-access.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
@@ -864,7 +865,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         hlsRunner,
         onProgress: progress => {
             sendToMain('offline:download-progress', progress);
-        }
+        },
+        onMetadataUpdated: item => sendToMain('offline:metadata-updated', { id: item.id })
     });
     try {
         await offlineDownloadManager.initialize();
@@ -879,6 +881,10 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         getFilmsWebContents: () => filmViewManager?.webContents || null,
         getDownloadManager: () => offlineDownloadManager,
         getOfflineAccess: readOfflineEntitlement,
+        getFilmMetadata: webContents => {
+            if (!webContents || webContents.isDestroyed?.()) return null;
+            return webContents.executeJavaScript(buildFilmMetadataScript(), false);
+        },
         onError: error => sendToMain('offline:download-error', error)
     });
     webRequestCoordinator.addHandler('headersReceived', 'signed-film-download-response-headers', details => {
