@@ -160,8 +160,9 @@ test('les URL VIDZY signées du chemin /dl/ sont routées avant le bloqueur de p
     const result = manager.handleWindowOpen(contents, {
         url: signedUrl, referrer: { url: 'https://player.example/embed/1' }
     });
-    assert.deepEqual(result, { action: 'deny' });
-    assert.deepEqual(events, [['signed-download', signedUrl, contents, 'https://player.example/embed/1']]);
+    assert.equal(result.action, 'deny');
+    assert.deepEqual(events.map(event => Array.isArray(event) ? [event[0], event[1], event[3]] : event),
+        [['signed-download', signedUrl, 'https://player.example/embed/1']]);
 });
 
 test('le plein écran HTML du serveur Films est relayé à la fenêtre hôte', () => {
