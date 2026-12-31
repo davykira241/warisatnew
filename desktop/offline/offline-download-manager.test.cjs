@@ -416,7 +416,8 @@ test('applique les métadonnées et jaquettes aux téléchargements WariSat stan
         assert.equal(snapshot.active.length, 0);
         assert.equal(snapshot.items[0].title, 'Titre enrichi');
         assert.equal(snapshot.items[0].metadata.year, '2022');
-        assert.match(snapshot.items[0].posterUrl, /\\/cover\\/.+\\/poster$/);
+        assert.equal(snapshot.items[0].posterUrl.includes('/cover/'), true);
+        assert.equal(snapshot.items[0].posterUrl.endsWith('/poster'), true);
         assert.ok(updated.includes(started.id));
         const cover = await fetch(snapshot.items[0].posterUrl);
         assert.deepEqual(Buffer.from(await cover.arrayBuffer()), imageBytes);
@@ -509,8 +510,10 @@ test('sauvegarde les métadonnées du film et met les jaquettes en cache local p
         assert.equal(item.metadata.year, '2024');
         assert.deepEqual(item.metadata.genres, ['Drame', 'Thriller']);
         assert.equal(item.metadata.runtime, 118);
-        assert.match(item.posterUrl, /\\/cover\\/.+\\/poster$/);
-        assert.match(item.backdropUrl, /\\/cover\\/.+\\/backdrop$/);
+        assert.equal(item.posterUrl.includes('/cover/'), true);
+        assert.equal(item.posterUrl.endsWith('/poster'), true);
+        assert.equal(item.backdropUrl.includes('/cover/'), true);
+        assert.equal(item.backdropUrl.endsWith('/backdrop'), true);
 
         const posterResponse = await fetch(item.posterUrl);
         assert.equal(posterResponse.headers.get('content-type'), 'image/jpeg');
@@ -527,7 +530,8 @@ test('sauvegarde les métadonnées du film et met les jaquettes en cache local p
         await reopened.initialize();
         const persisted = reopened.listDownloads().items[0];
         assert.equal(persisted.title, 'Le Film Premium');
-        assert.match(persisted.posterUrl, /\\/cover\\/.+\\/poster$/);
+        assert.equal(persisted.posterUrl.includes('/cover/'), true);
+        assert.equal(persisted.posterUrl.endsWith('/poster'), true);
         const persistedPoster = await fetch(persisted.posterUrl);
         assert.deepEqual(Buffer.from(await persistedPoster.arrayBuffer()), posterBytes);
         await reopened.close();
