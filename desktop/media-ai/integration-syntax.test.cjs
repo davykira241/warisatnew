@@ -28,4 +28,14 @@ test('inline Desktop renderer script is syntactically valid and connected to the
     assert.doesNotThrow(() => new vm.Script(scripts.at(-1), { filename: 'index.html:inline-script' }));
     assert.match(scripts.at(-1), /planMediaPlayback/);
     assert.match(scripts.at(-1), /handleMediaPlaybackFailure/);
+    assert.match(scripts.at(-1), /openDetectedMediaWithAi/);
+    assert.match(scripts.at(-1), /context\\.playbackConfirmed/);
+    assert.match(scripts.at(-1), /prepareBrowserMediaUrl/);
+});
+
+test('MPV fallback uses structured IPC events rather than human log parsing', () => {
+    const manager = fs.readFileSync(path.join(projectRoot, 'desktop/mpv/mpv-manager.cjs'), 'utf8');
+    assert.match(manager, /playback-restart/);
+    assert.match(manager, /file_error/);
+    assert.doesNotMatch(manager, /log-message|request_log_messages/);
 });
