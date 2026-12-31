@@ -561,6 +561,32 @@ ipcMain.handle('offline:list', event => {
     return offlineDownloadManager.listDownloads();
 });
 
+ipcMain.handle('offline:get-film-page-metadata', async event => {
+    assertTrustedFrame(event);
+    const contents = filmViewManager?.webContents;
+    if (!contents || contents.isDestroyed?.()) {
+        throw new Error('Ouvrez d’abord le serveur Films et la page du film à enrichir.');
+    }
+    const metadata = await contents.executeJavaScript(buildFilmMetadataScript(), false);
+    return normalizeFilmMetadata(metadata);
+});
+
+ipcMain.handle('offline:update-metadata', async (event, id, value) => {
+    assertTrustedFrame(event);
+    if (typeof id !== 'string' || id.length > 64 || !offlineDownloadManager) {
+        throw new Error('Film hors ligne introuvable.');
+    }
+    const access = await readOfflineEntitlement();
+    if (!access.allowed) {
+        throw new Error('Reconnectez-vous pour vérifier votre abonnement avant de modifier la bibliothèque.');
+    }
+    const metadata = normalizeFilmMetadata(value);
+    if (!metadata) throw new Error('Aucune information de film exploitable n’a été trouvée sur la page Films.');
+    const result = await offlineDownloadManager.updateDownloadMetadata(id, metadata);
+    if (!result?.success) throw new Error('Impossible de mettre à jour cette fiche de film.');
+    return result;
+});
+
 ipcMain.handle('offline:cancel', (event, id) => {
     assertTrustedFrame(event);
     if (typeof id !== 'string' || id.length > 64) throw new Error('Identifiant de téléchargement invalide.');
