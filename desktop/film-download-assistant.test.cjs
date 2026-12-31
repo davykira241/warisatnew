@@ -30,3 +30,28 @@ test('creates unique UUID request tokens for the native download overlay', () =>
     assert.match(first, /^[0-9a-f-]{36}$/i);
     assert.notEqual(first, second);
 });
+
+
+test('prefers server filenames and page titles over opaque stream URLs', () => {
+    assert.equal(
+        suggestMediaTitle(
+            'https://cdn.example/get.php?id=12&token=private',
+            'https://player.example/watch/episode',
+            { 'content-disposition': "attachment; filename*=UTF-8''La%20Grande%20Soiree.mp4" }
+        ),
+        'La Grande Soiree'
+    );
+    assert.equal(
+        suggestMediaTitle(
+            'https://cdn.example/master.m3u8',
+            'https://player.example/watch/episode',
+            {},
+            'The Real Movie'
+        ),
+        'The Real Movie'
+    );
+    assert.equal(
+        suggestMediaTitle('https://cdn.example/video.mp4?title=Movie+Name'),
+        'Movie Name'
+    );
+});
