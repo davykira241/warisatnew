@@ -6,6 +6,20 @@ const crypto = require('node:crypto');
 const { getAllowedStreamHeaders } = require('./stream-headers.cjs');
 
 function isPrivateAddress(address) {
+    if (typeof address !== 'string') return true;
+    const mappedV4 = address.toLowerCase().match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mappedV4) return isPrivateAddress(mappedV4[1]);
+    const mappedHex = address.toLowerCase().match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mappedHex) {
+        const high = Number.parseInt(mappedHex[1], 16);
+        const low = Number.parseInt(mappedHex[2], 16);
+        const ipv4 = [
+            (high >> 8) & 255, high & 255, (low >> 8) & 255, low & 255
+        ].join('.');
+        return isPrivateAddress(ipv4);
+    }
+    const compatibleV4 = address.toLowerCase().match(/^::(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (compatibleV4) return isPrivateAddress(compatibleV4[1]);
     if (net.isIPv4(address)) {
         const parts = address.split('.').map(Number);
         return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 ||
@@ -27,6 +41,59 @@ function isPrivateAddress(address) {
 
 function isHlsPlaylist(target, contentType = '') {
     return /mpegurl/i.test(String(contentType)) || /\.m3u8$/i.test(target.pathname);
+}
+
+function normalizeCookieJar(cookies) {
+    if (!Array.isArray(cookies)) return [];
+    return cookies.slice(0, 500).map(cookie => {
+        if (!cookie || typeof cookie !== 'object') return null;
+        const domain = String(cookie.domain || '').replace(/^\./, '').toLowerCase();
+        const name = String(cookie.name || '');
+        const value = String(cookie.value || '');
+        const cookiePath = typeof cookie.path === 'string' && cookie.path.startsWith('/')
+            ? cookie.path.slice(0, 2048)
+            : '/';
+        if (!/^[a-z0-9.-]{1,253}$/.test(domain) ||
+            !/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/.test(name) ||
+            /[;\r\n\0]/.test(value) || value.length > 4096) return null;
+        return {
+            domain,
+            name,
+            value,
+            path: cookiePath,
+            secure: cookie.secure === true,
+            expirationDate: Number.isFinite(cookie.expirationDate) ? cookie.expirationDate : 0
+        };
+    }).filter(Boolean);
+}
+
+function cookieMatchesTarget(cookie, target, nowSeconds = Date.now() / 1000) {
+    const host = target.hostname.toLowerCase();
+    const domainMatches = host === cookie.domain || host.endsWith('.' + cookie.domain);
+    if (!domainMatches) return false;
+    if (cookie.secure && target.protocol !== 'https:') return false;
+    if (cookie.expirationDate > 0 && cookie.expirationDate <= nowSeconds) return false;
+    const requestPath = target.pathname || '/';
+    const cookiePath = cookie.path || '/';
+    if (!requestPath.startsWith(cookiePath)) return false;
+    if (!cookiePath.endsWith('/') && requestPath.length > cookiePath.length &&
+        requestPath[cookiePath.length] !== '/') return false;
+    return true;
+}
+
+function getCookieHeaderForTarget(session, target) {
+    if (Array.isArray(session?.cookieJar)) {
+        return session.cookieJar
+            .filter(cookie => cookieMatchesTarget(cookie, target))
+            .sort((a, b) => b.path.length - a.path.length)
+            .map(cookie => cookie.name + '=' + cookie.value)
+            .join('; ');
+    }
+    // A legacy raw Cookie header is only safe on its original exact host.
+    if (session?.legacyCookies && target.hostname.toLowerCase() === session.legacyCookieHost) {
+        return session.legacyCookies;
+    }
+    return '';
 }
 
 function rewriteHlsManifest(content, baseUrl, createProxyUrl) {
@@ -76,7 +143,7 @@ class StreamProxy {
         }
     }
 
-    createSession({ url, headers = {}, cookies = '' } = {}) {
+    createSession({ url, headers = {}, cookies = [] } = {}) {
         if (typeof url !== 'string') throw new Error('URL cible absente de la session proxy.');
         const target = new URL(url);
         if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
@@ -85,14 +152,18 @@ class StreamProxy {
         this.cleanupExpiredSessions();
         const token = crypto.randomBytes(32).toString('base64url');
         const cleanHeaders = getAllowedStreamHeaders(headers);
-        const cleanCookies = typeof cookies === 'string' && !/[\r\n]/.test(cookies)
+        const cookieJar = normalizeCookieJar(cookies);
+        const legacyCookies = typeof cookies === 'string' && !/[\r\n]/.test(cookies)
             ? cookies.slice(0, 8192)
             : '';
         const session = {
             token,
             url: target.href,
+            initialHost: target.hostname.toLowerCase(),
             headers: cleanHeaders,
-            cookies: cleanCookies,
+            cookieJar,
+            legacyCookies,
+            legacyCookieHost: target.hostname.toLowerCase(),
             expiresAt: Date.now() + this.ttlMs
         };
         this.sessions.set(token, session);
@@ -113,7 +184,7 @@ class StreamProxy {
         const session = this.createSession({
             url,
             headers: parentSession?.headers || {},
-            cookies: parentSession?.cookies || ''
+            cookies: parentSession?.cookieJar || parentSession?.legacyCookies || ''
         });
         return this.getLocalStreamUrl(session.token);
     }
@@ -207,7 +278,8 @@ class StreamProxy {
         }
         if (request.headers.range) headers.range = request.headers.range;
         if (!headers['user-agent'] && request.headers['user-agent']) headers['user-agent'] = request.headers['user-agent'];
-        if (!headers.cookie && session?.cookies) headers.cookie = session.cookies;
+        const cookieHeader = getCookieHeaderForTarget(session, target);
+        if (cookieHeader) headers.cookie = cookieHeader;
 
         const transport = target.protocol === 'https:' ? https : http;
         const upstream = transport.request(target, {
@@ -280,5 +352,8 @@ module.exports = {
     isPrivateAddress,
     isHlsPlaylist,
     rewriteHlsManifest,
-    corsHeaders
+    corsHeaders,
+    normalizeCookieJar,
+    cookieMatchesTarget,
+    getCookieHeaderForTarget
 };
