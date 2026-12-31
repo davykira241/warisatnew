@@ -63,8 +63,7 @@ function validateOfflineAccessRecord(record, now = Date.now()) {
         userId.length > 128 ||
         !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
         !Number.isFinite(expiresAt) ||
-        !Number.isFinite(verifiedAt) ||
-        (!isAdmin && expiresAt <= now)
+        !Number.isFinite(verifiedAt)
     ) {
         return { allowed: false, reason: 'missing-or-invalid' };
     }
