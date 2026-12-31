@@ -237,7 +237,7 @@ test('la détection de flux alimente le bouton Télécharger de la barre sans la
     assert.match(html, /id="media-download-toolbar-button"/);
     assert.match(html, /id="media-download-menu"/);
     assert.match(html, /id="media-download-title"/);
-    assert.match(html, /onclick="downloadDetectedStream\\(\\)"/);
+    assert.match(html, /onclick="downloadDetectedStream\(\)"/);
     assert.doesNotMatch(html, /id="media-download-assistant"/);
     assert.match(html, /id="offline-screen"/);
     assert.match(html, /function openOfflinePage\(/);
