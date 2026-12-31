@@ -1,12 +1,32 @@
 const { classifyMediaResource } = require('./stream-classifier.cjs');
 
 const SAFE_REQUEST_HEADERS = new Set(['origin', 'referer', 'user-agent']);
+const SAFE_RESPONSE_HEADERS = new Set([
+    'content-disposition',
+    'x-video-title',
+    'x-movie-title',
+    'x-content-title',
+    'title'
+]);
 
 function selectSafeHeaders(headers = {}) {
     const safeHeaders = {};
     for (const [name, value] of Object.entries(headers)) {
         if (SAFE_REQUEST_HEADERS.has(name.toLowerCase()) && typeof value === 'string' && !/[\r\n]/.test(value)) {
-            safeHeaders[name.toLowerCase()] = value;
+            safeHeaders[name.toLowerCase()] = value.slice(0, 2048);
+        }
+    }
+    return safeHeaders;
+}
+
+function selectSafeResponseHeaders(headers = {}) {
+    const safeHeaders = {};
+    for (const [name, value] of Object.entries(headers)) {
+        const key = name.toLowerCase();
+        if (!SAFE_RESPONSE_HEADERS.has(key)) continue;
+        const normalized = Array.isArray(value) ? value[0] : value;
+        if (typeof normalized === 'string' && !/[\r\n]/.test(normalized)) {
+            safeHeaders[key] = normalized.slice(0, 1024);
         }
     }
     return safeHeaders;
@@ -18,7 +38,7 @@ class RequestTracker {
         this.requests = new Map();
     }
 
-    recordRequest(params, pageUrl = '') {
+    recordRequest(params, pageUrl = '', frameUrl = '') {
         if (!params?.requestId || !params.request?.url) return null;
         const requestKey = params.trackerKey || params.requestId;
         const request = params.request;
@@ -26,9 +46,11 @@ class RequestTracker {
         const entry = {
             url: request.url,
             pageUrl,
+            frameUrl,
             frameId: params.frameId || existing?.frameId || '',
             resourceType: params.type || existing?.resourceType || '',
             mimeType: existing?.mimeType || '',
+            responseHeaders: existing?.responseHeaders || {},
             blockedReason: existing?.blockedReason || '',
             headers: selectSafeHeaders(request.headers),
             timestamp: Date.now()
@@ -44,6 +66,7 @@ class RequestTracker {
         if (!entry || !params.response) return null;
         entry.mimeType = params.response.mimeType || entry.mimeType;
         entry.status = params.response.status;
+        entry.responseHeaders = selectSafeResponseHeaders(params.response.headers);
         entry.blockedReason = params.response.blockedReason || entry.blockedReason;
         return entry;
     }
@@ -72,4 +95,4 @@ class RequestTracker {
     }
 }
 
-module.exports = { RequestTracker, selectSafeHeaders };
+module.exports = { RequestTracker, selectSafeHeaders, selectSafeResponseHeaders };
