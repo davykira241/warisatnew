@@ -7,6 +7,7 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { classifyMediaResource } = require('../network/stream-classifier.cjs');
 const { normalizeHttpUrl } = require('../security/url-validator.cjs');
+const { inspectHlsManifest, isCompleteVodPlaylist } = require('./hls-manifest-inspector.cjs');
 
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024 * 1024;
 const MAX_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -64,6 +65,31 @@ function mimeTypeForFile(filePath) {
         '.mp3': 'audio/mpeg',
         '.bin': 'application/octet-stream'
     })[extension] || 'application/octet-stream';
+}
+
+async function readLimitedResponseText(response, maxBytes = 512 * 1024) {
+    if (!response?.body || typeof response.body.getReader !== 'function') {
+        throw new Error('La playlist HLS n’a renvoyé aucun contenu lisible.');
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+        while (true) {
+            const result = await reader.read();
+            if (result.done) break;
+            const chunk = Buffer.from(result.value);
+            total += chunk.length;
+            if (total > maxBytes) {
+                await reader.cancel().catch(() => {});
+                throw new Error('La playlist HLS dépasse la taille maximale d’analyse.');
+            }
+            chunks.push(chunk);
+        }
+    } finally {
+        try { reader.releaseLock(); } catch {}
+    }
+    return Buffer.concat(chunks, total).toString('utf8');
 }
 
 class OfflineDownloadManager {
@@ -183,6 +209,129 @@ class OfflineDownloadManager {
             downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
         }));
         return { items: completed, active };
+    }
+
+    async fetchLocalHlsManifest(value) {
+        const localUrl = this.assertLocalProxyUrl(value);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        timer.unref?.();
+        try {
+            const response = await this.electronSession.fetch(localUrl, {
+                method: 'GET', redirect: 'error', signal: controller.signal
+            });
+            if (!response.ok) throw new Error('La playlist HLS a répondu avec le statut ' + response.status + '.');
+            const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+            if (contentType && !contentType.includes('mpegurl') && !contentType.includes('octet-stream') && !contentType.startsWith('text/')) {
+                throw new Error('La réponse du serveur n’est pas une playlist HLS.');
+            }
+            return inspectHlsManifest(await readLimitedResponseText(response));
+        } catch (error) {
+            if (controller.signal.aborted) throw new Error('La playlist HLS n’a pas répondu dans le délai d’analyse.');
+            throw error;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    async inspectHlsSource(stream) {
+        const prepared = await this.streamManager.prepareBrowserPlayback(stream.url, {
+            mimeType: stream.mimeType || 'application/vnd.apple.mpegurl',
+            headers: stream.headers || {},
+            forceProxy: true,
+            sessionTtlMs: 120000
+        });
+        if (!prepared?.proxied || typeof prepared.url !== 'string') {
+            throw new Error('Le proxy local n’a pas préparé la playlist HLS.');
+        }
+        const root = await this.fetchLocalHlsManifest(prepared.url);
+        if (!root.valid) return { eligible: false, reasonCode: 'invalid-manifest' };
+        if (root.hasEncryption) return { eligible: false, reasonCode: 'encrypted-or-protected' };
+
+        if (!root.isMaster) {
+            if (!isCompleteVodPlaylist(root)) return { eligible: false, reasonCode: 'live-or-incomplete' };
+            return {
+                eligible: true, kind: 'hls-media-vod', reasonCode: 'complete-vod-playlist',
+                manifest: {
+                    isCompleteVodMedia: true, hasSeparateAudio: false, variantCount: 0,
+                    verifiedVideoVariantCount: 0, verifiedAudioRenditionCount: 0
+                }
+            };
+        }
+
+        const variants = root.variantEntries.filter(item => item.videoLikely && item.uri).sort((left,right) => {
+            const lp=(left.resolution?.width||0)*(left.resolution?.height||0);
+            const rp=(right.resolution?.width||0)*(right.resolution?.height||0);
+            return rp-lp || right.bandwidth-left.bandwidth;
+        });
+        if (!variants.length) return { eligible: false, reasonCode: 'no-video-variant' };
+
+        let verifiedVideoVariantCount=0;
+        for (const variant of variants.slice(0,6)) {
+            try {
+                const child=await this.fetchLocalHlsManifest(variant.uri);
+                if (child.hasEncryption) return { eligible:false,reasonCode:'encrypted-or-protected' };
+                if (isCompleteVodPlaylist(child)) verifiedVideoVariantCount+=1;
+            } catch {}
+        }
+        if (!verifiedVideoVariantCount) return { eligible:false,reasonCode:'live-or-incomplete' };
+
+        const audioSources=root.audioRenditions.filter(item=>item.uri)
+            .sort((left,right)=>Number(right.isDefault)-Number(left.isDefault)).slice(0,3);
+        let verifiedAudioRenditionCount=0;
+        for (const audio of audioSources) {
+            try {
+                const child=await this.fetchLocalHlsManifest(audio.uri);
+                if (child.hasEncryption) return { eligible:false,reasonCode:'encrypted-or-protected' };
+                if (isCompleteVodPlaylist(child)) verifiedAudioRenditionCount+=1;
+            } catch {}
+        }
+        if (audioSources.length && !verifiedAudioRenditionCount) {
+            return { eligible:false,reasonCode:'audio-rendition-incomplete' };
+        }
+        return {
+            eligible:true,kind:'hls-master-vod',reasonCode:'verified-master-with-vod-variants',
+            manifest:{
+                isCompleteVodMedia:false,hasVideoVariant:true,hasSeparateAudio:audioSources.length>0,
+                variantCount:root.variantEntries.length,verifiedVideoVariantCount,verifiedAudioRenditionCount
+            }
+        };
+    }
+
+    async inspectDownloadSources(streams = []) {
+        if (!Array.isArray(streams)) return [];
+        const inspected=[];
+        let hlsInspections=0;
+        for (const stream of streams.slice(0,12)) {
+            if (!stream || typeof stream.id!=='string' || typeof stream.url!=='string') continue;
+            const status=Number(stream.status||0);
+            const base={
+                id:stream.id,title:String(stream.pageTitle||'').slice(0,100),
+                mimeType:String(stream.mimeType||'').slice(0,160),status,
+                timestamp:Number(stream.timestamp||stream.lastNotifiedAt||0)
+            };
+            if (status && (status<200 || status>=400)) {
+                inspected.push({...base,eligible:false,reasonCode:'http-response-not-usable'}); continue;
+            }
+            const classification=classifyMediaResource(stream.url,stream.mimeType||'',stream.resourceType||'');
+            if (!classification || ['segment','dash'].includes(classification.type) ||
+                String(stream.mimeType||'').toLowerCase().startsWith('audio/')) {
+                inspected.push({...base,eligible:false,reasonCode:'not-a-video-source'}); continue;
+            }
+            if (classification.type==='hls') {
+                if (hlsInspections>=8) {
+                    inspected.push({...base,eligible:false,reasonCode:'analysis-cap-reached'}); continue;
+                }
+                hlsInspections+=1;
+                try { inspected.push({...base,...await this.inspectHlsSource(stream)}); }
+                catch { inspected.push({...base,eligible:false,reasonCode:'playlist-unavailable'}); }
+                continue;
+            }
+            if (extensionForDirect(stream.url,stream.mimeType||'')) {
+                inspected.push({...base,eligible:true,kind:'direct-video',reasonCode:'direct-video-response'});
+            } else inspected.push({...base,eligible:false,reasonCode:'unsupported-format'});
+        }
+        return inspected;
     }
 
     async startDownload({ stream, title } = {}) {

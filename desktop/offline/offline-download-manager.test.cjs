@@ -285,3 +285,83 @@ test('streams live progress notifications while receiving a large direct video',
         await fs.rm(rootPath, { recursive: true, force: true });
     }
 });
+
+
+test('selects a verified HLS master with separate audio and video renditions', async () => {
+    const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-offline-source-analysis-'));
+    const port=43123, rootUrl='http://127.0.0.1:'+port+'/s/root';
+    const videoUrl='http://127.0.0.1:'+port+'/s/video';
+    const audioUrl='http://127.0.0.1:'+port+'/s/audio';
+    const playlists=new Map([
+        [rootUrl,[
+            '#EXTM3U',
+            '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Français",DEFAULT=YES,URI="'+audioUrl+'"',
+            '#EXT-X-STREAM-INF:BANDWIDTH=4200000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",AUDIO="audio"',
+            videoUrl
+        ].join('\n')],
+        [videoUrl,['#EXTM3U','#EXTINF:8,','video-1.ts','#EXT-X-ENDLIST'].join('\n')],
+        [audioUrl,['#EXTM3U','#EXTINF:8,','audio-1.aac','#EXT-X-ENDLIST'].join('\n')]
+    ]);
+    const streamManager={streamProxy:{port},async prepareBrowserPlayback(){return {url:rootUrl,proxied:true};}};
+    const electronSession={async fetch(url){
+        if(!playlists.has(url)) return new Response('not found',{status:404});
+        return new Response(playlists.get(url),{status:200,headers:{'content-type':'application/vnd.apple.mpegurl'}});
+    }};
+    const manager=new OfflineDownloadManager({rootPath,electronSession,streamManager});
+    try {
+        const result=await manager.inspectDownloadSources([{
+            id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            url:'https://cdn.example/master.m3u8?sig=private',
+            mimeType:'application/vnd.apple.mpegurl',resourceType:'Media',status:200,timestamp:Date.now()
+        }]);
+        assert.equal(result.length,1);
+        assert.equal(result[0].eligible,true);
+        assert.equal(result[0].kind,'hls-master-vod');
+        assert.equal(result[0].manifest.hasSeparateAudio,true);
+        assert.equal(result[0].manifest.verifiedVideoVariantCount,1);
+        assert.equal(result[0].manifest.verifiedAudioRenditionCount,1);
+        assert.equal(JSON.stringify(result).includes('sig=private'),false);
+    } finally { await manager.close(); await fs.rm(rootPath,{recursive:true,force:true}); }
+});
+
+test('rejects a live HLS master when its video variant has no ENDLIST', async () => {
+    const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-offline-live-analysis-'));
+    const port=43124, rootUrl='http://127.0.0.1:'+port+'/s/root';
+    const videoUrl='http://127.0.0.1:'+port+'/s/video';
+    const streamManager={streamProxy:{port},async prepareBrowserPlayback(){return {url:rootUrl,proxied:true};}};
+    const electronSession={async fetch(url){
+        const body=url===rootUrl
+            ? ['#EXTM3U','#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=1280x720',videoUrl].join('\n')
+            : ['#EXTM3U','#EXTINF:8,','segment.ts'].join('\n');
+        return new Response(body,{status:200,headers:{'content-type':'application/vnd.apple.mpegurl'}});
+    }};
+    const manager=new OfflineDownloadManager({rootPath,electronSession,streamManager});
+    try {
+        const result=await manager.inspectDownloadSources([{
+            id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',url:'https://cdn.example/live.m3u8',
+            mimeType:'application/vnd.apple.mpegurl',resourceType:'Media',status:200
+        }]);
+        assert.equal(result[0].eligible,false);
+        assert.equal(result[0].reasonCode,'live-or-incomplete');
+    } finally { await manager.close(); await fs.rm(rootPath,{recursive:true,force:true}); }
+});
+
+test('rejects encrypted HLS playlists without exposing key URIs in analysis output', async () => {
+    const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-offline-protected-analysis-'));
+    const port=43125, rootUrl='http://127.0.0.1:'+port+'/s/root';
+    const streamManager={streamProxy:{port},async prepareBrowserPlayback(){return {url:rootUrl,proxied:true};}};
+    const electronSession={async fetch(){return new Response([
+        '#EXTM3U','#EXT-X-KEY:METHOD=AES-128,URI="private-key"',
+        '#EXTINF:8,','segment.ts','#EXT-X-ENDLIST'
+    ].join('\n'),{status:200,headers:{'content-type':'application/vnd.apple.mpegurl'}});}};
+    const manager=new OfflineDownloadManager({rootPath,electronSession,streamManager});
+    try {
+        const result=await manager.inspectDownloadSources([{
+            id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',url:'https://cdn.example/protected.m3u8',
+            mimeType:'application/vnd.apple.mpegurl',resourceType:'Media',status:200
+        }]);
+        assert.equal(result[0].eligible,false);
+        assert.equal(result[0].reasonCode,'encrypted-or-protected');
+        assert.equal(JSON.stringify(result).includes('private-key'),false);
+    } finally { await manager.close(); await fs.rm(rootPath,{recursive:true,force:true}); }
+});
