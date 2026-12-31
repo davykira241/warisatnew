@@ -30,6 +30,7 @@ class FilmViewManager {
         this.onDownloadRequested = onDownloadRequested;
         this.pendingDownloadRequests = new Map();
         this.downloadTokensByJobId = new Map();
+        this.pendingDownloadProgress = new Map();
         this.activeDownloadPrompt = null;
         this.downloadOverlayView = null;
         this.downloadOverlayReady = false;
@@ -243,6 +244,11 @@ class FilmViewManager {
         });
         if (!result?.id) throw new Error('WariSat n’a pas pu démarrer ce téléchargement.');
         this.downloadTokensByJobId.set(result.id, prompt.token);
+        const earlyProgress = this.pendingDownloadProgress.get(result.id);
+        if (earlyProgress) {
+            this.pendingDownloadProgress.delete(result.id);
+            this.updateDownloadProgress(earlyProgress);
+        }
         return { id: result.id, title: result.title || chosenTitle };
     }
 
@@ -262,7 +268,13 @@ class FilmViewManager {
     updateDownloadProgress(progress) {
         if (!progress?.id || !this.downloadOverlayView || !this.downloadOverlayReady) return false;
         const token = this.downloadTokensByJobId.get(progress.id);
-        if (!token) return false;
+        if (!token) {
+            if (this.pendingDownloadProgress.size >= 25) {
+                this.pendingDownloadProgress.delete(this.pendingDownloadProgress.keys().next().value);
+            }
+            this.pendingDownloadProgress.set(progress.id, { ...progress });
+            return false;
+        }
         const state = progress.state === 'completed' ? 'completed'
             : progress.state === 'error' ? 'error'
             : progress.state === 'cancelled' ? 'cancelled'
@@ -553,6 +565,7 @@ class FilmViewManager {
         this.setFilmFullscreen(false);
         this.pendingDownloadRequests.clear();
         this.downloadTokensByJobId.clear();
+        this.pendingDownloadProgress.clear();
         this.activeDownloadPrompt = null;
         this.destroyDownloadOverlay();
 
