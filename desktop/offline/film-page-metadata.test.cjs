@@ -82,3 +82,54 @@ test('construit un extracteur de métadonnées depuis Open Graph et JSON-LD', ()
     assert.equal(result.posterUrl, 'https://cdn.films.example/poster.jpg');
     assert.equal(result.backdropUrl, 'https://cdn.films.example/backdrop.jpg');
 });
+
+
+test('cible le bon film dans une page Films qui contient plusieurs fiches et des jaquettes lazy-loadées', () => {
+    const graph = [
+        {
+            '@type': 'Movie',
+            name: 'Un autre film',
+            description: 'Synopsis qui ne doit pas être utilisé.',
+            image: 'https://cdn.films.example/autre.jpg'
+        },
+        {
+            '@type': 'Movie',
+            name: 'Le Grand Voyage',
+            description: 'Une expédition à travers le monde.',
+            datePublished: '2022-05-14',
+            genre: ['Aventure', 'Drame'],
+            duration: 'PT1H58M',
+            image: { url: 'https://cdn.films.example/grand-voyage.jpg' }
+        }
+    ];
+    const elements = {
+        'script[type="application/ld+json"]': [{ textContent: JSON.stringify({ '@graph': graph }) }],
+        'h1, h2, [itemprop="name"]': [{ textContent: 'Catalogue Films' }],
+        'img': [{
+            currentSrc: '',
+            getAttribute: name => ({
+                alt: 'Le Grand Voyage',
+                'data-src': 'https://cdn.films.example/lazy-grand-voyage.jpg'
+            })[name] || ''
+        }],
+        'meta[property="og:title"]': { getAttribute: () => 'Catalogue Films' }
+    };
+    const documentRef = {
+        title: 'Catalogue Films',
+        documentElement: { lang: 'fr' },
+        querySelectorAll: selector => elements[selector] || [],
+        querySelector: selector => elements[selector] || null
+    };
+    const result = vm.runInNewContext(buildFilmMetadataScript('Le Grand Voyage'), {
+        document: documentRef,
+        window: { location: new URL('https://films.example/catalogue') },
+        URL
+    });
+
+    assert.equal(result.title, 'Le Grand Voyage');
+    assert.equal(result.overview, 'Une expédition à travers le monde.');
+    assert.equal(result.releaseDate, '2022-05-14');
+    assert.equal(result.runtime, 118);
+    assert.equal(result.posterUrl, 'https://cdn.films.example/grand-voyage.jpg');
+    assert.equal(result.sourceUrl, 'https://films.example/catalogue');
+});

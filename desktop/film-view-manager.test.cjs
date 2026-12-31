@@ -411,3 +411,17 @@ test('FilmViewManager ne crée plus de vue de téléchargement flottante', () =>
     const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
     assert.doesNotMatch(source, /film-download-overlay|downloadOverlay|downloadAssistantArmed/);
 });
+
+
+test('le bouton de récupération de métadonnées cible le titre sélectionné et affiche ses retours dans la fiche', () => {
+    const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
+    const main = fs.readFileSync(path.join(projectRoot, 'desktop/main.cjs'), 'utf8');
+    const preload = fs.readFileSync(path.join(projectRoot, 'desktop/preload.cjs'), 'utf8');
+    assert.match(html, /id="offline-detail-enrich"[^>]*onclick="refreshOfflineDetailsMetadata\(\)"/);
+    assert.match(html, /id="offline-detail-enrich-status"/);
+    assert.match(html, /getCurrentFilmMetadata\(currentTitle\)/);
+    assert.match(preload, /getCurrentFilmMetadata: expectedTitle => ipcRenderer\.invoke\('offline:get-film-page-metadata', expectedTitle\)/);
+    assert.match(main, /buildFilmMetadataScript\(expectedTitle\)/);
+    assert.match(main, /Aucune métadonnée détectable sur cette page/);
+    assert.match(main, /ipcMain\.handle\('offline:update-metadata'/);
+});

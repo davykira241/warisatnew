@@ -74,9 +74,29 @@ function normalizeStoredFilmMetadata(value) {
     };
 }
 
-function extractFilmMetadataFromDocument(documentRef, locationRef) {
-    const text = value => String(value || '').replace(/\s+/g, ' ').trim();
+function extractFilmMetadataFromDocument(documentRef, locationRef, expectedTitle = '') {
+    const text = value => String(value || '').replace(/\\s+/g, ' ').trim();
     const meta = selector => text(documentRef.querySelector(selector)?.getAttribute('content'));
+    const normalizeTitle = value => text(value)
+        .normalize('NFD')
+        .replace(/[\\u0300-\\u036f]/g, '')
+        .toLocaleLowerCase()
+        .replace(/\\b(?:1080p|720p|2160p|4k|hdrip|webrip|web-dl|bluray|x264|x265|h264|h265)\\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .replace(/\\s+/g, ' ');
+    const titleScore = value => {
+        const candidate = normalizeTitle(value);
+        const expected = normalizeTitle(expectedTitle);
+        if (!candidate || !expected) return 0;
+        if (candidate === expected) return 100;
+        if (candidate.includes(expected) || expected.includes(candidate)) return 70;
+        const left = new Set(candidate.split(' ').filter(word => word.length > 2));
+        const right = new Set(expected.split(' ').filter(word => word.length > 2));
+        if (!left.size || !right.size) return 0;
+        const common = [...left].filter(word => right.has(word)).length;
+        return Math.round(common / Math.max(left.size, right.size) * 50);
+    };
     const absoluteImage = value => {
         const candidate = typeof value === 'string' ? value : value?.url || value?.contentUrl || '';
         if (!candidate) return '';
@@ -90,41 +110,84 @@ function extractFilmMetadataFromDocument(documentRef, locationRef) {
 
     const structured = [];
     const queue = [];
-    for (const script of Array.from(documentRef.querySelectorAll('script[type="application/ld+json"]')).slice(0, 12)) {
+    for (const script of Array.from(documentRef.querySelectorAll('script[type="application/ld+json"]') || []).slice(0, 16)) {
         try { queue.push(JSON.parse(script.textContent || '')); } catch {}
     }
     let inspected = 0;
-    while (queue.length && inspected < 180) {
+    while (queue.length && inspected < 240) {
         const value = queue.shift();
         inspected += 1;
         if (Array.isArray(value)) {
-            queue.push(...value.slice(0, 30));
-        } else if (value && typeof value === 'object') {
-            const type = Array.isArray(value['@type']) ? value['@type'].join(' ') : String(value['@type'] || '');
-            if (/movie|creativework|tvseries|episode/i.test(type)) structured.push(value);
-            if (Array.isArray(value['@graph'])) queue.push(...value['@graph'].slice(0, 30));
-            for (const key of ['itemListElement', 'mainEntity', 'mainEntityOfPage']) {
-                if (value[key] && typeof value[key] === 'object') queue.push(value[key]);
-            }
+            queue.push(...value.slice(0, 40));
+            continue;
+        }
+        if (!value || typeof value !== 'object') continue;
+        if (value['@type'] || value.name || value.headline) structured.push(value);
+        for (const key of ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement', 'about', 'subjectOf', 'associatedMedia']) {
+            if (value[key] && typeof value[key] === 'object') queue.push(value[key]);
         }
     }
 
-    const movie = structured.find(item => /movie/i.test(String(item['@type'] || ''))) || structured[0] || {};
-    const title = text(movie.name) ||
+    const movieCandidates = structured.filter(item =>
+        /movie|tvseries|tvepisode|creativework/i.test(String(item['@type'] || ''))
+    );
+    const namedCandidates = movieCandidates.length
+        ? movieCandidates
+        : structured.filter(item => typeof item.name === 'string' && item.name.trim());
+    let movie = {};
+    if (expectedTitle) {
+        const best = namedCandidates
+            .map(item => ({ item, score: titleScore(item.name || item.headline) }))
+            .sort((left, right) => right.score - left.score)[0];
+        if (best && best.score > 0) movie = best.item;
+    } else {
+        movie = movieCandidates[0] || namedCandidates[0] || {};
+    }
+
+    const headings = Array.from(documentRef.querySelectorAll('h1, h2, [itemprop="name"]') || []).slice(0, 40);
+    const matchingHeading = expectedTitle
+        ? headings.map(node => ({ node, score: titleScore(node.textContent) }))
+            .sort((left, right) => right.score - left.score)
+            .find(entry => entry.score > 0)?.node
+        : null;
+    const headingText = text(matchingHeading?.textContent) ||
+        text(documentRef.querySelector('h1')?.textContent);
+    const title = text(movie.name || movie.headline) ||
+        headingText ||
         meta('meta[property="og:title"]') ||
         meta('meta[name="twitter:title"]') ||
-        text(documentRef.querySelector('h1')?.textContent) ||
         text(documentRef.title);
     const overview = text(movie.description) ||
         meta('meta[property="og:description"]') ||
         meta('meta[name="description"]') ||
         meta('meta[name="twitter:description"]');
 
-    let image = movie.image || movie.thumbnailUrl || '';
+    const images = Array.from(documentRef.querySelectorAll('img') || []).slice(0, 100);
+    const imageUrl = image => {
+        const srcset = text(image?.getAttribute?.('srcset') || image?.getAttribute?.('data-srcset'));
+        const firstSrcset = srcset ? srcset.split(',')[0].trim().split(/\\s+/)[0] : '';
+        return image?.currentSrc ||
+            image?.getAttribute?.('data-src') ||
+            image?.getAttribute?.('data-lazy-src') ||
+            image?.getAttribute?.('data-original') ||
+            image?.getAttribute?.('src') ||
+            firstSrcset ||
+            '';
+    };
+    const matchingImage = expectedTitle
+        ? images.map(image => ({
+            image,
+            score: titleScore(image.getAttribute?.('alt') || image.getAttribute?.('title') || image.getAttribute?.('data-title'))
+        })).sort((left, right) => right.score - left.score).find(entry => entry.score > 0)?.image
+        : null;
+
+    let image = movie.image || movie.thumbnailUrl || movie.thumbnail || '';
     if (Array.isArray(image)) image = image[0] || '';
     const posterUrl = absoluteImage(image) ||
+        absoluteImage(matchingImage ? imageUrl(matchingImage) : '') ||
         absoluteImage(meta('meta[property="og:image"]')) ||
         absoluteImage(meta('meta[name="twitter:image"]')) ||
+        absoluteImage(imageUrl(images.find(node => /poster|cover|movie/i.test(String(node.className || '') + ' ' + (node.getAttribute?.('alt') || ''))))) ||
         absoluteImage(documentRef.querySelector('.poster img, .cover img, .movie-poster img, img[class*="poster"]')?.src) ||
         absoluteImage(documentRef.querySelector('video[poster]')?.poster);
 
@@ -138,7 +201,7 @@ function extractFilmMetadataFromDocument(documentRef, locationRef) {
         .slice(0, 8);
     const ratingValue = movie.aggregateRating?.ratingValue ?? meta('meta[itemprop="ratingValue"]');
     const duration = text(movie.duration);
-    const durationMatch = duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?$/i);
+    const durationMatch = duration.match(/^PT(?:(\\d+)H)?(?:(\\d+)M)?$/i);
     const runtime = durationMatch
         ? (Number(durationMatch[1] || 0) * 60 + Number(durationMatch[2] || 0))
         : 0;
@@ -152,12 +215,13 @@ function extractFilmMetadataFromDocument(documentRef, locationRef) {
         runtime,
         language: text(movie.inLanguage || documentRef.documentElement?.lang || ''),
         posterUrl,
-        backdropUrl: absoluteImage(meta('meta[property="og:image"]')) || posterUrl
+        backdropUrl: absoluteImage(meta('meta[property="og:image"]')) || posterUrl,
+        sourceUrl: String(locationRef.href || '')
     };
 }
-
-function buildFilmMetadataScript() {
-    return '(' + extractFilmMetadataFromDocument.toString() + ')(document, window.location)';
+function buildFilmMetadataScript(expectedTitle = '') {
+    const title = typeof expectedTitle === 'string' ? expectedTitle.slice(0, 140) : '';
+    return '(' + extractFilmMetadataFromDocument.toString() + ')(document, window.location, ' + JSON.stringify(title) + ')';
 }
 
 module.exports = {

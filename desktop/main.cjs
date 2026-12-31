@@ -561,14 +561,33 @@ ipcMain.handle('offline:list', event => {
     return offlineDownloadManager.listDownloads();
 });
 
-ipcMain.handle('offline:get-film-page-metadata', async event => {
+ipcMain.handle('offline:get-film-page-metadata', async (event, expectedTitle = '') => {
     assertTrustedFrame(event);
+    if (typeof expectedTitle !== 'string' || expectedTitle.length > 140) {
+        throw new Error('Le titre du film à rechercher est invalide.');
+    }
     const contents = filmViewManager?.webContents;
     if (!contents || contents.isDestroyed?.()) {
-        throw new Error('Ouvrez d’abord le serveur Films et la page du film à enrichir.');
+        throw new Error('La vue Films n’est pas ouverte. Ouvrez le serveur Films, puis affichez la page du film à enrichir.');
     }
-    const metadata = await contents.executeJavaScript(buildFilmMetadataScript(), false);
-    return normalizeFilmMetadata(metadata);
+    const pageUrl = contents.getURL?.() || '';
+    if (!/^https?:\\/\\//i.test(pageUrl)) {
+        throw new Error('Aucune page Films n’est chargée. Ouvrez le serveur Films et attendez que le contenu soit affiché.');
+    }
+    if (contents.isLoading?.()) {
+        throw new Error('La page Films est encore en chargement. Réessayez dès que le contenu est visible.');
+    }
+    let extracted;
+    try {
+        extracted = await contents.executeJavaScript(buildFilmMetadataScript(expectedTitle), false);
+    } catch (error) {
+        throw new Error('Impossible de lire les informations de la page Films : ' + String(error?.message || error).slice(0, 180));
+    }
+    const metadata = normalizeFilmMetadata(extracted);
+    if (!metadata) {
+        throw new Error('Aucune métadonnée détectable sur cette page. Ouvrez la fiche du film, et non la page d’accueil du serveur Films.');
+    }
+    return metadata;
 });
 
 ipcMain.handle('offline:update-metadata', async (event, id, value) => {
@@ -576,10 +595,9 @@ ipcMain.handle('offline:update-metadata', async (event, id, value) => {
     if (typeof id !== 'string' || id.length > 64 || !offlineDownloadManager) {
         throw new Error('Film hors ligne introuvable.');
     }
-    const access = await readOfflineEntitlement();
-    if (!access.allowed) {
-        throw new Error('Reconnectez-vous pour vérifier votre abonnement avant de modifier la bibliothèque.');
-    }
+    // L’enrichissement ne télécharge ni ne lit le média : il modifie seulement la fiche
+    // locale d’un fichier déjà présent dans la bibliothèque. L’accès au contenu reste
+    // protégé par les contrôles dédiés de lecture et de téléchargement.
     const metadata = normalizeFilmMetadata(value);
     if (!metadata) throw new Error('Aucune information de film exploitable n’a été trouvée sur la page Films.');
     const result = await offlineDownloadManager.updateDownloadMetadata(id, metadata);
