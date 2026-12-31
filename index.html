@@ -1227,6 +1227,8 @@
         let filmViewAnimationDeadline = 0;
         let filmViewSyncFrame = null;
         let filmViewStateUnsubscribe = null;
+        let filmViewVisibilityQueue = Promise.resolve();
+        let mediaDownloadMenuTransition = false;
 
         function initSupabaseBackend() {
             const badge = document.getElementById('backend-mode-badge');
@@ -2547,15 +2549,24 @@
             });
         }
 
-        async function syncFilmViewVisibility() {
-            if (!window.warisatDesktop?.setFilmViewVisible) return false;
+        function queueFilmViewVisibility(visible) {
+            if (!window.warisatDesktop?.setFilmViewVisible) {
+                return Promise.resolve({ success: false, visible: false, reason: 'native-api-unavailable' });
+            }
+            const request = filmViewVisibilityQueue
+                .catch(() => undefined)
+                .then(() => window.warisatDesktop.setFilmViewVisible(visible));
+            filmViewVisibilityQueue = request.then(() => undefined, () => undefined);
+            return request;
+        }
 
+        async function syncFilmViewVisibility() {
             const tvInterface = document.getElementById('tv-interface');
             const appVisible = tvInterface && !tvInterface.classList.contains('hidden');
             const show = appVisible && activeServerKey === 'FILMS' && !filmViewHasBlockingOverlay();
 
             try {
-                return await window.warisatDesktop.setFilmViewVisible(show);
+                return await queueFilmViewVisibility(show);
             } catch (error) {
                 console.error('Synchronisation de la visibilité Films impossible :', error);
                 return false;
@@ -2645,7 +2656,8 @@
                     'vypn-drawer',
                     'tv-settings-drawer',
                     'video-player-modal',
-                    'subscription-notice'
+                    'subscription-notice',
+                    'media-download-menu'
                 ]) {
                     const element = document.getElementById(id);
                     if (element) {
@@ -3161,37 +3173,67 @@
             }
         }
 
-        function toggleMediaDownloadMenu() {
+        async function toggleMediaDownloadMenu() {
             if (activeServerKey !== 'FILMS' || detectedFilmStreams.size === 0) {
                 showToast('Aucune source vidéo détectée sur le serveur Films pour le moment.');
                 return;
             }
+            if (mediaDownloadMenuTransition) return;
             const menu = document.getElementById('media-download-menu');
             const button = document.getElementById('media-download-toolbar-button');
             const header = document.getElementById('tv-top-bar');
-            const opening = Boolean(menu?.classList.contains('hidden'));
-            if (opening && menu && button && header) {
-                const buttonRect = button.getBoundingClientRect();
-                const headerRect = header.getBoundingClientRect();
-                const menuWidth = Math.min(384, Math.max(280, window.innerWidth - 32));
-                const left = Math.max(8, Math.min(
-                    headerRect.width - menuWidth - 8,
-                    buttonRect.right - menuWidth - headerRect.left
-                ));
-                menu.style.left = Math.round(left) + 'px';
-                menu.style.top = Math.round(buttonRect.bottom - headerRect.top + 8) + 'px';
+            if (!menu || !button || !header) {
+                showToast('Le panneau de téléchargement est indisponible dans cette interface.');
+                return;
             }
-            menu?.classList.toggle('hidden', !opening);
-            button?.setAttribute('aria-expanded', opening ? 'true' : 'false');
-            // Masque la couche native Films pour laisser le menu et ses résultats
-            // interactifs au premier plan, puis la réaffiche à la fermeture.
-            void syncFilmViewVisibility();
+
+            const opening = menu.classList.contains('hidden');
+            mediaDownloadMenuTransition = true;
+            try {
+                if (opening) {
+                    const buttonRect = button.getBoundingClientRect();
+                    const headerRect = header.getBoundingClientRect();
+                    const menuWidth = Math.min(384, Math.max(280, window.innerWidth - 32));
+                    const left = Math.max(8, Math.min(
+                        headerRect.width - menuWidth - 8,
+                        buttonRect.right - menuWidth - headerRect.left
+                    ));
+                    menu.style.left = Math.round(left) + 'px';
+                    menu.style.top = Math.round(buttonRect.bottom - headerRect.top + 8) + 'px';
+
+                    // Attendre la confirmation Electron : la vue native est une couche
+                    // au-dessus du DOM et ignore les valeurs z-index du menu HTML.
+                    const hiddenView = await queueFilmViewVisibility(false);
+                    if (hiddenView?.visible === true) {
+                        throw new Error('La vue native Films n’a pas pu être masquée.');
+                    }
+                    menu.classList.remove('hidden');
+                    button.setAttribute('aria-expanded', 'true');
+                    await syncFilmViewVisibility();
+                    const firstControl = menu.querySelector('button:not([disabled]), input:not([disabled])');
+                    firstControl?.focus({ preventScroll: true });
+                } else {
+                    menu.classList.add('hidden');
+                    button.setAttribute('aria-expanded', 'false');
+                    await syncFilmViewVisibility();
+                }
+            } catch (error) {
+                if (opening) {
+                    menu.classList.add('hidden');
+                    button.setAttribute('aria-expanded', 'false');
+                    await syncFilmViewVisibility();
+                }
+                console.error('Ouverture du menu de téléchargement impossible :', error);
+                showToast(error?.message || 'Impossible d’afficher les sources téléchargées.');
+            } finally {
+                mediaDownloadMenuTransition = false;
+            }
         }
 
-        function hideMediaDownloadAssistant() {
+        async function hideMediaDownloadAssistant() {
             document.getElementById('media-download-menu')?.classList.add('hidden');
             document.getElementById('media-download-toolbar-button')?.setAttribute('aria-expanded', 'false');
-            void syncFilmViewVisibility();
+            await syncFilmViewVisibility();
         }
 
         function clearMediaDownloadCatalog() {

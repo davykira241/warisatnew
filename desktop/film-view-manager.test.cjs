@@ -296,9 +296,18 @@ test('le menu Télécharger passe devant la WebContentsView native et restaure F
     assert.ok(toggle, 'Le bouton de barre doit gérer le menu Télécharger.');
     assert.ok(hide, 'La fermeture du menu doit être gérée.');
     assert.ok(visibility, 'La visibilité de la vue Films doit être centralisée.');
+    const observer = html.match(/for \(const id of \[[\s\S]*?\]\) \{/);
+    const queue = html.match(/function queueFilmViewVisibility\(visible\) \{[\s\S]*?\n        \}/);
+    assert.ok(observer, 'Le menu doit être surveillé comme les autres panneaux.');
+    assert.ok(queue, 'Les demandes de visibilité doivent être sérialisées.');
     assert.match(blockingOverlay[0], /'media-download-menu'/);
-    assert.match(toggle[0], /void syncFilmViewVisibility\(\)/);
-    assert.match(hide[0], /void syncFilmViewVisibility\(\)/);
+    assert.match(observer[0], /'media-download-menu'/);
+    assert.match(toggle[0], /await queueFilmViewVisibility\(false\)/);
+    assert.match(toggle[0], /await syncFilmViewVisibility\(\)/);
+    assert.ok(toggle[0].indexOf('await queueFilmViewVisibility(false)') < toggle[0].indexOf("menu.classList.remove('hidden')"),
+        'La vue native doit être masquée avant de révéler le menu.');
+    assert.match(hide[0], /await syncFilmViewVisibility\(\)/);
+    assert.match(queue[0], /filmViewVisibilityQueue/);
     assert.match(visibility[0], /!filmViewHasBlockingOverlay\(\)/);
 });
 
