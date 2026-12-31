@@ -48,6 +48,19 @@ class FilmSiteDownloadCapture {
         return this.pendingSignedDownloads.delete(value);
     }
 
+    handleResponseHeaders(details = {}) {
+        const value = typeof details.url === 'string' ? details.url : '';
+        if (!this.pendingSignedDownloads.has(value)) return {};
+        const status = Number(details.statusCode || 0);
+        if (status !== 403 && status !== 410) return {};
+        this.pendingSignedDownloads.delete(value);
+        this.reportError({
+            code: 'token-expired',
+            message: 'Le lien de téléchargement signé a expiré ou a été refusé (HTTP ' + status + '). Retournez au lecteur Films et recliquez sur SD/HD pour générer un nouveau lien.'
+        });
+        return { cancel: true };
+    }
+
     handleRequestCompleted(details = {}) {
         const value = typeof details.url === 'string' ? details.url : '';
         if (!this.pendingSignedDownloads.has(value)) return false;
@@ -87,15 +100,6 @@ class FilmSiteDownloadCapture {
                 : 'La connexion au serveur de téléchargement a échoué. Vérifiez la route réseau/VPN puis recliquez sur SD/HD.'
         });
         return true;
-    }
-
-    clearSignedDownloadItem(item) {
-        const chain = [];
-        try {
-            if (typeof item?.getURL === 'function') chain.push(item.getURL());
-            if (typeof item?.getURLChain === 'function') chain.push(...item.getURLChain());
-        } catch {}
-        for (const value of chain) this.forgetSignedDownload(value);
     }
 
     handleWillDownload(_event, item, webContents) {
