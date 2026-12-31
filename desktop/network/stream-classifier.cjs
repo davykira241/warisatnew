@@ -1,3 +1,11 @@
+const MIME_TYPES = new Map([
+    ['video/mp4', 'mp4'],
+    ['video/x-m4v', 'm4v'],
+    ['video/webm', 'webm'],
+    ['video/quicktime', 'mov'],
+    ['video/x-matroska', 'mkv']
+]);
+
 const EXTENSION_TYPES = new Map([
     ['m3u8', 'hls'],
     ['mpd', 'dash'],
@@ -31,6 +39,10 @@ function classifyMediaResource(value, mimeType = '', resourceType = '') {
         return { type: 'hls', extension: 'm3u8' };
     }
     if (normalizedMime === 'application/dash+xml') return { type: 'dash', extension: 'mpd' };
+    if (MIME_TYPES.has(normalizedMime)) {
+        const type = MIME_TYPES.get(normalizedMime);
+        return { type, extension: type };
+    }
     if (normalizedMime.startsWith('video/')) {
         return { type: normalizedMime.slice('video/'.length), extension: null };
     }
