@@ -18,7 +18,7 @@ function sanitizeTitle(value, fallback = 'Vidéo WariSat') {
         .replace(/[<>:"\\/|?*\u0000-\u001f]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
-        .replace(/[. ]+$/g, '')
+        .replace(/^[. ]+|[. ]+$/g, '')
         .slice(0, 100);
     return title || fallback;
 }
@@ -132,6 +132,12 @@ class OfflineDownloadManager {
     async initialize() {
         await fs.mkdir(this.rootPath, { recursive: true });
         await this.loadIndex();
+        const entries = await fs.readdir(this.rootPath, { withFileTypes: true });
+        for (const entry of entries) {
+            if (entry.isDirectory() && entry.name.endsWith('.partial')) {
+                await fs.rm(path.join(this.rootPath, entry.name), { recursive: true, force: true });
+            }
+        }
         await new Promise((resolve, reject) => {
             this.server.once('error', reject);
             this.server.listen(0, '127.0.0.1', resolve);
@@ -204,7 +210,7 @@ class OfflineDownloadManager {
         const url = normalizeHttpUrl(stream.url);
         if (!url) throw new Error('Seules les sources vidéo HTTP ou HTTPS peuvent être téléchargées.');
         const classification = classifyMediaResource(url, stream.mimeType || '', stream.resourceType || '');
-        if (!classification || classification.type === 'segment') {
+        if (!classification || classification.type === 'segment' || classification.type === 'mpeg-ts') {
             throw new Error('Ce contenu ne semble pas être une vidéo téléchargeable.');
         }
         if (classification.type === 'dash' || classification.type === 'mpd') {
