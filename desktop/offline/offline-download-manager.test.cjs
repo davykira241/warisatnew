@@ -8,7 +8,56 @@ const { OfflineDownloadManager, sanitizeTitle, parseHlsPlaylist, extensionForDir
 test('sanitizes offline titles and keeps accepted direct video formats', () => {
     assert.equal(sanitizeTitle('../Film: test?.mp4'), 'Film test .mp4');
     assert.equal(extensionForDirect('https://cdn.example/movie.mp4?sig=private', ''), 'mp4');
+    assert.equal(extensionForDirect('https://cdn.example/movie.ts?sig=private', 'video/mp2t'), 'ts');
     assert.equal(extensionForDirect('https://cdn.example/archive.zip', 'application/zip'), null);
+});
+
+test('downloads a standalone MPEG-TS source as an offline video file', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-ts-test-'));
+    const bytes = Buffer.from('standalone-mpeg-ts-video');
+    const streamProxy = { port: 43003 };
+    const streamManager = {
+        streamProxy,
+        async prepareBrowserPlayback() {
+            return { url: 'http://127.0.0.1:43003/s/standalone-ts', proxied: true };
+        }
+    };
+    const electronSession = {
+        async fetch(url) {
+            assert.equal(url, 'http://127.0.0.1:43003/s/standalone-ts');
+            return new Response(bytes, {
+                status: 200,
+                headers: { 'content-type': 'video/mp2t', 'content-length': String(bytes.length) }
+            });
+        }
+    };
+    const manager = new OfflineDownloadManager({ rootPath, electronSession, streamManager, maxBytes: 1024 });
+
+    try {
+        await manager.initialize();
+        const started = await manager.startDownload({
+            stream: {
+                url: 'https://cdn.example/catalogue/film.ts?signature=private',
+                mimeType: 'video/mp2t',
+                resourceType: 'Media'
+            },
+            title: 'Film TS'
+        });
+        let snapshot = manager.listDownloads();
+        for (let attempt = 0; attempt < 50 && snapshot.active.length; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            snapshot = manager.listDownloads();
+        }
+        assert.equal(snapshot.active.length, 0);
+        assert.equal(snapshot.items.length, 1);
+        assert.match(snapshot.items[0].entryName, /\.ts$/i);
+        const response = await fetch(manager.getPlaybackUrl(started.id));
+        assert.equal(response.status, 200);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
 });
 
 test('selects the highest-bandwidth HLS variant', () => {

@@ -715,23 +715,20 @@
                 <div
                     id="media-download-menu"
                     role="dialog"
-                    aria-label="Télécharger le flux détecté"
-                    class="hidden absolute left-0 top-14 z-[90] w-72 max-w-[calc(100vw-2rem)] space-y-3 rounded-2xl border border-amber-300/25 bg-neutral-950/98 p-4 text-white shadow-2xl backdrop-blur-xl"
+                    aria-label="Sources vidéo détectées sur le serveur Films"
+                    class="hidden absolute left-0 top-14 z-[90] w-96 max-w-[calc(100vw-2rem)] space-y-3 rounded-2xl border border-amber-300/25 bg-neutral-950/98 p-4 text-white shadow-2xl backdrop-blur-xl"
                 >
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
-                            <p class="text-xs font-extrabold">Vidéo détectée</p>
-                            <p id="media-download-format" class="mt-1 text-[10px] text-neutral-400">Aucun flux vidéo actif</p>
+                            <p class="text-xs font-extrabold">Sources vidéo détectées</p>
+                            <p id="media-download-format" class="mt-1 text-[10px] text-neutral-400">Serveur Films · plusieurs formats pris en charge</p>
                         </div>
                         <button type="button" onclick="hideMediaDownloadAssistant()" class="text-xl leading-none text-neutral-500 hover:text-white" aria-label="Fermer">×</button>
                     </div>
-                    <label for="media-download-title" class="block text-[10px] font-semibold uppercase tracking-wider text-neutral-400">Nom du fichier</label>
-                    <input id="media-download-title" type="text" maxlength="100" autocomplete="off" class="w-full rounded-lg border border-white/15 bg-black px-3 py-2.5 text-xs text-white outline-none focus:border-amber-400" placeholder="Nom du téléchargement" />
-                    <button id="media-download-start" type="button" onclick="downloadDetectedStream()" disabled class="w-full rounded-lg bg-gradient-to-r from-amber-400 to-yellow-200 px-3 py-2.5 text-xs font-extrabold text-black hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
-                        ↓ Télécharger ce flux
-                    </button>
-                    <p id="media-download-feedback" role="status" aria-live="polite" class="min-h-4 break-words text-[11px] text-neutral-400"></p>
-                    <progress id="media-download-progress" class="hidden h-1.5 w-full accent-amber-400" max="100" value="0"></progress>
+                    <div id="media-download-stream-list" class="max-h-[65vh] space-y-2 overflow-y-auto pr-1">
+                        <p class="rounded-lg border border-white/10 p-3 text-[11px] text-neutral-500">Lancez une vidéo sur le serveur Films pour détecter ses sources.</p>
+                    </div>
+                    <p id="media-download-menu-status" role="status" aria-live="polite" class="text-[10px] text-neutral-500">Les téléchargements et la lecture sont disponibles dans Hors ligne.</p>
                 </div>
                 <div class="desktop-window-controls flex shrink-0 items-center border-l border-white/10 pl-1">
                     <button type="button" data-window-action="minimize" aria-label="Minimiser" title="Minimiser" class="h-8 w-7 text-sm text-neutral-300 hover:bg-white/10">−</button>
@@ -1220,8 +1217,8 @@
         let subscriptionCheckInProgress = false;
         let toastTimer = null;
         let detectedStreamId = null;
-        let detectedStreamTitle = 'Vidéo WariSat';
-        let detectedStreamSource = 'main';
+        const detectedFilmStreams = new Map();
+        const recentOfflineDownloadProgress = new Map();
         let activeMediaPlayback = null;
         let offlineSubscriptionNoticeShown = false;
         let filmViewBoundsObserver = null;
@@ -2378,6 +2375,7 @@
         function selectServer(serverKey, silent = false) {
             if (!SERVERS[serverKey]) return;
             activeServerKey = serverKey;
+            if (serverKey !== 'FILMS') clearMediaDownloadCatalog();
 
             SERVER_KEYS.forEach(k => {
                 const btn = document.getElementById(`srv-btn-${k}`);
@@ -3098,12 +3096,29 @@
         }
 
         let offlineReturnTarget = 'auth';
-        let activeDetectedDownloadId = null;
         let offlineLibraryRefreshTimer = null;
+        const MAX_FILM_DOWNLOAD_SOURCES = 12;
+
+        function updateMediaDownloadToolbar() {
+            const button = document.getElementById('media-download-toolbar-button');
+            const badge = document.getElementById('media-download-toolbar-badge');
+            const available = activeServerKey === 'FILMS' && detectedFilmStreams.size > 0;
+            if (button) {
+                button.disabled = !available;
+                button.classList.toggle('opacity-60', !available);
+                button.classList.toggle('cursor-not-allowed', !available);
+                button.classList.toggle('bg-amber-400/20', available);
+                button.classList.toggle('border-amber-300/45', available);
+            }
+            if (badge) {
+                badge.classList.toggle('hidden', !available);
+                badge.textContent = available ? String(detectedFilmStreams.size) : '';
+            }
+        }
 
         function toggleMediaDownloadMenu() {
-            if (!detectedStreamId) {
-                showToast('Aucun flux vidéo détecté pour le moment.');
+            if (activeServerKey !== 'FILMS' || detectedFilmStreams.size === 0) {
+                showToast('Aucune source vidéo détectée sur le serveur Films pour le moment.');
                 return;
             }
             const menu = document.getElementById('media-download-menu');
@@ -3113,7 +3128,7 @@
             if (opening && menu && button && header) {
                 const buttonRect = button.getBoundingClientRect();
                 const headerRect = header.getBoundingClientRect();
-                const menuWidth = Math.min(288, Math.max(240, window.innerWidth - 32));
+                const menuWidth = Math.min(384, Math.max(280, window.innerWidth - 32));
                 const left = Math.max(8, Math.min(
                     headerRect.width - menuWidth - 8,
                     buttonRect.right - menuWidth - headerRect.left
@@ -3130,53 +3145,170 @@
             document.getElementById('media-download-toolbar-button')?.setAttribute('aria-expanded', 'false');
         }
 
-        function renderMediaDownloadAssistant(stream) {
-            if (!stream || typeof stream.id !== 'string') return;
-            detectedStreamId = stream.id;
-            detectedStreamSource = ['main', 'films'].includes(stream.source) ? stream.source : 'main';
-            detectedStreamTitle = String(stream.title || 'Vidéo WariSat').trim().slice(0, 100) || 'Vidéo WariSat';
+        function clearMediaDownloadCatalog() {
+            detectedFilmStreams.clear();
+            document.getElementById('media-download-stream-list')?.replaceChildren();
+            hideMediaDownloadAssistant();
+            updateMediaDownloadToolbar();
+        }
 
-            const toolbarButton = document.getElementById('media-download-toolbar-button');
-            const badge = document.getElementById('media-download-toolbar-badge');
-            const title = document.getElementById('media-download-title');
-            const format = document.getElementById('media-download-format');
-            const feedback = document.getElementById('media-download-feedback');
-            const startButton = document.getElementById('media-download-start');
-            const progress = document.getElementById('media-download-progress');
-            if (!toolbarButton) return;
-
-            toolbarButton.disabled = false;
-            toolbarButton.classList.remove('opacity-60', 'cursor-not-allowed');
-            toolbarButton.classList.add('border-amber-300/45', 'bg-amber-400/20');
-            if (badge) {
-                badge.textContent = 'Prêt';
-                badge.classList.remove('hidden');
+        function updateMediaDownloadRowProgress(row, progress) {
+            if (!row || !progress) return;
+            const feedback = row.querySelector('[data-download-feedback]');
+            const button = row.querySelector('[data-download-start]');
+            const bar = row.querySelector('[data-download-progress]');
+            if (feedback) {
+                if (progress.state === 'completed') feedback.textContent = 'Téléchargement terminé · disponible dans Hors ligne.';
+                else if (progress.state === 'error' || progress.state === 'cancelled') feedback.textContent = progress.message || 'Téléchargement interrompu.';
+                else feedback.textContent = 'Téléchargement en cours · ' + formatOfflineSize(progress.downloadedBytes) +
+                    (progress.totalBytes > 0 ? ' / ' + formatOfflineSize(progress.totalBytes) : ' reçus');
             }
-            if (title) title.value = detectedStreamTitle;
-            if (format) {
-                const sourceName = detectedStreamSource === 'films' ? 'Films' : 'Serveur actif';
-                format.textContent = sourceName + ' · ' + String(stream.type || 'vidéo').toUpperCase();
+            if (bar) {
+                bar.classList.remove('hidden');
+                if (progress.state === 'completed') {
+                    bar.max = 100;
+                    bar.value = 100;
+                } else if (progress.totalBytes > 0) {
+                    bar.max = 100;
+                    bar.value = Math.min(100, progress.downloadedBytes / progress.totalBytes * 100);
+                } else if (progress.downloadedBytes > 0) {
+                    bar.removeAttribute('value');
+                } else {
+                    bar.classList.add('hidden');
+                }
             }
-            if (feedback) feedback.textContent = 'Flux détecté : vérifiez le nom puis lancez le téléchargement.';
-            if (startButton) {
-                startButton.disabled = false;
-                startButton.textContent = '↓ Télécharger ce flux';
-            }
-            if (progress) {
-                progress.classList.add('hidden');
-                progress.value = 0;
+            if (button) {
+                if (progress.state === 'completed') {
+                    button.disabled = true;
+                    button.textContent = 'Téléchargé ✓';
+                } else if (progress.state === 'error' || progress.state === 'cancelled') {
+                    button.disabled = false;
+                    button.textContent = 'Réessayer';
+                    row.dataset.downloadId = '';
+                }
             }
         }
 
-        async function downloadDetectedStream() {
-            const button = document.getElementById('media-download-start');
-            const feedback = document.getElementById('media-download-feedback');
-            const titleInput = document.getElementById('media-download-title');
-            if (!window.warisatDesktop || !detectedStreamId) {
-                if (feedback) feedback.textContent = 'Aucun flux vidéo détecté. Lancez d’abord la lecture.';
+        function renderMediaDownloadProgress(progress) {
+            if (!progress?.id) return;
+            document.querySelectorAll('[data-media-download-row]').forEach(row => {
+                if (row.dataset.downloadId === progress.id) updateMediaDownloadRowProgress(row, progress);
+            });
+        }
+
+        function handleOfflineDownloadProgress(progress) {
+            if (!progress?.id) return;
+            recentOfflineDownloadProgress.set(progress.id, { ...progress });
+            while (recentOfflineDownloadProgress.size > 100) {
+                recentOfflineDownloadProgress.delete(recentOfflineDownloadProgress.keys().next().value);
+            }
+            const status = document.getElementById('offline-download-status');
+            if (status) {
+                if (progress.state === 'completed') status.textContent = 'Téléchargement terminé : ' + (progress.title || 'Vidéo');
+                else if (progress.state === 'error' || progress.state === 'cancelled') status.textContent = progress.message || 'Téléchargement interrompu.';
+                else status.textContent = 'Téléchargement en cours : ' + (progress.title || 'Vidéo') + ' · ' + formatOfflineSize(progress.downloadedBytes);
+            }
+            renderMediaDownloadProgress(progress);
+            if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
+                scheduleOfflineLibraryRefresh();
+            }
+        }
+
+        function renderMediaDownloadAssistant(stream) {
+            if (!stream || typeof stream.id !== 'string') return;
+            const previous = detectedFilmStreams.get(stream.id) || {};
+            const entry = {
+                ...previous,
+                id: stream.id,
+                title: String(stream.title || previous.title || 'Vidéo WariSat').trim().slice(0, 100) || 'Vidéo WariSat',
+                type: String(stream.type || previous.type || 'vidéo').trim().slice(0, 24),
+                mimeType: String(stream.mimeType || previous.mimeType || '').slice(0, 80),
+                source: 'films',
+                lastSeenAt: Date.now()
+            };
+            detectedFilmStreams.set(entry.id, entry);
+            while (detectedFilmStreams.size > MAX_FILM_DOWNLOAD_SOURCES) {
+                detectedFilmStreams.delete(detectedFilmStreams.keys().next().value);
+            }
+
+            const list = document.getElementById('media-download-stream-list');
+            if (!list) {
+                updateMediaDownloadToolbar();
                 return;
             }
-            const title = (titleInput?.value || detectedStreamTitle || 'Vidéo WariSat').trim().slice(0, 100);
+            list.replaceChildren();
+            for (const item of detectedFilmStreams.values()) {
+                const row = document.createElement('article');
+                row.className = 'media-download-row space-y-2 rounded-xl border border-white/10 bg-white/[0.04] p-3';
+                row.dataset.mediaDownloadRow = 'true';
+                if (item.downloadId) row.dataset.downloadId = item.downloadId;
+
+                const heading = document.createElement('div');
+                heading.className = 'flex items-start justify-between gap-2';
+                const details = document.createElement('div');
+                details.className = 'min-w-0 flex-1';
+                const name = document.createElement('p');
+                name.className = 'truncate text-xs font-bold text-white';
+                name.textContent = item.title;
+                const format = document.createElement('p');
+                format.className = 'mt-1 text-[10px] uppercase tracking-wide text-amber-200/80';
+                format.textContent = item.type + (item.mimeType ? ' · ' + item.mimeType : '');
+                details.append(name, format);
+
+                const sourceBadge = document.createElement('span');
+                sourceBadge.className = 'shrink-0 rounded-md bg-white/10 px-2 py-1 text-[9px] font-bold text-neutral-300';
+                sourceBadge.textContent = 'FILMS';
+                heading.append(details, sourceBadge);
+
+                const titleInput = document.createElement('input');
+                titleInput.type = 'text';
+                titleInput.maxLength = 100;
+                titleInput.autocomplete = 'off';
+                titleInput.value = item.downloadTitle || item.title;
+                titleInput.setAttribute('aria-label', 'Nom du fichier ' + item.title);
+                titleInput.className = 'w-full rounded-lg border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-amber-400';
+
+                const action = document.createElement('button');
+                action.type = 'button';
+                action.dataset.downloadStart = 'true';
+                action.className = 'w-full rounded-lg bg-gradient-to-r from-amber-400 to-yellow-200 px-3 py-2 text-xs font-extrabold text-black hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60';
+                action.textContent = item.downloadId ? 'Téléchargement lancé' : '↓ Télécharger cette source';
+                action.disabled = Boolean(item.downloadId);
+
+                const feedback = document.createElement('p');
+                feedback.dataset.downloadFeedback = 'true';
+                feedback.className = 'min-h-3 break-words text-[10px] text-neutral-400';
+                feedback.textContent = item.downloadId ? 'Téléchargement ajouté · suivi dans Hors ligne.' : 'Source détectée et prête à être téléchargée.';
+
+                const progress = document.createElement('progress');
+                progress.dataset.downloadProgress = 'true';
+                progress.className = 'hidden h-1.5 w-full accent-amber-400';
+                progress.max = 100;
+                progress.value = 0;
+
+                action.addEventListener('click', () => {
+                    void downloadDetectedStream(item.id, action, titleInput);
+                });
+                row.append(heading, titleInput, action, feedback, progress);
+                list.append(row);
+
+                if (item.downloadId) {
+                    const latest = recentOfflineDownloadProgress.get(item.downloadId);
+                    if (latest) updateMediaDownloadRowProgress(row, latest);
+                }
+            }
+            updateMediaDownloadToolbar();
+        }
+
+        async function downloadDetectedStream(streamId, button, titleInput) {
+            const entry = detectedFilmStreams.get(streamId);
+            const row = button?.closest('[data-media-download-row]');
+            const feedback = row?.querySelector('[data-download-feedback]');
+            if (activeServerKey !== 'FILMS' || !entry || entry.source !== 'films') {
+                if (feedback) feedback.textContent = 'Cette source n’est plus disponible sur le serveur Films. Relancez la lecture.';
+                return;
+            }
+            const title = String(titleInput?.value || entry.title || 'Vidéo WariSat').trim().slice(0, 100);
             if (!title) {
                 if (feedback) feedback.textContent = 'Saisissez un nom de fichier.';
                 return;
@@ -3191,7 +3323,6 @@
             try {
                 let access = await window.warisatDesktop.getOfflineAccess();
                 if (!access?.allowed && currentSession && isSessionValid() && !currentSession.isAdmin) {
-                    // La grâce hors ligne ne peut être renouvelée qu’après une vérification Supabase réussie.
                     await checkSubscriptionAccess();
                     access = await window.warisatDesktop.getOfflineAccess();
                 }
@@ -3200,22 +3331,28 @@
                         (access?.reason ? ' (' + access.reason + ').' : '.'));
                 }
 
-                const started = await window.warisatDesktop.startOfflineDownload(
-                    detectedStreamId,
-                    title,
-                    detectedStreamSource
-                );
-                activeDetectedDownloadId = started.id;
-                if (button) button.textContent = 'Téléchargement lancé';
-                if (feedback) feedback.textContent = 'Téléchargement ajouté : ' + (started.title || title) +
-                    '. Suivez la progression dans Hors ligne.';
+                const started = await window.warisatDesktop.startOfflineDownload(streamId, title, 'films');
+                if (!started?.id) throw new Error('Le moteur hors ligne n’a pas renvoyé d’identifiant de téléchargement.');
+                entry.downloadId = started.id;
+                entry.downloadTitle = started.title || title;
+                if (row) row.dataset.downloadId = started.id;
+                if (button) {
+                    button.disabled = true;
+                    button.textContent = 'Téléchargement lancé';
+                }
+                if (feedback) feedback.textContent = 'Téléchargement ajouté. Suivez la progression dans Hors ligne.';
+                const earlyProgress = recentOfflineDownloadProgress.get(started.id);
+                if (earlyProgress && row) updateMediaDownloadRowProgress(row, earlyProgress);
                 showToast('Téléchargement ajouté à WariSat.');
+                if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
+                    await refreshOfflineLibrary();
+                }
             } catch (error) {
                 if (button) {
                     button.disabled = false;
                     button.textContent = 'Réessayer';
                 }
-                if (feedback) feedback.textContent = error.message || 'Impossible de télécharger ce flux.';
+                if (feedback) feedback.textContent = error.message || 'Impossible de télécharger cette source.';
                 showToast(error.message || 'Téléchargement indisponible.');
             }
         }
@@ -3647,7 +3784,8 @@
 
         function handleDetectedMedia(stream) {
             if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
-            // Tous les serveurs, y compris Films, partagent le même bouton de barre de menu.
+            detectedStreamId = stream.id;
+            if (stream.source !== 'films' || activeServerKey !== 'FILMS') return;
             renderMediaDownloadAssistant(stream);
         }
 
@@ -4014,35 +4152,7 @@
 
             window.warisatDesktop?.onPopupRequested(handleDesktopPopup);
             window.warisatDesktop?.onMediaStreamDetected(handleDetectedMedia);
-            window.warisatDesktop?.onOfflineDownloadProgress(progress => {
-                const status = document.getElementById('offline-download-status');
-                if (status) {
-                    if (progress.state === 'completed') status.textContent = 'Téléchargement terminé : ' + (progress.title || 'Vidéo');
-                    else if (progress.state === 'error' || progress.state === 'cancelled') status.textContent = progress.message || 'Téléchargement interrompu.';
-                    else status.textContent = 'Téléchargement en cours : ' + (progress.title || 'Vidéo') + ' · ' + formatOfflineSize(progress.downloadedBytes);
-                }
-                if (progress.id && progress.id === activeDetectedDownloadId) {
-                    const feedback = document.getElementById('media-download-feedback');
-                    const bar = document.getElementById('media-download-progress');
-                    if (feedback) {
-                        if (progress.state === 'completed') feedback.textContent = 'Téléchargement terminé. Ouvrez Téléchargements pour regarder la vidéo.';
-                        else if (progress.state === 'error' || progress.state === 'cancelled') feedback.textContent = progress.message || 'Téléchargement interrompu.';
-                        else feedback.textContent = 'Téléchargement en cours · ' + formatOfflineSize(progress.downloadedBytes) +
-                            (progress.totalBytes > 0 ? ' / ' + formatOfflineSize(progress.totalBytes) : ' reçus');
-                    }
-                    if (bar && progress.totalBytes > 0) {
-                        bar.classList.remove('hidden');
-                        bar.max = 100;
-                        bar.value = Math.min(100, progress.downloadedBytes / progress.totalBytes * 100);
-                    } else if (bar && progress.downloadedBytes > 0) {
-                        bar.classList.remove('hidden');
-                        bar.removeAttribute('value');
-                    }
-                }
-                if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
-                    scheduleOfflineLibraryRefresh();
-                }
-            });
+            window.warisatDesktop?.onOfflineDownloadProgress(handleOfflineDownloadProgress);
             window.warisatDesktop?.onPlayerStateChanged(updateDesktopPlayerState);
             window.warisatDesktop?.onAdblockStatusChanged(status => {
                 adblockStatus = status;

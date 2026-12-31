@@ -2,7 +2,8 @@ const { FrameManager } = require('./frame-manager.cjs');
 const { RequestTracker } = require('./request-tracker.cjs');
 const { MediaDetector } = require('./media-detector.cjs');
 
-const DOWNLOADABLE_TYPES = new Set(['hls', 'mp4', 'm4v', 'webm', 'mov', 'mkv']);
+const DOWNLOADABLE_TYPES = new Set(['hls', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mpeg-ts']);
+const HLS_CONTEXT_TTL_MS = 30 * 60 * 1000;
 
 function isDownloadableMedia(candidate) {
     return Boolean(candidate && DOWNLOADABLE_TYPES.has(candidate.type));
@@ -15,6 +16,7 @@ class DevtoolsMonitor {
         this.frames = new FrameManager();
         this.requests = new RequestTracker();
         this.detector = new MediaDetector({ onDetected: onMediaDetected });
+        this.hlsContexts = new Map();
         this.attached = false;
         this.ownsDebugger = false;
         this.handleMessage = (_event, method, params, sessionId) => {
@@ -123,6 +125,27 @@ class DevtoolsMonitor {
         return '';
     }
 
+    hlsContextKey(entry) {
+        return String(entry?.frameId || entry?.pageUrl || '');
+    }
+
+    rememberHlsContext(entry) {
+        const key = this.hlsContextKey(entry);
+        if (key) this.hlsContexts.set(key, Date.now());
+    }
+
+    isHlsSegment(entry) {
+        const key = this.hlsContextKey(entry);
+        if (!key) return false;
+        const seenAt = this.hlsContexts.get(key);
+        if (!seenAt) return false;
+        if (Date.now() - seenAt > HLS_CONTEXT_TTL_MS) {
+            this.hlsContexts.delete(key);
+            return false;
+        }
+        return true;
+    }
+
     async offerMedia(entry, candidate) {
         try {
             const pageTitle = await this.resolveFrameTitle(entry.frameUrl, entry.pageUrl);
@@ -148,6 +171,7 @@ class DevtoolsMonitor {
         }
 
         if (method === 'Page.frameNavigated') {
+            if (!params.frame.parentId) this.hlsContexts.delete(String(params.frame.id || ''));
             this.frames.update(params.frame, {
                 rootSession: !sessionId,
                 fallbackPageUrl: this.webContents.getURL()
@@ -173,6 +197,8 @@ class DevtoolsMonitor {
                 trackerKey: `${sessionId || 'root'}:${params.requestId}`
             });
             const candidate = this.requests.classify(entry);
+            if (candidate?.type === 'hls') this.rememberHlsContext(entry);
+            if (candidate?.type === 'mpeg-ts' && this.isHlsSegment(entry)) return;
             if (entry?.blockedReason && isDownloadableMedia(candidate)) {
                 return this.offerMedia(entry, candidate);
             }
@@ -193,6 +219,8 @@ class DevtoolsMonitor {
                 trackerKey: `${sessionId || 'root'}:${params.requestId}`
             });
             const candidate = this.requests.classify(entry);
+            if (candidate?.type === 'hls') this.rememberHlsContext(entry);
+            if (candidate?.type === 'mpeg-ts' && this.isHlsSegment(entry)) return;
             if (entry && params.blockedReason && isDownloadableMedia(candidate)) {
                 return this.detector.consider(entry, candidate);
             }
@@ -233,6 +261,7 @@ class DevtoolsMonitor {
         this.requests.clear();
         this.frames.clear();
         this.detector.clear();
+        this.hlsContexts.clear();
     }
 }
 

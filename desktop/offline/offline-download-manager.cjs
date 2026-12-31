@@ -233,7 +233,7 @@ class OfflineDownloadManager {
         const url = normalizeHttpUrl(stream.url);
         if (!url) throw new Error('Seules les sources vidéo HTTP ou HTTPS peuvent être téléchargées.');
         const classification = classifyMediaResource(url, stream.mimeType || '', stream.resourceType || '');
-        if (!classification || classification.type === 'segment' || classification.type === 'mpeg-ts') {
+        if (!classification || classification.type === 'segment') {
             throw new Error('Ce contenu ne semble pas être une vidéo téléchargeable.');
         }
         if (classification.type === 'dash' || classification.type === 'mpd') {

@@ -206,21 +206,16 @@ async function withMpvWindow(play) {
     return await play();
 }
 
-async function startOfflineDownloadForStream(streamId, title, source = 'any') {
-    if (typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
-        throw new Error('Le flux ou le gestionnaire de téléchargements est indisponible.');
+async function startOfflineDownloadForStream(streamId, title, source = 'films') {
+    if (source !== 'films' || typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
+        throw new Error('Les téléchargements sont réservés aux flux détectés sur le serveur Films.');
     }
     const access = await readOfflineEntitlement();
     if (!access.allowed) {
         throw new Error('Un abonnement actif et récemment vérifié est nécessaire pour télécharger.');
     }
-    const detector = source === 'films'
-        ? filmMonitor?.detector
-        : source === 'main'
-            ? monitor?.detector
-            : (monitor?.detector || filmMonitor?.detector);
-    const stream = detector?.get(streamId);
-    if (!stream) throw new Error('Ce flux vidéo n’est plus disponible. Actualisez la page puis réessayez.');
+    const stream = filmMonitor?.detector?.get(streamId);
+    if (!stream) throw new Error('Ce flux Films n’est plus disponible. Relancez la lecture puis réessayez.');
     return offlineDownloadManager.startDownload({
         stream,
         title: typeof title === 'string' ? title.slice(0, 120) : ''
@@ -279,11 +274,6 @@ function createWindow() {
             if (!isDirectMediaUrl(url)) return false;
             return Boolean(filmMonitor?.offerPopup(url));
         },
-        onDownloadRequested: request => startOfflineDownloadForStream(
-            request.streamId,
-            request.title,
-            'films'
-        )
     });
 
     const appDocumentUrl = pathToFileURL(path.join(app.getAppPath(), 'index.html')).href;
@@ -467,33 +457,10 @@ ipcMain.handle('offline:clear-access', async event => {
     return clearOfflineEntitlement();
 });
 
-ipcMain.handle('offline:start-download', async (event, streamId, title, source = 'any') => {
+ipcMain.handle('offline:start-download', async (event, streamId, title, source = 'films') => {
     assertTrustedFrame(event);
-    if (!['any', 'main', 'films'].includes(source)) throw new Error('Origine du flux invalide.');
-    return startOfflineDownloadForStream(streamId, title, source);
-});
-
-ipcMain.handle('film-download-overlay:start', async (event, token, title) => {
-    const overlayContents = filmViewManager?.downloadOverlayView?.webContents;
-    if (!overlayContents || event.sender !== overlayContents) {
-        throw new Error('Demande de téléchargement refusée.');
-    }
-    if (typeof token !== 'string' || token.length > 64 || typeof title !== 'string' || title.length > 120) {
-        throw new Error('Paramètres de téléchargement invalides.');
-    }
-    return filmViewManager.requestDownload(token, title);
-});
-
-ipcMain.on('film-download-overlay:expanded', (event, expanded) => {
-    const overlayContents = filmViewManager?.downloadOverlayView?.webContents;
-    if (!overlayContents || event.sender !== overlayContents) return;
-    filmViewManager.setDownloadOverlayExpanded(Boolean(expanded));
-});
-
-ipcMain.on('film-download-overlay:hide', event => {
-    const overlayContents = filmViewManager?.downloadOverlayView?.webContents;
-    if (!overlayContents || event.sender !== overlayContents) return;
-    filmViewManager.hideDownloadAssistant();
+    if (source !== 'films') throw new Error('Les téléchargements sont réservés au serveur Films.');
+    return startOfflineDownloadForStream(streamId, title, 'films');
 });
 
 ipcMain.handle('offline:list', event => {
@@ -790,7 +757,6 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         streamManager,
         onProgress: progress => {
             sendToMain('offline:download-progress', progress);
-            filmViewManager?.updateDownloadProgress(progress);
         }
     });
     try {

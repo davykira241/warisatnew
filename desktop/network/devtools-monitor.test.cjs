@@ -105,10 +105,39 @@ test('accepts only recognized downloadable video formats', () => {
     assert.equal(isDownloadableMedia({ type: 'mp4' }), true);
     assert.equal(isDownloadableMedia({ type: 'mkv' }), true);
     assert.equal(isDownloadableMedia({ type: 'hls' }), true);
-    assert.equal(isDownloadableMedia({ type: 'mpeg-ts' }), false);
+    assert.equal(isDownloadableMedia({ type: 'mpeg-ts' }), true);
     assert.equal(isDownloadableMedia({ type: 'segment' }), false);
     assert.equal(isDownloadableMedia({ type: 'dash' }), false);
     assert.equal(isDownloadableMedia({ type: 'image' }), false);
+});
+
+test('detects standalone MPEG-TS files but filters transport segments following HLS', async () => {
+    const standalone = buildMonitor();
+    await recordResponse(standalone.monitor, {
+        id: 'standalone-ts',
+        url: 'https://cdn.example/catalogue/film-complet.ts?signature=private',
+        mimeType: 'video/mp2t',
+        resourceType: 'Media'
+    });
+    assert.equal(standalone.emitted.length, 1);
+    assert.equal(standalone.emitted[0].type, 'mpeg-ts');
+    assert.equal(standalone.emitted[0].url.includes('signature'), false);
+
+    const hls = buildMonitor();
+    await recordResponse(hls.monitor, {
+        id: 'playlist-ts',
+        url: 'https://cdn.example/master.m3u8?token=private',
+        mimeType: 'application/vnd.apple.mpegurl',
+        resourceType: 'XHR'
+    });
+    await recordResponse(hls.monitor, {
+        id: 'segment-ts',
+        url: 'https://cdn.example/segment-0001.ts',
+        mimeType: 'video/mp2t',
+        resourceType: 'Media'
+    });
+    assert.equal(hls.emitted.length, 1);
+    assert.equal(hls.emitted[0].type, 'hls');
 });
 
 test('a blocked video response can be offered, but a blocked image is ignored', async () => {
