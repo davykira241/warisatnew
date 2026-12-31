@@ -263,6 +263,14 @@ async function startOfflineDownloadForStream(streamId, title, source = 'films') 
         stream: selected,
         title: typeof title === 'string' ? title.slice(0, 120) : ''
     });
+    // La fiche est lue depuis le même WebContents Films, sans exposer le flux signé
+    // au renderer et sans retarder le pipeline vidéo. Les images sont ensuite mises en cache.
+    const filmContents = filmViewManager?.webContents;
+    if (filmContents && !filmContents.isDestroyed?.()) {
+        void filmContents.executeJavaScript(buildFilmMetadataScript(), false)
+            .then(metadata => offlineDownloadManager?.setDownloadMetadata(started.id, metadata))
+            .catch(() => {});
+    }
     return {
         ...started,
         sourceSelection: {
