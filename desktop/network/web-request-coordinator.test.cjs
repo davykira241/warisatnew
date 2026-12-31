@@ -22,7 +22,9 @@ test('coordinates a single Electron listener per event and composes request head
     assert.deepEqual([...calls.entries()], [
         ['onBeforeRequest', 1],
         ['onBeforeSendHeaders', 1],
-        ['onHeadersReceived', 1]
+        ['onHeadersReceived', 1],
+        ['onCompleted', 1],
+        ['onErrorOccurred', 1]
     ]);
     const result = await coordinator.dispatch('beforeSendHeaders', { requestHeaders: { Accept: '*/*' } });
     assert.deepEqual(result.requestHeaders, {
