@@ -15,7 +15,7 @@ const MAX_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 function sanitizeTitle(value, fallback = 'Vidéo WariSat') {
     const title = String(value || '').normalize('NFKC')
-        .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
+        .replace(/[<>:"\\/|?*\u0000-\u001f]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
         .replace(/[. ]+$/g, '')
@@ -510,10 +510,14 @@ class OfflineDownloadManager {
                     response.writeHead(416, { 'content-range': 'bytes */' + stat.size }).end();
                     return;
                 }
-                if (match[1]) start = Number(match[1]);
-                if (match[2]) end = Number(match[2]);
-                if (!match[1]) start = Math.max(0, stat.size - end);
-                if (!match[2]) end = stat.size - 1;
+                if (!match[1]) {
+                    const suffixLength = Number(match[2]);
+                    start = Math.max(0, stat.size - suffixLength);
+                    end = stat.size - 1;
+                } else {
+                    start = Number(match[1]);
+                    end = match[2] ? Number(match[2]) : stat.size - 1;
+                }
                 if (start > end || start >= stat.size) {
                     response.writeHead(416, { 'content-range': 'bytes */' + stat.size }).end();
                     return;
