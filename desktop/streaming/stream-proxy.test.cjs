@@ -47,7 +47,8 @@ test('filters cookies by target domain, path, secure flag and expiry', () => {
         { domain: 'media.example.com', path: '/video', name: 'media', value: 'm', secure: true },
         { domain: 'other.example.com', path: '/', name: 'other', value: 'x' },
         { domain: 'media.example.com', path: '/', name: 'expired', value: 'x', expirationDate: 1 },
-        { domain: 'media.example.com', path: '/', name: 'bad;name', value: 'x' }
+        { domain: 'media.example.com', path: '/', name: 'bad;name', value: 'x' },
+        { domain: 'media.example.com', path: '/', name: 'host-only', value: 'h' }
     ]);
     const session = { cookieJar: jar };
     const secure = getCookieHeaderForTarget(session, new URL('https://media.example.com/video/movie.m3u8'));
@@ -56,6 +57,8 @@ test('filters cookies by target domain, path, secure flag and expiry', () => {
     assert.equal(insecure, '');
     const other = getCookieHeaderForTarget(session, new URL('https://other.example.com/'));
     assert.equal(other, 'root=r');
+    const sibling = getCookieHeaderForTarget(session, new URL('https://sub.media.example.com/video/movie.m3u8'));
+    assert.equal(sibling, 'root=r');
 });
 
 test('proxy links expose an opaque token, not the signed upstream URL', () => {
