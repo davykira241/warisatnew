@@ -131,7 +131,7 @@ if ($ffmpegLicense -match 'GNU General Public License version') {
     throw 'Un binaire FFmpeg GPL a été détecté ; seul le build LGPL partagé est autorisé.'
 }
 $ffprobeVersion = Invoke-NativeCapture $ffprobePath @('-version') 'FFprobe'
-$nreVersion = Invoke-NativeCapture $nrePath @('--version') 'N_m3u8DL-RE'
+$nreVersion = Invoke-NativeCapture $nrePath @('--help') 'N_m3u8DL-RE'
 
 $licenseDirectory = Join-Path $destination 'licenses'
 New-Item -ItemType Directory -Force -Path $licenseDirectory | Out-Null
