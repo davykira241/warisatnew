@@ -1,0 +1,63 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { FilmDownloadSourceCache } = require('./film-download-source-cache.cjs');
+
+const projectRoot = path.resolve(__dirname, '../..');
+
+test('keeps only the original validated Films source in a bounded in-memory cache', () => {
+    let now = 1000;
+    const cache = new FilmDownloadSourceCache({ maxEntries: 2, ttlMs: 5000, now: () => now });
+    const first = {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        url: 'https://cdn.example/movie.mp4?signature=private',
+        mimeType: 'video/mp4',
+        headers: { referer: 'https://films.example/watch' }
+    };
+
+    assert.equal(cache.remember(first), true);
+    assert.equal(cache.size, 1);
+    first.headers.referer = 'https://changed.example/';
+    const saved = cache.get(first.id);
+    assert.equal(saved.url, 'https://cdn.example/movie.mp4?signature=private');
+    assert.equal(saved.headers.referer, 'https://films.example/watch');
+    saved.headers.referer = 'https://renderer-changed.example/';
+    assert.equal(cache.get(first.id).headers.referer, 'https://films.example/watch');
+
+    assert.equal(cache.remember({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        url: 'https://cdn.example/second.m3u8'
+    }), true);
+    assert.equal(cache.remember({
+        id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        url: 'https://cdn.example/third.mp4'
+    }), true);
+    assert.equal(cache.size, 2);
+    assert.equal(cache.get(first.id), null, 'the oldest entry is evicted when capacity is exceeded');
+    now += 5001;
+    assert.equal(cache.size, 0, 'entries expire after the fixed TTL');
+});
+
+test('rejects malformed IDs, non-HTTP URLs and non-source values', () => {
+    const cache = new FilmDownloadSourceCache();
+    assert.equal(cache.remember(null), false);
+    assert.equal(cache.remember({ id: 'not-an-id', url: 'https://cdn.example/movie.mp4' }), false);
+    assert.equal(cache.remember({
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        url: 'file:///C:/video.mp4'
+    }), false);
+    assert.equal(cache.size, 0);
+});
+
+test('main process stores detected Films sources internally and never accepts renderer URLs', () => {
+    const main = fs.readFileSync(path.join(projectRoot, 'desktop/main.cjs'), 'utf8');
+    const callback = main.match(/onMediaDetected: stream => \{[\s\S]*?\n                \},/);
+    assert.ok(callback, 'the native Films monitor must register its detected source');
+    assert.match(callback[0], /filmMonitor\?\.detector\?\.get\(stream\.id\)/);
+    assert.match(callback[0], /filmDownloadSourceCache\.remember\(fullStream\)/);
+    assert.match(main, /filmDownloadSourceCache\.get\(streamId\) \|\| filmMonitor\?\.detector\?\.get\(streamId\)/);
+    assert.doesNotMatch(main, /offline:start-download'[^\n]*url/);
+});

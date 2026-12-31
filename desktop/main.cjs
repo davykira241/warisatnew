@@ -19,6 +19,7 @@ const { FilmViewManager } = require('./film-view-manager.cjs');
 const { MediaAiEngine, classifyFailure } = require('./media-ai/media-ai-engine.cjs');
 const { getCookiesForStream } = require('./streaming/cookie-manager.cjs');
 const { OfflineDownloadManager } = require('./offline/offline-download-manager.cjs');
+const { FilmDownloadSourceCache } = require('./offline/film-download-source-cache.cjs');
 const { buildOfflineAccessRecord, validateOfflineAccessRecord } = require('./offline/offline-access.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
@@ -61,6 +62,10 @@ let filmViewManager;
 let mediaAiEngine;
 let offlineDownloadManager;
 let offlineEntitlementPath;
+const filmDownloadSourceCache = new FilmDownloadSourceCache({
+    maxEntries: 120,
+    ttlMs: 15 * 60 * 1000
+});
 
 
 function dispatchWarisatAuthDeepLink() {
@@ -207,15 +212,31 @@ async function withMpvWindow(play) {
 }
 
 async function startOfflineDownloadForStream(streamId, title, source = 'films') {
-    if (source !== 'films' || typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
+    if (source !== 'films') {
         throw new Error('Les téléchargements sont réservés aux flux détectés sur le serveur Films.');
     }
+    if (typeof streamId !== 'string' || streamId.length > 64) {
+        throw new Error('La référence de la source Films est invalide. Relancez la détection.');
+    }
+    if (!offlineDownloadManager) {
+        throw new Error('Le moteur de téléchargement hors ligne n’a pas démarré. Fermez puis relancez WariSat.');
+    }
+    if (!streamProxy?.port || !streamManager) {
+        throw new Error('La passerelle média locale n’est pas prête. Relancez WariSat puis réessayez.');
+    }
+
     const access = await readOfflineEntitlement();
     if (!access.allowed) {
-        throw new Error('Un abonnement actif et récemment vérifié est nécessaire pour télécharger.');
+        throw new Error('Téléchargement non autorisé : reconnectez-vous à Internet pour vérifier votre abonnement' +
+            (access.reason ? ' (' + access.reason + ').' : '.'));
     }
-    const stream = filmMonitor?.detector?.get(streamId);
-    if (!stream) throw new Error('Ce flux Films n’est plus disponible. Relancez la lecture puis réessayez.');
+
+    // Conserver temporairement la source complète côté processus principal.
+    // L'URL signée et les en-têtes ne sont jamais renvoyés au renderer ni écrits sur disque.
+    const stream = filmDownloadSourceCache.get(streamId) || filmMonitor?.detector?.get(streamId);
+    if (!stream) {
+        throw new Error('La source Films a expiré ou a été actualisée. Relancez la vidéo pour la détecter à nouveau.');
+    }
     return offlineDownloadManager.startDownload({
         stream,
         title: typeof title === 'string' ? title.slice(0, 120) : ''
@@ -252,6 +273,12 @@ function createWindow() {
             filmMonitor?.detach();
             filmMonitor = new DevtoolsMonitor(webContents, {
                 onMediaDetected: stream => {
+                    // L'évènement UI masque les URL signées. Le processus principal garde
+                    // une copie éphémère de la source d'origine, indexée par le même ID.
+                    const fullStream = typeof stream?.id === 'string'
+                        ? filmMonitor?.detector?.get(stream.id)
+                        : null;
+                    if (fullStream) filmDownloadSourceCache.remember(fullStream);
                     sendToMain('media-stream-detected', { ...stream, source: 'films' });
                 },
                 onError: () => sendToMain('network-monitor-status', {
@@ -352,6 +379,7 @@ function createWindow() {
         filmViewManager = null;
         filmMonitor?.detach();
         filmMonitor = null;
+        filmDownloadSourceCache.clear();
         mainWindow = null;
         mainWindowRendererReady = false;
     });
