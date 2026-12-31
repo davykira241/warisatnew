@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { isPlayableMedia } = require('./stream-classifier.cjs');
+const { suggestMediaTitle } = require('../film-download-assistant.cjs');
 
 function maskUrl(value) {
     try {
@@ -29,6 +30,11 @@ class MediaDetector {
     offer(entry, candidate, { requireBlocked = false } = {}) {
         if (!entry || !candidate || !isPlayableMedia(candidate) || (requireBlocked && !entry.blockedReason)) return null;
         const streamId = this.streamIdsByUrl.get(entry.url) || randomUUID();
+        const previous = this.streams.get(streamId);
+        const now = Date.now();
+        const shouldNotify = !previous ||
+            previous.pageUrl !== entry.pageUrl ||
+            now - Number(previous.lastNotifiedAt || 0) >= 15000;
         const stream = {
             id: streamId,
             url: entry.url,
@@ -37,7 +43,8 @@ class MediaDetector {
             mimeType: entry.mimeType || '',
             resourceType: entry.resourceType || '',
             blockedReason: entry.blockedReason,
-            headers: entry.headers || {}
+            headers: entry.headers || {},
+            lastNotifiedAt: shouldNotify ? now : (previous?.lastNotifiedAt || now)
         };
         this.streams.delete(streamId);
         this.streams.set(streamId, stream);
@@ -48,15 +55,18 @@ class MediaDetector {
             this.streamIdsByUrl.delete(oldest.url);
         }
 
-        this.onDetected({
-            id: streamId,
-            url: maskUrl(entry.url),
-            pageOrigin: originOf(entry.pageUrl),
-            type: candidate.type,
-            mimeType: entry.mimeType || '',
-            resourceType: entry.resourceType || '',
-            blockedReason: entry.blockedReason
-        });
+        if (shouldNotify) {
+            this.onDetected({
+                id: streamId,
+                url: maskUrl(entry.url),
+                title: suggestMediaTitle(entry.url, entry.pageUrl),
+                pageOrigin: originOf(entry.pageUrl),
+                type: candidate.type,
+                mimeType: entry.mimeType || '',
+                resourceType: entry.resourceType || '',
+                blockedReason: entry.blockedReason
+            });
+        }
         return streamId;
     }
 
