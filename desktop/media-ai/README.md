@@ -1,4 +1,4 @@
- # WariSat Desktop — Local Adaptive Media Engine
+# WariSat Desktop — Local Adaptive Media Engine
 
 This branch adds a local adaptive playback coordinator to WariSat Desktop. It is deliberately not an online LLM or a cloud AI service: the AI component is a small deterministic policy engine that classifies media, chooses between the existing MPV process and the existing HTML5/HLS.js player, and updates a local preference from observed playback outcomes.
 
