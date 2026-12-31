@@ -229,6 +229,9 @@ class FilmViewManager {
         if (!prompt || Date.now() - prompt.createdAt > 2 * 60 * 1000) {
             throw new Error('Ce flux vidéo n’est plus disponible. Relancez la lecture puis réessayez.');
         }
+        if (this.activeDownloadPrompt?.token === token) {
+            this.activeDownloadPrompt = null;
+        }
         if (typeof this.onDownloadRequested !== 'function') {
             throw new Error('Le gestionnaire de téléchargements est indisponible.');
         }
