@@ -304,12 +304,14 @@ class OfflineDownloadManager {
     async setDownloadMetadata(id, value) {
         const metadata = normalizeFilmMetadata(value);
         if (!metadata) return { success: false, reason: 'metadata-unavailable' };
+        // Si le fichier final existe déjà, toujours enrichir l'enregistrement final.
+        // Cela évite de perdre les métadonnées dans la courte fenêtre avant le finally de runJob().
+        if (this.records.has(id)) return this.updateDownloadMetadata(id, metadata);
         const job = this.jobs.get(id);
         if (job && job.state === 'downloading') {
             job.metadata = metadata;
             return { success: true, pending: true };
         }
-        if (this.records.has(id)) return this.updateDownloadMetadata(id, metadata);
         return { success: false, reason: 'download-not-found' };
     }
 
