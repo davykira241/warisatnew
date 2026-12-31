@@ -972,6 +972,7 @@
                     <button type="button" onclick="controlMpv('toggle-pause')" class="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-neutral-200 hover:bg-white/10">Pause / Reprendre</button>
                     <button type="button" onclick="controlMpv('stop')" class="rounded-lg border border-red-500/30 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/15">Arrêter MPV</button>
                 </div>
+                <p id="media-ai-status" class="text-[11px] text-emerald-300/80">IA Média WariSat : moteur local adaptatif prêt.</p>
                 <video
                     id="video-player"
                     controls
@@ -1092,6 +1093,7 @@
         let subscriptionCheckInProgress = false;
         let toastTimer = null;
         let detectedStreamId = null;
+        let activeMediaPlayback = null;
         let filmViewBoundsObserver = null;
         let filmViewOverlayObserver = null;
         let filmViewAnimationFrame = null;
@@ -2878,19 +2880,120 @@
             }
         }
 
-        async function launchWithMpv(url) {
+        async function recordMediaPlaybackOutcome(context, engine, success, failureCategory = 'unknown') {
+            if (!context || !context.plan || !window.warisatDesktop) return;
+            context.recordedEngines = context.recordedEngines || new Set();
+            if (context.recordedEngines.has(engine)) return;
+            context.recordedEngines.add(engine);
             try {
+                await window.warisatDesktop.recordMediaPlaybackOutcome({
+                    plan: context.plan,
+                    engine,
+                    success,
+                    failureCategory
+                });
+            } catch (error) {
+                console.warn('Enregistrement local de l’expérience média impossible :', error.message);
+            }
+        }
+
+        async function handleMediaPlaybackFailure(fromEngine, failureCategory, statusElement) {
+            const context = activeMediaPlayback;
+            if (!context || context.engine !== fromEngine || !context.plan || !window.warisatDesktop) return false;
+
+            const shouldFallback = await window.warisatDesktop.shouldFallbackMediaPlayback({
+                plan: context.plan,
+                fromEngine,
+                failureCategory,
+                fallbackAttempted: context.fallbackAttempted
+            }).catch(() => false);
+
+            await recordMediaPlaybackOutcome(context, fromEngine, false, failureCategory);
+            if (!shouldFallback) {
+                if (statusElement) statusElement.textContent = failureCategory === 'network'
+                    ? 'Erreur réseau : le changement de lecteur ne résoudrait probablement pas le problème.'
+                    : 'Le moteur média IA n’a pas identifié de second lecteur sûr pour ce flux.';
+                return false;
+            }
+
+            context.fallbackAttempted = true;
+            const fallbackEngine = context.plan.fallbackEngine;
+            const video = document.getElementById('video-player');
+            const aiStatus = document.getElementById('media-ai-status');
+            if (aiStatus) aiStatus.textContent = 'IA Média : échec de décodage détecté, essai du lecteur de secours…';
+            if (statusElement) statusElement.textContent = 'Le lecteur principal a échoué. Essai automatique du second moteur…';
+
+            if (fallbackEngine === 'browser') {
+                await window.warisatDesktop.commandMpv('stop').catch(() => {});
+                if (hlsPlayer) {
+                    hlsPlayer.destroy();
+                    hlsPlayer = null;
+                }
+                if (video) {
+                    video.pause();
+                    video.removeAttribute('src');
+                    video.load();
+                    video.classList.remove('hidden');
+                }
+                context.engine = 'browser';
+                return playBrowserWithMediaAi(context.url, statusElement, { fallback: true });
+            }
+
+            if (fallbackEngine === 'mpv') {
+                if (hlsPlayer) {
+                    hlsPlayer.destroy();
+                    hlsPlayer = null;
+                }
+                if (video) {
+                    video.pause();
+                    video.removeAttribute('src');
+                    video.load();
+                    video.classList.add('hidden');
+                }
+                context.engine = 'mpv';
+                return launchWithMpv(context.url, context.plan, { keepContext: true });
+            }
+            return false;
+        }
+
+        async function launchWithMpv(url, plan = null, { keepContext = false } = {}) {
+            try {
+                if (plan && !keepContext) {
+                    activeMediaPlayback = {
+                        url,
+                        plan,
+                        engine: 'mpv',
+                        fallbackAttempted: false,
+                        recordedEngines: new Set()
+                    };
+                } else if (keepContext && activeMediaPlayback) {
+                    activeMediaPlayback.engine = 'mpv';
+                } else if (!keepContext) {
+                    activeMediaPlayback = null;
+                }
                 await window.warisatDesktop.playWithMpv(url);
-                showToast('Lecture ouverte dans MPV');
+                const status = document.getElementById('desktop-mpv-status');
+                if (status) status.textContent = 'MPV démarre, attente de la première image…';
+                const aiStatus = document.getElementById('media-ai-status');
+                if (aiStatus) aiStatus.textContent = 'IA Média : MPV sélectionné, vérification du démarrage réel…';
                 return true;
             } catch (error) {
                 console.error('Impossible de démarrer MPV :', error);
-                showToast(error.message || 'Impossible de démarrer MPV');
+                const statusElement = document.getElementById('video-player-status');
+                if (activeMediaPlayback?.plan) {
+                    const category = await window.warisatDesktop.classifyMediaPlaybackFailure({
+                        message: error.message,
+                        code: error.code
+                    }).catch(() => 'unknown');
+                    await handleMediaPlaybackFailure('mpv', category, statusElement);
+                } else {
+                    showToast(error.message || 'Impossible de démarrer MPV');
+                }
                 return false;
             }
         }
 
-        function handleDetectedMedia(stream) {
+        function handleDetectedMedia(stream) {        function handleDetectedMedia(stream) {
             if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
 
             // Mémorisation silencieuse : aucune notification, fenêtre contextuelle
@@ -2934,11 +3037,32 @@
         function updateDesktopPlayerState(state) {
             const status = document.getElementById('desktop-mpv-status');
             if (!status || !state) return;
-            status.textContent = state.state === 'playing'
-                ? 'Lecture MPV en cours'
-                : state.state === 'error'
-                    ? state.message || 'Erreur de démarrage MPV'
-                    : 'MPV arrêté';
+            if (state.state === 'starting') {
+                status.textContent = 'MPV démarre…';
+                return;
+            }
+            if (state.state === 'playing') {
+                status.textContent = 'Lecture MPV confirmée';
+                const context = activeMediaPlayback;
+                if (context?.engine === 'mpv') {
+                    void recordMediaPlaybackOutcome(context, 'mpv', true);
+                    const aiStatus = document.getElementById('media-ai-status');
+                    if (aiStatus) aiStatus.textContent = 'IA Média : MPV fonctionne, préférence actualisée localement.';
+                }
+                return;
+            }
+            if (state.state === 'error') {
+                status.textContent = state.message || 'Erreur de lecture MPV';
+                if (activeMediaPlayback?.engine === 'mpv') {
+                    void handleMediaPlaybackFailure(
+                        'mpv',
+                        state.failureCategory || 'unknown',
+                        document.getElementById('video-player-status')
+                    );
+                }
+                return;
+            }
+            if (state.state === 'stopped') status.textContent = 'MPV arrêté';
         }
 
         async function playVideoUrl(event) {
@@ -2961,10 +3085,39 @@
 
             video.volume = getTVSettings().videoVolume / 100;
             if (window.warisatDesktop) {
-                status.textContent = 'Ouverture du flux dans MPV…';
-                status.textContent = await launchWithMpv(url)
-                    ? 'Le flux a été transmis à MPV.'
-                    : 'MPV n’a pas pu être démarré.';
+                status.textContent = 'Analyse du flux par le moteur média IA local…';
+                let plan;
+                try {
+                    plan = await window.warisatDesktop.planMediaPlayback({ url });
+                } catch (error) {
+                    console.warn('Le moteur média IA est indisponible, utilisation de MPV :', error.message);
+                    activeMediaPlayback = null;
+                    await launchWithMpv(url);
+                    return;
+                }
+                activeMediaPlayback = {
+                    url,
+                    plan,
+                    engine: plan.primaryEngine,
+                    fallbackAttempted: false,
+                    recordedEngines: new Set()
+                };
+                const aiStatus = document.getElementById('media-ai-status');
+                if (aiStatus) {
+                    aiStatus.textContent = 'IA Média : ' +
+                        (plan.primaryEngine === 'browser' ? 'lecteur navigateur/HLS prioritaire' : 'MPV natif prioritaire') +
+                        ' · ' + plan.reason.replace(/-/g, ' ');
+                }
+                if (plan.primaryEngine === 'browser') {
+                    const started = await playBrowserWithMediaAi(url, status);
+                    if (!started && activeMediaPlayback?.engine === 'browser') {
+                        status.textContent = 'Le lecteur navigateur n’a pas pu démarrer.';
+                    }
+                } else {
+                    video.classList.add('hidden');
+                    status.textContent = 'Ouverture dans MPV…';
+                    await launchWithMpv(url, plan);
+                }
                 return;
             }
 
@@ -3000,20 +3153,85 @@
             status.textContent = 'Chargement du flux…';
         }
 
+        async function playBrowserWithMediaAi(url, statusElement, { fallback = false } = {}) {
+            const video = document.getElementById('video-player');
+            if (!video) return false;
+            if (hlsPlayer) {
+                hlsPlayer.destroy();
+                hlsPlayer = null;
+            }
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            video.classList.remove('hidden');
+            video.volume = getTVSettings().videoVolume / 100;
+            if (activeMediaPlayback) activeMediaPlayback.engine = 'browser';
+
+            video.onerror = () => {
+                const mediaErrorCode = video.error?.code;
+                const category = mediaErrorCode === 4 ? 'format' : 'network';
+                void handleMediaPlaybackFailure('browser', category, statusElement);
+            };
+
+            const isHlsUrl = /\.m3u8(?:$|[?#])/i.test(url);
+            if (isHlsUrl && window.Hls?.isSupported()) {
+                hlsPlayer = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: false
+                });
+                hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
+                    void startBrowserVideo(video, statusElement);
+                });
+                hlsPlayer.on(Hls.Events.ERROR, (_event, data) => {
+                    if (!data.fatal) return;
+                    const category = data.type === window.Hls.ErrorTypes?.MEDIA_ERROR ? 'format' : 'network';
+                    void handleMediaPlaybackFailure('browser', category, statusElement);
+                });
+                hlsPlayer.loadSource(url);
+                hlsPlayer.attachMedia(video);
+                if (statusElement) statusElement.textContent = fallback
+                    ? 'Essai du secours HLS.js…'
+                    : 'Chargement HLS.js…';
+                return true;
+            }
+
+            if (isHlsUrl && !video.canPlayType('application/vnd.apple.mpegurl')) {
+                await handleMediaPlaybackFailure('browser', 'format', statusElement);
+                return false;
+            }
+
+            video.src = url;
+            return startBrowserVideo(video, statusElement);
+        }
+
         async function startBrowserVideo(video, status) {
             try {
                 await video.play();
-                status.textContent = 'Lecture en cours.';
-            } catch (error) {
-                if (error.name === 'NotAllowedError') {
-                    status.textContent = 'Appuyez sur Lecture dans le lecteur vidéo.';
-                } else {
-                    status.textContent = 'La lecture a échoué. Vérifiez le lien et les autorisations CORS du serveur.';
+                if (status) status.textContent = 'Lecture navigateur confirmée.';
+                if (activeMediaPlayback?.engine === 'browser') {
+                    await recordMediaPlaybackOutcome(activeMediaPlayback, 'browser', true);
+                    const aiStatus = document.getElementById('media-ai-status');
+                    if (aiStatus) aiStatus.textContent = 'IA Média : lecture navigateur confirmée, résultat mémorisé localement.';
                 }
+                return true;
+            } catch (error) {
+                if (status) {
+                    status.textContent = error.name === 'NotAllowedError'
+                        ? 'Appuyez sur Lecture dans le lecteur vidéo.'
+                        : 'La lecture navigateur a échoué.';
+                }
+                if (activeMediaPlayback?.engine === 'browser') {
+                    const category = await window.warisatDesktop?.classifyMediaPlaybackFailure({
+                        message: error.message,
+                        code: error.code
+                    }).catch(() => 'unknown') || 'unknown';
+                    await handleMediaPlaybackFailure('browser', category, status);
+                }
+                return false;
             }
         }
 
-        function handleDesktopPopup(request) {
+        function handleDesktopPopup(request) {        function handleDesktopPopup(request) {
             if (!request || typeof request.url !== 'string') return;
             void navigateTVUrl(request.url);
         }
