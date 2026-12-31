@@ -75,16 +75,16 @@ function normalizeStoredFilmMetadata(value) {
 }
 
 function extractFilmMetadataFromDocument(documentRef, locationRef, expectedTitle = '') {
-    const text = value => String(value || '').replace(/\\s+/g, ' ').trim();
+    const text = value => String(value || '').replace(/\s+/g, ' ').trim();
     const meta = selector => text(documentRef.querySelector(selector)?.getAttribute('content'));
     const normalizeTitle = value => text(value)
         .normalize('NFD')
-        .replace(/[\\u0300-\\u036f]/g, '')
+        .replace(/[\u0300-\u036f]/g, '')
         .toLocaleLowerCase()
-        .replace(/\\b(?:1080p|720p|2160p|4k|hdrip|webrip|web-dl|bluray|x264|x265|h264|h265)\\b/g, ' ')
+        .replace(/\b(?:1080p|720p|2160p|4k|hdrip|webrip|web-dl|bluray|x264|x265|h264|h265)\b/g, ' ')
         .replace(/[^a-z0-9]+/g, ' ')
         .trim()
-        .replace(/\\s+/g, ' ');
+        .replace(/\s+/g, ' ');
     const titleScore = value => {
         const candidate = normalizeTitle(value);
         const expected = normalizeTitle(expectedTitle);
@@ -165,7 +165,7 @@ function extractFilmMetadataFromDocument(documentRef, locationRef, expectedTitle
     const images = Array.from(documentRef.querySelectorAll('img') || []).slice(0, 100);
     const imageUrl = image => {
         const srcset = text(image?.getAttribute?.('srcset') || image?.getAttribute?.('data-srcset'));
-        const firstSrcset = srcset ? srcset.split(',')[0].trim().split(/\\s+/)[0] : '';
+        const firstSrcset = srcset ? srcset.split(',')[0].trim().split(/\s+/)[0] : '';
         return image?.currentSrc ||
             image?.getAttribute?.('data-src') ||
             image?.getAttribute?.('data-lazy-src') ||
@@ -201,7 +201,7 @@ function extractFilmMetadataFromDocument(documentRef, locationRef, expectedTitle
         .slice(0, 8);
     const ratingValue = movie.aggregateRating?.ratingValue ?? meta('meta[itemprop="ratingValue"]');
     const duration = text(movie.duration);
-    const durationMatch = duration.match(/^PT(?:(\\d+)H)?(?:(\\d+)M)?$/i);
+    const durationMatch = duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?$/i);
     const runtime = durationMatch
         ? (Number(durationMatch[1] || 0) * 60 + Number(durationMatch[2] || 0))
         : 0;
