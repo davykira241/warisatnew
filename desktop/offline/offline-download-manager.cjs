@@ -223,7 +223,7 @@ class OfflineDownloadManager {
             throw new Error('Deux téléchargements sont déjà en cours. Attendez qu’un se termine.');
         }
         const rawName = String(fileName || '').split(/[\\/]/).pop().trim().slice(0, 180);
-        const safeName = rawName.replace(/[<>:"|?*\\u0000-\\u001f]/g, '_');
+        const safeName = rawName.replace(/[<>:"|?*]/g, '_').replace(/[\u0000-\u001f]/g, '_');
         const extension = path.extname(safeName).slice(1).toLowerCase();
         const supported = new Set(['mp4', 'm4v', 'webm', 'mov', 'mkv', 'ts', 'avi']);
         const resolvedExtension = supported.has(extension)
@@ -241,7 +241,7 @@ class OfflineDownloadManager {
         const directory = path.join(this.incomingPath, id);
         await fs.mkdir(directory, { recursive: false });
         const filePath = path.join(directory, 'source.' + resolvedExtension);
-        const title = sanitizeTitle(safeName.replace(/\\.[^.]+$/, '') || 'Vidéo WariSat');
+        const title = sanitizeTitle(safeName.replace(/\.[^.]+$/, '') || 'Vidéo WariSat');
         const job = {
             id, title, kind: 'file', external: true, externalFilePath: filePath,
             externalDirectory: directory, externalExtension: resolvedExtension,

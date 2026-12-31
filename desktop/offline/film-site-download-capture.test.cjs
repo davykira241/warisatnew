@@ -135,6 +135,9 @@ test('wires the native Films download capture into Electron session and the Offl
     assert.match(main, /new FilmSiteDownloadCapture/);
     assert.match(main, /filmSiteDownloadCapture\.attach\(browserSession\)/);
     assert.match(main, /getFilmsWebContents:\s*\(\)\s*=>\s*filmViewManager\?\.webContents/);
+    assert.match(main, /filmDownloadSourceCache\.getRelatedCandidates\(streamId\)/);
+    assert.match(main, /offlineDownloadManager\.inspectDownloadSources\(candidates\)/);
+    assert.match(main, /mediaAiEngine\.planDownloadSources\(inspected\)/);
     assert.match(preload, /onOfflineDownloadError:\s*callback\s*=>\s*subscribe\('offline:download-error'/);
     assert.match(html, /onOfflineDownloadError\(error\s*=>/);
 });

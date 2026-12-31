@@ -10,15 +10,14 @@ function isLikelyHlsSegment(entry) {
     try {
         const url = new URL(entry.url);
         const leaf = url.pathname.split('/').filter(Boolean).pop() || '';
-        return /^(?:(?:segment|seg|chunk|part|frag|fragment|filesequence)[-_]?)\\d+(?:[-_.][a-z0-9]+)*\\.ts$/i.test(leaf) ||
-            /^\\d{4,}\\.ts$/i.test(leaf) ||
-            /(?:^|\\/)(?:segments?|chunks?|fragments?)(?:\\/|$)/i.test(url.pathname) ||
-            /(?:[?&])(?:segment|seg|chunk|part)=\\d+(?:&|$)/i.test(url.search);
+        return /^(?:(?:segment|seg|chunk|part|frag|fragment|filesequence)[-_]?)\d+(?:[-_.][a-z0-9]+)*\.ts$/i.test(leaf) ||
+            /^\d{4,}\.ts$/i.test(leaf) ||
+            /(?:^|\/)(?:segments?|chunks?|fragments?)(?:\/|$)/i.test(url.pathname) ||
+            /(?:[?&])(?:segment|seg|chunk|part)=\d+(?:&|$)/i.test(url.search);
     } catch {
         return false;
     }
 }
-
 function isDownloadableMedia(candidate) {
     return Boolean(candidate && DOWNLOADABLE_TYPES.has(candidate.type));
 }
@@ -234,7 +233,7 @@ class DevtoolsMonitor {
             });
             const candidate = this.requests.classify(entry);
             if (candidate?.type === 'hls') this.rememberHlsContext(entry);
-            if (candidate?.type === 'mpeg-ts' && this.isHlsSegment(entry)) return;
+            if (candidate?.type === 'mpeg-ts' && this.isHlsSegment(entry) && isLikelyHlsSegment(entry)) return;
             if (entry && params.blockedReason && isDownloadableMedia(candidate)) {
                 return this.detector.consider(entry, candidate);
             }
