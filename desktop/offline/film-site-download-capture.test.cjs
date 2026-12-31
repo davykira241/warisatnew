@@ -142,6 +142,18 @@ test('un HTTP 403 ou 410 sur une URL signée signale une expiration sans exposer
     capture.dispose();
 });
 
+test('les en-têtes HTTP 403/410 annulent le téléchargement signé avant sauvegarde', () => {
+    const errors = [];
+    const capture = new FilmSiteDownloadCapture({ onError: error => errors.push(error) });
+    const url = 'https://u14.vidzy.org/dl/asset/sd.mp4?e=1798768231&s=secret-token';
+    assert.equal(capture.trackSignedDownload(url), true);
+    assert.deepEqual(capture.handleResponseHeaders({ url, statusCode: 403 }), { cancel: true });
+    assert.equal(errors[0].code, 'token-expired');
+    assert.doesNotMatch(errors[0].message, /secret-token/);
+    assert.equal(capture.handleRequestCompleted({ url, statusCode: 403 }), false);
+    capture.dispose();
+});
+
 test('une réponse 200/206 clôt le suivi du lien signé sans erreur', () => {
     const errors = [];
     const capture = new FilmSiteDownloadCapture({ onError: error => errors.push(error) });
