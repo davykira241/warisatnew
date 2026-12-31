@@ -227,6 +227,95 @@ class MediaAiEngine {
         });
     }
 
+    planDownloadSources(candidates = []) {
+        this.assertInitialized();
+        if (!Array.isArray(candidates)) {
+            throw new TypeError('La liste des sources à analyser doit être un tableau.');
+        }
+
+        const now = this.clock();
+        const ranked = candidates
+            .filter(candidate => candidate && typeof candidate.id === 'string' && candidate.id.length <= 64)
+            .map(candidate => {
+                const status = Number(candidate.status || 0);
+                const manifest = candidate.manifest && typeof candidate.manifest === 'object' ? candidate.manifest : {};
+                const kind = String(candidate.kind || '');
+                let score = -1000;
+                let reasonCode = String(candidate.reasonCode || 'source-not-verified');
+                let message = 'Source écartée : le flux n’a pas été vérifié comme vidéo complète.';
+                let strategy = null;
+
+                if (candidate.eligible === true && (!status || (status >= 200 && status < 400))) {
+                    if (kind === 'hls-master-vod' && manifest.hasVideoVariant === true) {
+                        score = 160;
+                        if (manifest.hasSeparateAudio === true) {
+                            score += 8;
+                            reasonCode = 'hls-master-vod-audio';
+                            message = 'La playlist principale HLS a été retenue ; ses variantes vidéo et sa piste audio séparée seront réunies.';
+                        } else {
+                            reasonCode = 'hls-master-vod';
+                            message = 'La playlist principale HLS a été retenue ; le fichier final sera contrôlé pour vérifier la présence du son et de l’image.';
+                        }
+                        strategy = 'n-m3u8dl-re';
+                    } else if (kind === 'hls-media-vod' && manifest.isCompleteVodMedia === true) {
+                        score = 140;
+                        reasonCode = 'hls-media-vod';
+                        message = 'Une playlist HLS VOD complète a été vérifiée.';
+                        strategy = 'n-m3u8dl-re';
+                    } else if (kind === 'direct-video') {
+                        score = 120;
+                        reasonCode = 'direct-video';
+                        message = 'Un fichier vidéo direct avec réponse serveur valide a été retenu.';
+                        strategy = 'direct-file';
+                    }
+                }
+
+                if (score > -1000) {
+                    if (status >= 200 && status < 300) score += 8;
+                    const observedAt = Number(candidate.timestamp || candidate.lastSeenAt || 0);
+                    if (observedAt > 0) {
+                        const ageMs = Math.max(0, now - observedAt);
+                        score += Math.max(0, 6 - Math.floor(ageMs / 30000));
+                    }
+                }
+
+                return {
+                    id: candidate.id,
+                    title: String(candidate.title || '').slice(0, 100),
+                    kind,
+                    eligible: score > -1000,
+                    score,
+                    reasonCode,
+                    message,
+                    strategy,
+                    manifest: {
+                        hasSeparateAudio: manifest.hasSeparateAudio === true,
+                        variantCount: Number(manifest.variantCount || 0),
+                        verifiedVideoVariantCount: Number(manifest.verifiedVideoVariantCount || 0),
+                        verifiedAudioRenditionCount: Number(manifest.verifiedAudioRenditionCount || 0),
+                        isCompleteVodMedia: manifest.isCompleteVodMedia === true
+                    }
+                };
+            })
+            .sort((left, right) => right.score - left.score);
+
+        const recommended = ranked.find(candidate => candidate.eligible) || null;
+        return {
+            policyVersion: PROFILE_VERSION,
+            mode: 'local-download-source-ranking',
+            strategy: recommended?.strategy || null,
+            recommendedCandidateId: recommended?.id || null,
+            recommendation: recommended ? {
+                kind: recommended.kind,
+                reasonCode: recommended.reasonCode,
+                message: recommended.message,
+                score: recommended.score
+            } : null,
+            eligibleCount: ranked.filter(candidate => candidate.eligible).length,
+            candidates: ranked
+        };
+    }
+
     shouldFallback({ plan, fromEngine, failureCategory, fallbackAttempted = false } = {}) {
         this.assertInitialized();
         if (!plan || !plan.canFallback || fallbackAttempted || !ENGINES.has(fromEngine)) return false;

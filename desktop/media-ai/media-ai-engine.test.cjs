@@ -129,3 +129,63 @@ test('keeps browser fallback disabled for authorization headers', async t => {
     assert.equal(plan.customHeadersRequired, true);
     assert.equal(plan.canFallback, false);
 });
+
+
+test('ranks a verified HLS master with separate audio above direct files', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planDownloadSources([
+        {
+            id: '11111111-1111-4111-8111-111111111111',
+            eligible: true,
+            kind: 'direct-video',
+            status: 200,
+            timestamp: Date.now()
+        },
+        {
+            id: '22222222-2222-4222-8222-222222222222',
+            eligible: true,
+            kind: 'hls-master-vod',
+            status: 200,
+            timestamp: Date.now(),
+            manifest: {
+                hasVideoVariant: true,
+                hasSeparateAudio: true,
+                variantCount: 3,
+                verifiedVideoVariantCount: 2,
+                verifiedAudioRenditionCount: 1
+            }
+        },
+        {
+            id: '33333333-3333-4333-8333-333333333333',
+            eligible: false,
+            reasonCode: 'not-a-video-source'
+        }
+    ]);
+    assert.equal(plan.recommendedCandidateId, '22222222-2222-4222-8222-222222222222');
+    assert.equal(plan.strategy, 'n-m3u8dl-re');
+    assert.equal(plan.recommendation.reasonCode, 'hls-master-vod-audio');
+    assert.equal(plan.eligibleCount, 2);
+});
+
+test('does not recommend live, protected or unverified playlists', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planDownloadSources([
+        { id: '11111111-1111-4111-8111-111111111111', eligible: false, reasonCode: 'live-or-incomplete' },
+        { id: '22222222-2222-4222-8222-222222222222', eligible: false, reasonCode: 'encrypted-or-protected' }
+    ]);
+    assert.equal(plan.recommendedCandidateId, null);
+    assert.equal(plan.strategy, null);
+    assert.equal(plan.eligibleCount, 0);
+});
+
+test('chooses a direct video file when no HLS candidate is available', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planDownloadSources([{
+        id: '11111111-1111-4111-8111-111111111111',
+        eligible: true,
+        kind: 'direct-video',
+        status: 206
+    }]);
+    assert.equal(plan.recommendedCandidateId, '11111111-1111-4111-8111-111111111111');
+    assert.equal(plan.strategy, 'direct-file');
+});
