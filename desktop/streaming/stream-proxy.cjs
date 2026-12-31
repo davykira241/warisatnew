@@ -19,22 +19,24 @@ function isPrivateAddress(address) {
         return isPrivateAddress(ipv4);
     }
     const compatibleV4 = address.toLowerCase().match(/^::(\d{1,3}(?:\.\d{1,3}){3})$/);
-    if (compatibleV4) return isPrivateAddress(compatibleV4[1]);
+    if (compatibleV4) return true;
     if (net.isIPv4(address)) {
         const parts = address.split('.').map(Number);
         return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 ||
+            (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) ||
             (parts[0] === 169 && parts[1] === 254) ||
             (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
             (parts[0] === 192 && parts[1] === 168) ||
+            (parts[0] === 192 && parts[1] === 0 && parts[2] === 0) ||
+            (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) ||
             parts[0] >= 224;
     }
     if (net.isIPv6(address)) {
         const normalized = address.toLowerCase();
-        return normalized === '::' || normalized === '::1' ||
-            normalized.startsWith('fc') || normalized.startsWith('fd') ||
-            normalized.startsWith('fe8') || normalized.startsWith('fe9') ||
-            normalized.startsWith('fea') || normalized.startsWith('feb') ||
-            normalized.startsWith('ff');
+        const firstSegment = normalized.split(':')[0] || '0';
+        const first = Number.parseInt(firstSegment, 16);
+        // Only accept IPv6 global-unicast allocations (2000::/3).
+        return !Number.isFinite(first) || first < 0x2000 || first > 0x3fff;
     }
     return true;
 }
@@ -266,7 +268,7 @@ class StreamProxy {
 
     async resolveCookieHeader(session, target) {
         if (this.cookieResolver) {
-            const cacheKey = (target.origin + target.pathname).toLowerCase();
+            const cacheKey = target.origin.toLowerCase() + target.pathname;
             const cached = this.cookieCache.get(cacheKey);
             let cookieJar = cached && cached.expiresAt > Date.now() ? cached.cookies : null;
             if (!cookieJar) {
