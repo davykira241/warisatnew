@@ -57,12 +57,27 @@ function mimeTypeForFile(filePath) {
         '.m3u8': 'application/vnd.apple.mpegurl',
         '.mp4': 'video/mp4',
         '.m4v': 'video/mp4',
+        '.m4s': 'video/iso.segment',
         '.webm': 'video/webm',
         '.mov': 'video/quicktime',
         '.mkv': 'video/x-matroska',
         '.ts': 'video/mp2t',
+        '.aac': 'audio/aac',
+        '.mp3': 'audio/mpeg',
         '.bin': 'application/octet-stream'
     })[extension] || 'application/octet-stream';
+}
+
+function extensionForHlsResource(contentType, isInit = false) {
+    const mime = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
+    if (mime === 'video/mp2t' || mime === 'video/mpeg') return 'ts';
+    if (mime === 'video/iso.segment' || mime === 'video/mp4' || mime === 'audio/mp4' || mime === 'application/mp4') {
+        return isInit ? 'mp4' : 'm4s';
+    }
+    if (mime === 'audio/aac' || mime === 'audio/aacp') return 'aac';
+    if (mime === 'audio/mpeg') return 'mp3';
+    if (mime === 'video/webm') return 'webm';
+    return 'bin';
 }
 
 function parseHlsPlaylist(content) {
@@ -355,19 +370,34 @@ class OfflineDownloadManager {
                 const match = line.match(/\bURI="([^"]+)"/i);
                 if (!match) throw new Error('Une ressource d’initialisation HLS est invalide.');
                 const localUrl = new URL(match[1], playlistUrl).href;
-                const relativeName = 'init-' + String(++initIndex).padStart(5, '0') + '.bin';
-                resources.push({ url: localUrl, relativeName });
-                outputLines.push(line.replace(match[1], relativeName));
+                const resourceIndex = resources.length;
+                const placeholder = '__OFFLINE_RESOURCE_' + resourceIndex + '__';
+                resources.push({
+                    url: localUrl,
+                    prefix: 'init-' + String(++initIndex).padStart(5, '0'),
+                    placeholder,
+                    lineIndex: outputLines.length,
+                    isInit: true
+                });
+                outputLines.push(line.replace(match[1], placeholder));
                 continue;
             }
             if (line.startsWith('#')) {
+                if (line.startsWith('#EXT-X-I-FRAME-STREAM-INF:') || line.startsWith('#EXT-X-SESSION-DATA:')) continue;
                 outputLines.push(rawLine);
                 continue;
             }
             const localUrl = new URL(line, playlistUrl).href;
-            const relativeName = 'segment-' + String(++segmentIndex).padStart(5, '0') + '.bin';
-            resources.push({ url: localUrl, relativeName });
-            outputLines.push(relativeName);
+            const resourceIndex = resources.length;
+            const placeholder = '__OFFLINE_RESOURCE_' + resourceIndex + '__';
+            resources.push({
+                url: localUrl,
+                prefix: 'segment-' + String(++segmentIndex).padStart(5, '0'),
+                placeholder,
+                lineIndex: outputLines.length,
+                isInit: false
+            });
+            outputLines.push(placeholder);
         }
         if (!segmentIndex) throw new Error('Aucun segment vidéo exploitable n’a été trouvé.');
 
@@ -380,7 +410,10 @@ class OfflineDownloadManager {
                 const resource = resources[index];
                 try {
                     const response = await this.fetchProxy(resource.url, job.controller.signal);
-                    await this.writeResponse(response, path.join(directory, resource.relativeName), job);
+                    const extension = extensionForHlsResource(response.headers.get('content-type'), resource.isInit);
+                    const relativeName = resource.prefix + '.' + extension;
+                    outputLines[resource.lineIndex] = outputLines[resource.lineIndex].replace(resource.placeholder, relativeName);
+                    await this.writeResponse(response, path.join(directory, relativeName), job);
                 } catch (error) {
                     failure = error;
                     return;
