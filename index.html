@@ -3382,8 +3382,6 @@
         let offlineLibraryFilter = 'all';
         let activeOfflineDetailId = null;
         let activeOfflinePlaybackId = null;
-        let offlineMpvFallbackId = null;
-        let offlineMpvFallbackPromise = null;
         let offlinePlayerControlsInitialized = false;
         const MAX_FILM_DOWNLOAD_SOURCES = 12;
 
@@ -4292,52 +4290,6 @@
             if (status) status.textContent = message;
         }
 
-        async function fallbackOfflinePlaybackToMpv() {
-            const id = activeOfflinePlaybackId;
-            if (!id) return false;
-            if (offlineMpvFallbackId === id && offlineMpvFallbackPromise) return offlineMpvFallbackPromise;
-            if (offlineMpvFallbackId === id) return false;
-
-            const playWithMpv = window.warisatDesktop?.playOfflineDownload;
-            if (typeof playWithMpv !== 'function') {
-                setOfflinePlayerStatus('Le codec n’est pas pris en charge par le lecteur intégré et MPV est indisponible dans cette version.');
-                return false;
-            }
-
-            offlineMpvFallbackId = id;
-            const item = offlineLibraryItems.find(entry => entry.id === id) || null;
-            const title = offlineItemTitle(item || { title: 'Film hors ligne' });
-            setOfflinePlayerStatus('Codec non pris en charge par Chromium. Bascule automatique vers MPV…');
-
-            const operation = (async () => {
-                try {
-                    // Le processus principal ouvre le même fichier local avec MPV,
-                    // qui prend en charge davantage de conteneurs et de codecs que Chromium.
-                    await playWithMpv(id);
-                    if (activeOfflinePlaybackId === id) {
-                        closeOfflineInlinePlayer();
-                        showToast('MPV a pris le relais pour lire « ' + title + ' ».');
-                    }
-                    return true;
-                } catch (error) {
-                    const message = error.message || 'MPV n’a pas pu démarrer.';
-                    if (activeOfflinePlaybackId === id) {
-                        setOfflinePlayerStatus('Échec du repli MPV : ' + message);
-                    }
-                    showToast(message);
-                    return false;
-                } finally {
-                    if (offlineMpvFallbackId === id) {
-                        offlineMpvFallbackId = null;
-                        offlineMpvFallbackPromise = null;
-                    }
-                }
-            })();
-
-            offlineMpvFallbackPromise = operation;
-            return operation;
-        }
-
         async function toggleOfflinePlayerPlayback() {
             const video = document.getElementById('offline-inline-video');
             if (!video || !video.src) return;
@@ -4345,13 +4297,9 @@
                 try {
                     await video.play();
                 } catch (error) {
-                    if (error.name === 'NotAllowedError') {
-                        setOfflinePlayerStatus('Appuyez sur Lecture pour démarrer le film.');
-                    } else if (error.name === 'NotSupportedError' || [3, 4].includes(video.error?.code)) {
-                        await fallbackOfflinePlaybackToMpv();
-                    } else {
-                        setOfflinePlayerStatus(error.message || 'Le lecteur intégré n’a pas pu lire ce fichier.');
-                    }
+                    setOfflinePlayerStatus(error.name === 'NotAllowedError'
+                        ? 'Appuyez sur Lecture pour démarrer le film.'
+                        : 'Ce fichier ne peut pas être décodé par le lecteur intégré.');
                 }
             } else {
                 video.pause();
@@ -4430,11 +4378,9 @@
             video.addEventListener('ended', () => setOfflinePlayerStatus('Film terminé.'));
             video.addEventListener('error', () => {
                 const code = video.error?.code;
-                if (code === 3 || code === 4) {
-                    void fallbackOfflinePlaybackToMpv();
-                    return;
-                }
-                setOfflinePlayerStatus('Impossible de lire ce fichier local. Vérifiez son intégrité.');
+                setOfflinePlayerStatus(code === 4
+                    ? 'Format ou codec non pris en charge par le lecteur intégré. Le fichier reste dans votre bibliothèque.'
+                    : 'Impossible de lire ce fichier local. Vérifiez son intégrité.');
             });
 
             document.addEventListener('keydown', event => {
@@ -4489,8 +4435,6 @@
                 const video = document.getElementById('offline-inline-video');
                 if (!panel || !video) throw new Error('La zone de lecture intégrée est absente.');
                 activeOfflinePlaybackId = id;
-                offlineMpvFallbackId = null;
-                offlineMpvFallbackPromise = null;
                 const title = document.getElementById('offline-player-title');
                 if (title) title.textContent = offlineItemTitle(item || { title: 'Film hors ligne' });
 
@@ -4514,10 +4458,8 @@
                 } catch (error) {
                     if (error.name === 'NotAllowedError') {
                         setOfflinePlayerStatus('Prêt à lire · appuyez sur Lecture.');
-                    } else if (error.name === 'NotSupportedError' || [3, 4].includes(video.error?.code)) {
-                        await fallbackOfflinePlaybackToMpv();
                     } else {
-                        throw error;
+                        throw new Error('Ce format vidéo ou codec n’est pas pris en charge par le lecteur intégré.');
                     }
                 }
             } catch (error) {

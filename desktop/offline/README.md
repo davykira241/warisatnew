@@ -8,7 +8,7 @@ La bibliothèque hors ligne conserve les vidéos autorisées sur le PC, dans le 
 2. Lancer une vidéo : le bouton **Télécharger** de la barre WariSat s'active lorsqu'une ou plusieurs sources vidéo compatibles sont détectées.
 3. Le bouton **Télécharger** du site Films est aussi pris en charge : son fichier vidéo est intercepté par Electron, suivi dans Hors ligne puis importé dans la bibliothèque une fois terminé. Le bouton Télécharger de WariSat reste disponible si le site n’expose pas de téléchargement natif.
 4. Ouvrir **Hors ligne** depuis la barre WariSat pour suivre les transferts actifs, leur progression, les annuler et consulter la bibliothèque terminée.
-5. Dans la bibliothèque, choisir **Lire** pour lancer d’abord le lecteur intégré. Si le codec n’est pas pris en charge par Chromium, WariSat bascule automatiquement vers MPV natif sur le même fichier local. Choisir **Supprimer** pour libérer l'espace disque.
+5. Dans la bibliothèque, choisir **Lire** pour lancer MPV à partir du fichier local, ou **Supprimer** pour libérer l'espace disque.
 
 Les téléchargements sont réservés au serveur Films. Le menu est intégré à la barre supérieure : aucun bouton flottant ni fenêtre de téléchargement séparée n'est utilisé.
 
