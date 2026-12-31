@@ -82,7 +82,7 @@ class RequestTracker {
 
     classify(entry) {
         return entry
-            ? classifyMediaResource(entry.url, entry.mimeType, entry.resourceType, entry.responseHeaders)
+            ? classifyMediaResource(entry.url, entry.mimeType, entry.resourceType)
             : null;
     }
 

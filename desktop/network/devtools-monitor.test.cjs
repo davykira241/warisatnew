@@ -111,7 +111,7 @@ test('accepts only recognized downloadable video formats', () => {
     assert.equal(isDownloadableMedia({ type: 'image' }), false);
 });
 
-test('detects standalone MPEG-TS files while filtering only fragment-like TS requests following HLS', async () => {
+test('detects standalone MPEG-TS files but filters transport segments following HLS', async () => {
     const standalone = buildMonitor();
     await recordResponse(standalone.monitor, {
         id: 'standalone-ts',
@@ -136,15 +136,8 @@ test('detects standalone MPEG-TS files while filtering only fragment-like TS req
         mimeType: 'video/mp2t',
         resourceType: 'Media'
     });
-    await recordResponse(hls.monitor, {
-        id: 'direct-film-ts',
-        url: 'https://cdn.example/catalogue/film-complet.ts?signature=private',
-        mimeType: 'video/mp2t',
-        resourceType: 'Media'
-    });
-    assert.equal(hls.emitted.length, 2);
-    assert.equal(hls.emitted.some(item => item.type === 'mpeg-ts'), true);
-    assert.equal(hls.emitted.some(item => item.type === 'hls'), true);
+    assert.equal(hls.emitted.length, 1);
+    assert.equal(hls.emitted[0].type, 'hls');
 });
 
 test('a blocked video response can be offered, but a blocked image is ignored', async () => {
