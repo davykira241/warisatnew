@@ -32,11 +32,12 @@ test('la règle Brave ne bloque pas une URL signée /dl/ uniquement dans le WebC
         trackers: { check: () => ({ should_block: true }) }
     };
     const manager = makeManager(engines);
-    manager.allowSignedDownloadRequest = details => details.webContentsId === 42;
+    const filmContents = { id: 42 };
+    manager.allowSignedDownloadRequest = details => details.webContents === filmContents || details.webContentsId === filmContents.id;
     const url = 'https://u14.vidzy.org/dl/asset/sd.mp4?e=1798768231&r=1048576&t=g&s=signature&fn=';
 
     const allowed = await manager.onBeforeRequest({
-        webContentsId: 42, url, resourceType: 'other', method: 'GET',
+        webContents: filmContents, url, resourceType: 'other', method: 'GET',
         referrer: 'https://player.example/embed/1'
     });
     assert.deepEqual(allowed, {});
