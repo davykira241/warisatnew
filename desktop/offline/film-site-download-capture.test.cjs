@@ -215,6 +215,10 @@ test('wires the native Films download capture into Electron session and the Offl
     assert.match(main, /filmSiteDownloadCapture\?\.attach\(webContents\.session\)/);
     assert.doesNotMatch(main, /filmSiteDownloadCapture\.attach\(browserSession\)/);
     assert.match(main, /webContents\.downloadURL\(rawUrl/);
+    assert.match(main, /ipcMain\.handle\('offline:get-film-page-metadata'/);
+    assert.match(main, /ipcMain\.handle\('offline:update-metadata'/);
+    assert.match(preload, /getCurrentFilmMetadata:/);
+    assert.match(preload, /updateOfflineDownloadMetadata:/);
     assert.match(main, /signedFilmDownload = isSignedFilmDownloadUrl\(details\.url\)/);
     assert.match(main, /signedFilmDownload\s*\?\s*\{ requestHeaders: details\.requestHeaders \}/);
     assert.match(main, /isSignedFilmDownloadUrl\(rawUrl\)/);
