@@ -106,3 +106,26 @@ test('learns a faster engine when reliability is equivalent', async t => {
     assert.equal(learned.primaryEngine, 'browser');
     assert.equal(learned.learnedPreference, 'browser');
 });
+
+test('allows browser fallback when only proxy-compatible Referer headers are required', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planPlayback({
+        url: 'https://cdn.example/live.m3u8',
+        headers: { referer: 'https://player.example/watch', 'user-agent': 'Warisat' }
+    });
+    assert.equal(plan.primaryEngine, 'browser');
+    assert.equal(plan.fallbackEngine, 'mpv');
+    assert.equal(plan.proxyHeadersRequired, true);
+    assert.equal(plan.customHeadersRequired, false);
+});
+
+test('keeps browser fallback disabled for authorization headers', async t => {
+    const { engine } = await createEngine(t);
+    const plan = engine.planPlayback({
+        url: 'https://cdn.example/movie.mp4',
+        headers: { authorization: 'Bearer private' }
+    });
+    assert.equal(plan.primaryEngine, 'mpv');
+    assert.equal(plan.customHeadersRequired, true);
+    assert.equal(plan.canFallback, false);
+});
