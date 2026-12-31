@@ -1460,6 +1460,7 @@
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
+            document.getElementById('offline-screen')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.remove('hidden');
         }
 
@@ -2042,6 +2043,7 @@
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.add('hidden');
+            document.getElementById('offline-screen')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.remove('hidden');
 
             const adminBtn = document.getElementById('tv-admin-btn');
@@ -2088,6 +2090,7 @@
             document.getElementById('admin-panel')?.classList.add('hidden');
             document.getElementById('admin-choice-modal')?.classList.add('hidden');
             document.getElementById('tv-interface')?.classList.add('hidden');
+            document.getElementById('offline-screen')?.classList.add('hidden');
             document.getElementById('subscription-screen')?.classList.add('hidden');
             document.getElementById('device-limit-screen')?.classList.add('hidden');
             document.getElementById('subscription-notice')?.classList.add('hidden');
@@ -3056,7 +3059,7 @@
                     showAuthAlert('L’accès hors ligne n’est plus valide. Connectez-vous à Internet pour vérifier votre abonnement.');
                     return;
                 }
-                await openOfflineLibrary();
+                await openOfflinePage('auth');
             } catch (error) {
                 showAuthAlert(error.message || 'La bibliothèque hors ligne est indisponible.');
             }
@@ -3575,9 +3578,16 @@
         function handleDetectedMedia(stream) {
             if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
 
-            // Mémorisation silencieuse : aucune notification, fenêtre contextuelle
-            // ou ouverture automatique de MPV lors de la détection d'un flux.
-            detectedStreamId = stream.id;
+            // Les flux Films disposent de leur bouton flottant dans la WebContentsView native.
+            if (stream.source === 'films') {
+                detectedStreamId = stream.id;
+                detectedStreamTitle = stream.title || 'Vidéo WariSat';
+                detectedStreamSource = 'films';
+                return;
+            }
+
+            // Les autres serveurs utilisent le menu WariSat flottant au-dessus de leur page.
+            renderMediaDownloadAssistant(stream);
         }
 
         async function playDetectedStream() {
@@ -3950,7 +3960,21 @@
                     else if (progress.state === 'error' || progress.state === 'cancelled') status.textContent = progress.message || 'Téléchargement interrompu.';
                     else status.textContent = 'Téléchargement en cours : ' + (progress.title || 'Vidéo') + ' · ' + formatOfflineSize(progress.downloadedBytes);
                 }
-                if (!document.getElementById('offline-library-modal')?.classList.contains('hidden')) {
+                if (progress.id && progress.id === activeDetectedDownloadId) {
+                    const feedback = document.getElementById('media-download-feedback');
+                    const bar = document.getElementById('media-download-progress');
+                    if (feedback) {
+                        if (progress.state === 'completed') feedback.textContent = 'Téléchargement terminé. Ouvrez Téléchargements pour regarder la vidéo.';
+                        else if (progress.state === 'error' || progress.state === 'cancelled') feedback.textContent = progress.message || 'Téléchargement interrompu.';
+                        else feedback.textContent = 'Téléchargement en cours · ' + formatOfflineSize(progress.downloadedBytes) +
+                            (progress.totalBytes > 0 ? ' / ' + formatOfflineSize(progress.totalBytes) : ' reçus');
+                    }
+                    if (bar && progress.totalBytes > 0) {
+                        bar.classList.remove('hidden');
+                        bar.value = Math.min(100, progress.downloadedBytes / progress.totalBytes * 100);
+                    }
+                }
+                if (!document.getElementById('offline-screen')?.classList.contains('hidden')) {
                     void refreshOfflineLibrary();
                 }
             });
