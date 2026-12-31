@@ -178,3 +178,30 @@ test('sets the Offline save path synchronously inside will-download before entit
         resolve();
     }));
 });
+
+
+test('cleans the reserved Offline item if Electron refuses the save path', async () => {
+    const session = new EventEmitter();
+    const filmContents = {};
+    const item = new FakeDownloadItem();
+    item.setSavePath = () => { throw new Error('save path refused'); };
+    const errors = [];
+    const failed = [];
+    const manager = {
+        startExternalDownload() { return { id: 'native-save-fail', filePath: '/offline/source.mkv' }; },
+        async failExternalDownload(id, message) { failed.push({ id, message }); }
+    };
+    const capture = new FilmSiteDownloadCapture({
+        getFilmsWebContents: () => filmContents,
+        getDownloadManager: () => manager,
+        onError: error => errors.push(error)
+    });
+    capture.attach(session);
+    session.emit('will-download', {}, item, filmContents);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(item.cancelled, true);
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0].id, 'native-save-fail');
+    assert.equal(errors.length, 1);
+    capture.dispose();
+});

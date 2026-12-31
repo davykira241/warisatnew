@@ -33,15 +33,17 @@ class FilmSiteDownloadCapture {
             return false;
         }
 
+        let manager = null;
+        let started = null;
         try {
             // Réserver le fichier et définir le chemin dans le callback will-download
             // avant tout await : Electron limite setSavePath à cet événement.
             item.pause();
-            const manager = this.getDownloadManager();
+            manager = this.getDownloadManager();
             if (!manager || typeof manager.startExternalDownload !== 'function') {
                 throw new Error('Le gestionnaire Hors ligne n’est pas disponible.');
             }
-            const started = manager.startExternalDownload({
+            started = manager.startExternalDownload({
                 fileName: item.getFilename?.() || '',
                 mimeType: item.getMimeType?.() || '',
                 contentDisposition: item.getContentDisposition?.() || '',
@@ -83,6 +85,9 @@ class FilmSiteDownloadCapture {
             return true;
         } catch (error) {
             try { item.cancel?.(); } catch {}
+            if (started && manager && typeof manager.failExternalDownload === 'function') {
+                void manager.failExternalDownload(started.id, error.message, false).catch(() => {});
+            }
             this.reportError(error);
             return false;
         }
