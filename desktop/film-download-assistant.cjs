@@ -37,7 +37,8 @@ function filenameFromContentDisposition(value) {
 }
 
 function usableTitle(value) {
-    const title = sanitizeDownloadTitle(decodeTitle(value), '');
+    const decoded = decodeTitle(value).replace(/\.(?:php|asp|aspx|cgi|html?)$/i, '').trim();
+    const title = sanitizeDownloadTitle(decoded, '');
     if (!title || GENERIC_MEDIA_NAMES.test(title) || /^\d{1,4}$/.test(title)) return '';
     return title;
 }
