@@ -432,9 +432,9 @@ test('le lecteur Hors ligne bascule automatiquement vers MPV si Chromium ne déc
     const main = fs.readFileSync(path.join(projectRoot, 'desktop/main.cjs'), 'utf8');
     const preload = fs.readFileSync(path.join(projectRoot, 'desktop/preload.cjs'), 'utf8');
 
-    const fallback = html.match(/async function fallbackOfflinePlaybackToMpv\(\) \{[\\s\\S]*?\n        \}/);
-    const videoError = html.match(/video\.addEventListener\('error', \(\) => \{[\\s\\S]*?\n            \}\);/);
-    const initialPlay = html.match(/await video\.play\(\);[\\s\\S]*?\n                \}/);
+    const fallback = html.match(/async function fallbackOfflinePlaybackToMpv\(\) \{[\s\S]*?\n        \}/);
+    const videoError = html.match(/video\.addEventListener\('error', \(\) => \{[\s\S]*?\n            \}\);/);
+    const initialPlay = html.match(/await video\.play\(\);[\s\S]*?\n                \}/);
 
     assert.ok(fallback, 'Le repli automatique vers MPV doit exister.');
     assert.match(fallback[0], /playOfflineDownload\(id\)/);
@@ -443,5 +443,5 @@ test('le lecteur Hors ligne bascule automatiquement vers MPV si Chromium ne déc
     assert.match(initialPlay?.[0] || '', /NotSupportedError/);
     assert.match(initialPlay?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
     assert.match(preload, /playOfflineDownload: id => ipcRenderer\.invoke\('offline:play', id\)/);
-    assert.match(main, /ipcMain\.handle\('offline:play'[\\s\\S]*?mpvManager\.play\(\{ url \}\)/);
+    assert.match(main, /ipcMain\.handle\('offline:play'[\s\S]*?mpvManager\.play\(\{ url \}\)/);
 });
