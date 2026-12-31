@@ -1,5 +1,6 @@
-const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, clipboard, Menu, dialog, safeStorage } = require('electron');
 const path = require('node:path');
+const fsPromises = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { parseWarisatAuthDeepLink, findWarisatAuthDeepLink } = require('./auth-deep-link.cjs');
@@ -18,6 +19,7 @@ const { FilmViewManager } = require('./film-view-manager.cjs');
 const { MediaAiEngine, classifyFailure } = require('./media-ai/media-ai-engine.cjs');
 const { getCookiesForStream } = require('./streaming/cookie-manager.cjs');
 const { OfflineDownloadManager } = require('./offline/offline-download-manager.cjs');
+const { buildOfflineAccessRecord, validateOfflineAccessRecord } = require('./offline/offline-access.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
 
@@ -58,6 +60,7 @@ let navigationManager;
 let filmViewManager;
 let mediaAiEngine;
 let offlineDownloadManager;
+let offlineEntitlementPath;
 
 
 function dispatchWarisatAuthDeepLink() {
@@ -125,6 +128,46 @@ function assertTrustedFrame(event) {
 
 function sendToMain(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
+async function readOfflineEntitlement() {
+    if (!offlineEntitlementPath || !safeStorage.isEncryptionAvailable()) {
+        return { allowed: false, reason: 'secure-storage-unavailable' };
+    }
+    try {
+        const encrypted = await fsPromises.readFile(offlineEntitlementPath);
+        const record = JSON.parse(safeStorage.decryptString(encrypted));
+        return validateOfflineAccessRecord(record);
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            console.warn('Lecture de l’autorisation hors ligne impossible :', error.message);
+        }
+        return { allowed: false, reason: 'missing-or-invalid' };
+    }
+}
+
+async function saveOfflineEntitlement(profile) {
+    if (!offlineEntitlementPath || !safeStorage.isEncryptionAvailable()) {
+        throw new Error('Le stockage sécurisé Windows est indisponible ; le mode hors ligne ne peut pas être activé.');
+    }
+    const record = buildOfflineAccessRecord(profile);
+    if (!record) {
+        await clearOfflineEntitlement();
+        return { allowed: false, reason: 'subscription-inactive' };
+    }
+    await fsPromises.mkdir(path.dirname(offlineEntitlementPath), { recursive: true });
+    const temporaryPath = offlineEntitlementPath + '.tmp';
+    const encrypted = safeStorage.encryptString(JSON.stringify(record));
+    await fsPromises.writeFile(temporaryPath, encrypted, { mode: 0o600 });
+    await fsPromises.rename(temporaryPath, offlineEntitlementPath);
+    return validateOfflineAccessRecord(record);
+}
+
+async function clearOfflineEntitlement() {
+    if (!offlineEntitlementPath) return { success: true };
+    await fsPromises.rm(offlineEntitlementPath, { force: true });
+    await fsPromises.rm(offlineEntitlementPath + '.tmp', { force: true }).catch(() => {});
+    return { success: true };
 }
 
 function getTrustedWindowState() {
@@ -356,11 +399,35 @@ ipcMain.handle('copy-detected-stream', (event, streamId) => {
     return { success: true };
 });
 
+ipcMain.handle('offline:save-access', async (event, profile) => {
+    assertTrustedFrame(event);
+    if (!profile || typeof profile !== 'object') throw new Error('Profil hors ligne invalide.');
+    return saveOfflineEntitlement({
+        userId: profile.userId,
+        email: profile.email,
+        expiresAt: profile.expiresAt,
+        blocked: profile.blocked === true,
+        isAdmin: profile.isAdmin === true
+    });
+});
+
+ipcMain.handle('offline:get-access', event => {
+    assertTrustedFrame(event);
+    return readOfflineEntitlement();
+});
+
+ipcMain.handle('offline:clear-access', async event => {
+    assertTrustedFrame(event);
+    return clearOfflineEntitlement();
+});
+
 ipcMain.handle('offline:start-download', async (event, streamId, title) => {
     assertTrustedFrame(event);
     if (typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
         throw new Error('La référence du flux ou la bibliothèque hors ligne est indisponible.');
     }
+    const access = await readOfflineEntitlement();
+    if (!access.allowed) throw new Error('Un abonnement actif et récemment vérifié est nécessaire pour télécharger.');
     const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
     if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
     return offlineDownloadManager.startDownload({ stream, title: typeof title === 'string' ? title.slice(0, 120) : '' });
@@ -389,6 +456,8 @@ ipcMain.handle('offline:play', async (event, id) => {
     if (typeof id !== 'string' || id.length > 64 || !offlineDownloadManager) {
         throw new Error('Téléchargement hors ligne indisponible.');
     }
+    const access = await readOfflineEntitlement();
+    if (!access.allowed) throw new Error('L’accès hors ligne est expiré. Reconnectez WariSat pour vérifier votre abonnement.');
     const url = offlineDownloadManager.getPlaybackUrl(id);
     return withMpvWindow(() => mpvManager.play({ url }));
 });
@@ -582,6 +651,7 @@ ipcMain.handle('open-external-url', async (event, value) => {
 });
 
 if (hasSingleInstanceLock) app.whenReady().then(async () => {
+    offlineEntitlementPath = path.join(app.getPath('userData'), 'offline-entitlement.enc');
     if (process.defaultApp && process.argv.length >= 2) {
         app.setAsDefaultProtocolClient('warisat', process.execPath, [path.resolve(process.argv[1])]);
     } else {
