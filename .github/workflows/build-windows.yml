@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - desktop-ai-media-engine
     tags:
       - 'v*'
   pull_request:
@@ -66,7 +67,7 @@ jobs:
           }
 
           # Autoriser l'exécution manuelle sur les branches de développement actives.
-          $allowedManualBranches = @("main")
+          $allowedManualBranches = @("main", "desktop-ai-media-engine")
           if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch" -and $env:GITHUB_REF_NAME -notin $allowedManualBranches) {
             throw "Lance ce workflow depuis main, pas depuis $env:GITHUB_REF_NAME."
           }
