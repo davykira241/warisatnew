@@ -334,7 +334,8 @@ ipcMain.handle('media-ai:record-outcome', async (event, input) => {
         plan: input.plan,
         engine: input.engine,
         success: input.success,
-        failureCategory: input.failureCategory
+        failureCategory: input.failureCategory,
+        startupMs: input.startupMs
     });
 });
 
