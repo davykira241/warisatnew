@@ -177,8 +177,8 @@ class FilmSiteDownloadCapture {
     async captureFilmMetadata(manager, id, webContents) {
         try {
             const metadata = await this.getFilmMetadata(webContents);
-            if (metadata && typeof manager?.setExternalDownloadMetadata === 'function') {
-                await manager.setExternalDownloadMetadata(id, metadata);
+            if (metadata && typeof manager?.setDownloadMetadata === 'function') {
+                await manager.setDownloadMetadata(id, metadata);
             }
             return metadata || null;
         } catch {
