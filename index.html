@@ -2854,7 +2854,7 @@
             if (!modal || !mode) return;
 
             mode.textContent = window.warisatDesktop
-                ? 'Les flux s’ouvrent dans le lecteur MPV fourni avec WariSat Desktop.'
+                ? 'Le moteur IA local choisit entre MPV et le lecteur navigateur, puis apprend des résultats de lecture.'
                 : 'Lecteur intégré au navigateur · collez une URL directe de vidéo ou de flux HLS.';
             const mpvControls = document.getElementById('desktop-mpv-controls');
             if (mpvControls) {
@@ -2863,6 +2863,7 @@
             }
             modal.classList.remove('hidden');
             document.getElementById('video-player-url')?.focus();
+            if (window.warisatDesktop) void refreshMediaAiStatus();
             resetInactivityTimer();
         }
 
@@ -2877,6 +2878,19 @@
             if (hlsPlayer) {
                 hlsPlayer.destroy();
                 hlsPlayer = null;
+            }
+        }
+
+        async function refreshMediaAiStatus() {
+            const status = document.getElementById('media-ai-status');
+            if (!status || !window.warisatDesktop) return;
+            try {
+                const info = await window.warisatDesktop.getMediaAiStatus();
+                status.textContent = info?.enabled
+                    ? `IA Média locale : profil adaptatif actif · ${info.profiles} profils · ${info.samples} résultats mémorisés.`
+                    : 'IA Média : moteur local indisponible, lecteur MPV classique conservé.';
+            } catch {
+                status.textContent = 'IA Média : état du moteur indisponible.';
             }
         }
 
