@@ -3857,7 +3857,7 @@
 
             const topBadge = document.createElement('span');
             topBadge.className = 'absolute left-2.5 top-2.5 z-[4] rounded-md border border-white/15 bg-black/55 px-2 py-1 text-[8px] font-extrabold uppercase tracking-[0.13em] text-white/90 backdrop-blur';
-            topBadge.textContent = item.posterUrl ? 'Hors ligne' : 'Jaquette à compléter';
+            topBadge.textContent = item.posterOffline ? 'En cache local' : (item.posterUrl ? 'Image en ligne' : 'Jaquette à compléter');
             poster.append(topBadge);
 
             const overlay = document.createElement('div');
@@ -3959,6 +3959,7 @@
             const backdrop = document.getElementById('offline-detail-backdrop');
             const play = document.getElementById('offline-detail-play');
             const remove = document.getElementById('offline-detail-delete');
+            const localNote = document.getElementById('offline-detail-local-note');
             if (!modal) return;
 
             if (title) title.textContent = offlineItemTitle(item);
@@ -3972,6 +3973,13 @@
             parts.push(formatOfflineSize(item.size));
             if (meta) meta.textContent = parts.join('   ·   ');
             if (overview) overview.textContent = metadata.overview || 'Le serveur Films n’a pas fourni de synopsis pour ce titre. Le fichier vidéo reste disponible dans votre bibliothèque.';
+            if (localNote) {
+                localNote.textContent = item.posterOffline || item.backdropOffline
+                    ? 'Jaquette et visuel disponibles dans le cache local de cette bibliothèque.'
+                    : (item.posterUrl || item.backdropUrl)
+                        ? 'Visuels détectés ; leur cache local n’a pas abouti. Ils peuvent nécessiter une connexion Internet.'
+                        : 'Aucune jaquette trouvée. Ouvrez la page du film dans Films puis récupérez ses informations.';
+            }
             if (poster) {
                 if (item.posterUrl) {
                     poster.src = item.posterUrl;
