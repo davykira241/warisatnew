@@ -1,7 +1,8 @@
 const { randomUUID } = require('node:crypto');
 
 const VIDEO_EXTENSIONS = /\.(?:m3u8|mp4|m4v|webm|mov|mkv|mpd|ts)$/i;
-const GENERIC_MEDIA_NAMES = /^(?:master|index|playlist|stream|video|media|manifest|chunk|segment|file|player|get|download|api|hls|view|watch|play|source|proxy|movie|movies|film|films|home|accueil|streaming)$/i;
+const GENERIC_MEDIA_NAMES = /^(?:master|index|playlist|stream|video|media|manifest|chunk|segment|file|player|get|download|api|hls|view|watch|play|source|proxy)$/i;
+const GENERIC_PAGE_SEGMENTS = /^(?:movie|movies|film|films|home|accueil|streaming)$/i;
 
 function sanitizeDownloadTitle(value, fallback = 'Vidéo WariSat') {
     const cleaned = String(value || '')
@@ -87,6 +88,7 @@ function suggestMediaTitle(urlValue, pageUrl = '', responseHeaders = {}, pageTit
             const url = new URL(candidate);
             const segments = url.pathname.split('/').filter(Boolean).reverse();
             for (const segment of segments) {
+                if (GENERIC_PAGE_SEGMENTS.test(decodeTitle(segment))) continue;
                 const title = usableTitle(segment);
                 if (title) return title;
             }
