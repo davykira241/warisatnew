@@ -21,7 +21,7 @@ test('Desktop main, preload and MPV bridge remain syntactically valid', () => {
 
 test('inline Desktop renderer script is syntactically valid and connected to the AI policy', () => {
     const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
-    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\\S]*?)<\/script>/gi)]
+    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
         .map(match => match[1])
         .filter(script => script.trim());
     assert.ok(scripts.length > 0, 'Le script principal de l’interface doit être présent.');
