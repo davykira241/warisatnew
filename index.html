@@ -3922,7 +3922,8 @@
                 const metadata = item.metadata || {};
                 const hasCover = Boolean(item.posterUrl);
                 if (offlineLibraryFilter === 'with-cover' && !hasCover) return false;
-                if (offlineLibraryFilter === 'to-enrich' && metadata.title && hasCover) return false;
+                const metadataComplete = Boolean(metadata.title && metadata.overview && item.posterOffline);
+                if (offlineLibraryFilter === 'to-enrich' && metadataComplete) return false;
                 if (!offlineLibraryQuery) return true;
                 const haystack = [
                     offlineItemTitle(item),
