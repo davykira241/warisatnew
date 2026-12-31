@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     onVpnStatusChanged: callback => subscribe('vpn-status-changed', callback),
     playWithMpv: url => ipcRenderer.invoke('play-with-mpv', url),
     playDetectedStream: streamId => ipcRenderer.invoke('play-detected-stream', streamId),
+    openDetectedMediaWithAi: streamId => ipcRenderer.invoke('media-ai:open-detected', streamId),
+    prepareDetectedBrowserUrl: streamId => ipcRenderer.invoke('media-ai:prepare-detected-browser-url', streamId),
     copyDetectedStream: streamId => ipcRenderer.invoke('copy-detected-stream', streamId),
     commandMpv: command => ipcRenderer.invoke('mpv-command', command),
     getMpvStatus: () => ipcRenderer.invoke('mpv-status'),
