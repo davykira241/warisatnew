@@ -16,6 +16,7 @@ const { StreamProxy } = require('./streaming/stream-proxy.cjs');
 const { VpnManager } = require('./vpn/vpn-manager.cjs');
 const { FilmViewManager } = require('./film-view-manager.cjs');
 const { MediaAiEngine, classifyFailure } = require('./media-ai/media-ai-engine.cjs');
+const { getCookiesForStream } = require('./streaming/cookie-manager.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
 
@@ -598,7 +599,9 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     });
     await vpnManager.initialize();
 
-    streamProxy = new StreamProxy();
+    streamProxy = new StreamProxy({
+        cookieResolver: targetUrl => getCookiesForStream(browserSession, targetUrl)
+    });
     try {
         await streamProxy.start();
     } catch (error) {
