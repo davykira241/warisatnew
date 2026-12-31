@@ -8,7 +8,6 @@ $nreArchive = Join-Path $tempRoot 'nre.zip'
 $nreExtract = Join-Path $tempRoot 'nre'
 $ffmpegArchive = Join-Path $tempRoot 'ffmpeg.zip'
 $ffmpegExtract = Join-Path $tempRoot 'ffmpeg'
-$checksumFile = Join-Path $tempRoot 'ffmpeg-checksums.sha256'
 
 $nreAsset = 'N_m3u8DL-RE_v0.6.0-beta_win-x64_20260629.zip'
 $nreSha256 = '3825fd42ee502f98a9378f6fdddb2f7822709f521806214f466db6935c950f1a'
@@ -16,10 +15,21 @@ $nreUrl = 'https://github.com/nilaoda/N_m3u8DL-RE/releases/download/v0.6.0-beta/
 
 $ffmpegRelease = 'autobuild-2026-12-31-12-43'
 $ffmpegAsset = 'ffmpeg-N-131233-gbb18a56c46-win64-lgpl-shared.zip'
+$ffmpegSha256 = 'e02537760bcad9878ec68f897bd1683f4f90cb2de62125730dd317c0f3d3d327'
 $ffmpegBaseUrl = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/' + $ffmpegRelease + '/'
 $ffmpegUrl = $ffmpegBaseUrl + $ffmpegAsset
 
-New-Item -ItemType Directory -Force -Path $tempRoot, $nreExtract, $ffmpegExtract, $destination | Out-Null
+New-Item -ItemType Directory -Force -Path $tempRoot, $destination | Out-Null
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+function Expand-ZipArchive([string]$archivePath, [string]$destinationPath) {
+    if (Test-Path $destinationPath) {
+        Remove-Item -Path $destinationPath -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $destinationPath | Out-Null
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $destinationPath)
+}
 
 function Get-Sha256([string]$filePath) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -53,7 +63,7 @@ $actualNreSha256 = Get-Sha256 $nreArchive
 if ($actualNreSha256 -ne $nreSha256) {
     throw 'Le hash SHA-256 du paquet N_m3u8DL-RE ne correspond pas à la version épinglée.'
 }
-Expand-Archive -Path $nreArchive -DestinationPath $nreExtract -Force
+Expand-ZipArchive -archivePath $nreArchive -destinationPath $nreExtract
 $nreSource = Join-Path $nreExtract 'N_m3u8DL-RE.exe'
 if (-not (Test-Path $nreSource)) {
     throw 'Le paquet amont N_m3u8DL-RE ne contient pas son exécutable attendu.'
@@ -63,24 +73,12 @@ if ((Get-PeMachine $nreSource) -ne 0x8664) {
 }
 Copy-Item $nreSource (Join-Path $destination 'N_m3u8DL-RE.exe') -Force
 
-Invoke-WebRequest -Uri ($ffmpegBaseUrl + 'checksums.sha256') -OutFile $checksumFile -UseBasicParsing
-$expectedFfmpegSha256 = $null
-foreach ($line in Get-Content $checksumFile) {
-    if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$' -and $matches[2].Trim() -eq $ffmpegAsset) {
-        $expectedFfmpegSha256 = $matches[1].ToLowerInvariant()
-        break
-    }
-}
-if (-not $expectedFfmpegSha256) {
-    throw 'Le manifeste officiel de sommes SHA-256 ne contient pas le paquet FFmpeg épinglé.'
-}
-
 Invoke-WebRequest -Uri $ffmpegUrl -OutFile $ffmpegArchive -UseBasicParsing
 $actualFfmpegSha256 = Get-Sha256 $ffmpegArchive
-if ($actualFfmpegSha256 -ne $expectedFfmpegSha256) {
-    throw 'Le hash SHA-256 du paquet FFmpeg ne correspond pas au manifeste officiel.'
+if ($actualFfmpegSha256 -ne $ffmpegSha256) {
+    throw 'Le hash SHA-256 du paquet FFmpeg ne correspond pas à la version officielle épinglée.'
 }
-Expand-Archive -Path $ffmpegArchive -DestinationPath $ffmpegExtract -Force
+Expand-ZipArchive -archivePath $ffmpegArchive -destinationPath $ffmpegExtract
 
 $ffmpegBinary = Get-ChildItem -Path $ffmpegExtract -Filter 'ffmpeg.exe' -File -Recurse | Select-Object -First 1
 $ffprobeBinary = Get-ChildItem -Path $ffmpegExtract -Filter 'ffprobe.exe' -File -Recurse | Select-Object -First 1

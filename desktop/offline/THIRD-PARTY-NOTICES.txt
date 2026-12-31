@@ -11,6 +11,7 @@ N_m3u8DL-RE
 FFmpeg and FFprobe
 - Build: FFmpeg N-131233-gbb18a56c46, Windows x64, LGPL shared variant.
 - Build release: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-31-12-43
+- SHA-256 (pinned Windows x64 LGPL shared archive): e02537760bcad9878ec68f897bd1683f4f90cb2de62125730dd317c0f3d3d327.
 - FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/gbb18a56c46
 - Build project and recipes: https://github.com/FFmpeg-Builds/FFmpeg-Builds
 - License: GNU LGPL version 2.1 or later. The complete LGPL v2.1 text is
