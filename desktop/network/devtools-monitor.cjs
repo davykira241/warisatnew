@@ -87,16 +87,30 @@ class DevtoolsMonitor {
         try {
             const frames = this.collectFrames();
             const candidates = [frameUrl, pageUrl, this.webContents.getURL()].filter(Boolean);
-            for (const candidateUrl of candidates) {
-                const frame = frames.find(item => item.url === candidateUrl);
-                if (!frame || frame.isDestroyed?.()) continue;
+            let frame = frameUrl ? frames.find(item => item.url === frameUrl) : null;
+            if (!frame && frameUrl) {
+                try {
+                    const targetOrigin = new URL(frameUrl).origin;
+                    frame = frames.filter(item => {
+                        try { return new URL(item.url).origin === targetOrigin; } catch { return false; }
+                    }).at(-1) || null;
+                } catch {}
+            }
+            if (!frame) {
+                for (const candidateUrl of candidates.slice(1)) {
+                    frame = frames.find(item => item.url === candidateUrl);
+                    if (frame) break;
+                }
+            }
+            if (frame && !frame.isDestroyed?.()) {
                 const value = await frame.executeJavaScript(`(() => {
-                    const text = element => String(element?.content || element?.textContent || element?.getAttribute?.('aria-label') || '').trim();
+                    const text = element => String(element?.content || element?.textContent || element?.getAttribute?.('aria-label') || element?.getAttribute?.('data-title') || '').trim();
                     const candidates = [
                         text(document.querySelector('meta[property="og:title"]')),
                         text(document.querySelector('meta[name="twitter:title"]')),
                         text(document.querySelector('[itemprop="name"]')),
                         text(document.querySelector('h1')),
+                        text(document.querySelector('.movie-title, .film-title, .video-title, .episode-title, [data-title]')),
                         text(document.querySelector('video[aria-label]')),
                         String(document.title || '').trim()
                     ];
