@@ -81,6 +81,20 @@ test('proxy links expose an opaque token, not the signed upstream URL', () => {
     assert.equal(getCookieHeaderForTarget(proxy.sessions.get(child.split('/').at(-1)), new URL('https://cdn.example/segment.ts')), 'sid=secret');
 });
 
+test('inherits the extended download lifetime for nested HLS resources', () => {
+    const proxy = new StreamProxy({ ttlMs: 1000 });
+    proxy.port = 44001;
+    const parent = proxy.createSession({
+        url: 'https://cdn.example/master.m3u8',
+        ttlMs: 60 * 60 * 1000
+    });
+    const nestedUrl = proxy.createNestedStreamUrl(parent, 'https://cdn.example/segment.ts');
+    const child = proxy.sessions.get(nestedUrl.split('/').at(-1));
+    assert.equal(parent.ttlMs, 60 * 60 * 1000);
+    assert.equal(child.ttlMs, 60 * 60 * 1000);
+    assert.ok(child.expiresAt > parent.expiresAt - 1000);
+});
+
 test('emits the CORS and range headers required by HLS.js', () => {
     const headers = corsHeaders();
     assert.equal(headers['access-control-allow-origin'], '*');
