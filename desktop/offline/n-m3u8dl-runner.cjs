@@ -52,7 +52,7 @@ function buildDownloadArguments({
         '--tmp-dir', path.resolve(temporaryDirectory),
         '--save-name', 'video',
         '--auto-select',
-        '--thread-count', '8',
+        '--thread-count', '12',
         '--download-retry-count', '7',
         '--http-request-timeout', '60',
         '--concurrent-download',

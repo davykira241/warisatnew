@@ -12,6 +12,8 @@ const { inspectHlsManifest, isCompleteVodPlaylist } = require('./hls-manifest-in
 
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024 * 1024;
 const MAX_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const OFFLINE_STREAM_HIGH_WATER_MARK = 1024 * 1024;
+const OFFLINE_PROGRESS_INTERVAL_BYTES = 1024 * 1024;
 
 function sanitizeTitle(value, fallback = 'Vidéo WariSat') {
     const title = String(value || '').normalize('NFKC')
@@ -793,8 +795,10 @@ class OfflineDownloadManager {
         }
         if (job.kind === 'file' && length > 0) job.totalBytes = length;
         let fileBytes = 0;
-        let nextProgressAt = job.downloadedBytes + 256 * 1024;
+        let nextProgressAt = job.downloadedBytes + OFFLINE_PROGRESS_INTERVAL_BYTES;
         const meter = new Transform({
+            readableHighWaterMark: OFFLINE_STREAM_HIGH_WATER_MARK,
+            writableHighWaterMark: OFFLINE_STREAM_HIGH_WATER_MARK,
             transform: (chunk, _encoding, callback) => {
                 fileBytes += chunk.length;
                 if (job.downloadedBytes + chunk.length > this.maxBytes) {
@@ -803,7 +807,7 @@ class OfflineDownloadManager {
                 }
                 job.downloadedBytes += chunk.length;
                 if (job.downloadedBytes >= nextProgressAt) {
-                    nextProgressAt = job.downloadedBytes + 256 * 1024;
+                    nextProgressAt = job.downloadedBytes + OFFLINE_PROGRESS_INTERVAL_BYTES;
                     this.notify({
                         id: job.id, title: job.title, kind: job.kind, state: 'downloading',
                         downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
@@ -813,9 +817,13 @@ class OfflineDownloadManager {
             }
         });
         await pipeline(
-            Readable.fromWeb(response.body),
+            Readable.fromWeb(response.body, { highWaterMark: OFFLINE_STREAM_HIGH_WATER_MARK }),
             meter,
-            createWriteStream(filePath, { flags: 'wx', mode: 0o600 }),
+            createWriteStream(filePath, {
+                flags: 'wx',
+                mode: 0o600,
+                highWaterMark: OFFLINE_STREAM_HIGH_WATER_MARK
+            }),
             { signal: job.controller.signal }
         );
         if (length > 0 && fileBytes !== length) {
@@ -1032,5 +1040,7 @@ module.exports = {
     extensionForDirect,
     mimeTypeForFile,
     DEFAULT_MAX_BYTES,
-    MAX_SESSION_TTL_MS
+    MAX_SESSION_TTL_MS,
+    OFFLINE_STREAM_HIGH_WATER_MARK,
+    OFFLINE_PROGRESS_INTERVAL_BYTES
 };

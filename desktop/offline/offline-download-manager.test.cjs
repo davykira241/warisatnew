@@ -3,7 +3,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { OfflineDownloadManager, sanitizeTitle, extensionForDirect } = require('./offline-download-manager.cjs');
+const {
+    OfflineDownloadManager,
+    sanitizeTitle,
+    extensionForDirect,
+    OFFLINE_STREAM_HIGH_WATER_MARK,
+    OFFLINE_PROGRESS_INTERVAL_BYTES
+} = require('./offline-download-manager.cjs');
+
+test('uses larger stream buffers and less frequent progress updates', () => {
+    assert.equal(OFFLINE_STREAM_HIGH_WATER_MARK, 1024 * 1024);
+    assert.equal(OFFLINE_PROGRESS_INTERVAL_BYTES, 1024 * 1024);
+});
 
 test('sanitizes offline titles and keeps accepted direct video formats', () => {
     assert.equal(sanitizeTitle('../Film: test?.mp4'), 'Film test .mp4');
@@ -108,9 +119,16 @@ test('downloads a direct video through the local media proxy and serves it offli
         assert.equal(snapshot.items[0].title, 'Film de test');
         assert.equal(snapshot.items[0].size, bytes.length);
 
-        const offlineResponse = await fetch(manager.getPlaybackUrl(started.id));
+        const playbackUrl = manager.getPlaybackUrl(started.id);
+        const offlineResponse = await fetch(playbackUrl);
         assert.equal(offlineResponse.status, 200);
         assert.deepEqual(Buffer.from(await offlineResponse.arrayBuffer()), bytes);
+
+        const seekResponse = await fetch(playbackUrl, { headers: { Range: 'bytes=0-5' } });
+        assert.equal(seekResponse.status, 206);
+        assert.equal(seekResponse.headers.get('accept-ranges'), 'bytes');
+        assert.equal(seekResponse.headers.get('content-range'), 'bytes 0-5/' + bytes.length);
+        assert.deepEqual(Buffer.from(await seekResponse.arrayBuffer()), bytes.subarray(0, 6));
 
         const persisted = await fs.readFile(path.join(rootPath, 'downloads.json'), 'utf8');
         assert.equal(persisted.includes('secret-signature'), false);

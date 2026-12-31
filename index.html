@@ -188,6 +188,18 @@
                 linear-gradient(145deg, #090b10 0%, #07080c 52%, #0b0c12 100%);
         }
         .offline-library-shell { position: relative; }
+        .offline-inline-player { background: radial-gradient(ellipse at 50% 0%, rgba(44,48,61,.28), transparent 45rem), #050608; }
+        .offline-inline-player-stage { min-height: 0; background: #000; }
+        .offline-inline-video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+        .offline-player-control {
+            display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px;
+            border: 1px solid rgba(255,255,255,.11); border-radius: 11px; padding: 8px 12px;
+            background: rgba(255,255,255,.055); color: rgba(255,255,255,.9);
+            font-size: 11px; font-weight: 750; transition: border-color .18s ease, background .18s ease;
+        }
+        .offline-player-control:hover { border-color: rgba(231,190,121,.42); background: rgba(255,255,255,.1); }
+        .offline-player-control:focus-visible { outline: 2px solid rgba(231,190,121,.8); outline-offset: 2px; }
+        .offline-player-range { accent-color: #dfb76f; min-width: 0; }
         .offline-library-header { border-bottom: 1px solid rgba(255,255,255,.075); }
         .offline-hero { min-height: 310px; background: linear-gradient(120deg, #191b25, #0c0e14 68%, #17100b); }
         .offline-hero-image {
@@ -1177,6 +1189,34 @@
         class="hidden fixed inset-0 z-[80] overflow-y-auto bg-[#07080c] text-white"
         aria-label="Bibliothèque hors ligne"
     >
+        <section id="offline-inline-player" class="hidden absolute inset-0 z-[50] flex-col bg-[#050608]" role="region" aria-label="Lecteur vidéo hors ligne">
+            <header class="flex shrink-0 items-center justify-between gap-4 border-b border-white/[0.08] px-4 py-4 sm:px-8">
+                <div class="min-w-0">
+                    <p class="text-[9px] font-extrabold uppercase tracking-[0.28em] text-amber-200/70">LECTURE HORS LIGNE · STOCKAGE LOCAL</p>
+                    <h2 id="offline-player-title" class="mt-1 truncate text-base font-extrabold text-white sm:text-xl">Votre film</h2>
+                    <p id="offline-player-status" role="status" aria-live="polite" class="mt-1 text-[10px] text-neutral-500">Préparation de la lecture…</p>
+                </div>
+                <button id="offline-player-return" type="button" class="offline-player-control shrink-0" aria-label="Retour à la bibliothèque">← <span class="hidden sm:inline">Bibliothèque</span></button>
+            </header>
+            <div id="offline-player-stage" class="offline-inline-player-stage flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+                <video id="offline-inline-video" class="offline-inline-video" playsinline preload="metadata" aria-label="Vidéo hors ligne"></video>
+            </div>
+            <div class="shrink-0 border-t border-white/[0.08] bg-[#090a0e] px-3 py-4 sm:px-8">
+                <div class="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2">
+                    <button id="offline-player-rewind" type="button" class="offline-player-control" aria-label="Reculer de 10 secondes">↶ 10s</button>
+                    <button id="offline-player-play" type="button" class="offline-player-control min-w-[104px]" aria-label="Lecture">▶ Lecture</button>
+                    <button id="offline-player-stop" type="button" class="offline-player-control" aria-label="Arrêter la lecture">■ Arrêter</button>
+                    <button id="offline-player-forward" type="button" class="offline-player-control" aria-label="Avancer de 10 secondes">10s ↷</button>
+                    <span id="offline-player-current-time" class="min-w-[44px] text-center font-mono text-[10px] tabular-nums text-neutral-300">00:00</span>
+                    <input id="offline-player-seek" class="offline-player-range min-w-[100px] flex-1 cursor-pointer" type="range" min="0" max="1000" step="1" value="0" aria-label="Position dans le film" />
+                    <span id="offline-player-duration" class="min-w-[44px] text-center font-mono text-[10px] tabular-nums text-neutral-500">--:--</span>
+                    <button id="offline-player-mute" type="button" class="offline-player-control" aria-label="Couper le son">🔊</button>
+                    <input id="offline-player-volume" class="offline-player-range w-[82px] cursor-pointer sm:w-[110px]" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume" />
+                    <button id="offline-player-fullscreen" type="button" class="offline-player-control" aria-label="Plein écran">⛶</button>
+                </div>
+                <p class="mx-auto mt-3 max-w-6xl text-[9px] text-neutral-600">Espace : lecture/pause · ←/→ : reculer/avancer · Échap : revenir à la bibliothèque</p>
+            </div>
+        </section>
         <div class="offline-library-shell mx-auto min-h-full max-w-[1600px] px-4 pb-12 pt-5 sm:px-7 lg:px-10">
             <header class="offline-library-header flex items-center justify-between gap-4 pb-5">
                 <div class="flex min-w-0 items-center gap-3">
@@ -3340,6 +3380,8 @@
         let offlineLibraryQuery = '';
         let offlineLibraryFilter = 'all';
         let activeOfflineDetailId = null;
+        let activeOfflinePlaybackId = null;
+        let offlinePlayerControlsInitialized = false;
         const MAX_FILM_DOWNLOAD_SOURCES = 12;
 
         function updateMediaDownloadToolbar() {
@@ -3706,6 +3748,7 @@
         }
 
         function returnFromOfflinePage() {
+            closeOfflineInlinePlayer();
             document.getElementById('offline-screen')?.classList.add('hidden');
             if (offlineReturnTarget === 'tv' && currentSession && isSessionValid()) {
                 document.getElementById('auth-screen')?.classList.add('hidden');
@@ -4167,13 +4210,225 @@
             }
         }
 
+        function formatOfflinePlayerTime(value) {
+            const seconds = Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0;
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const remaining = seconds % 60;
+            const pad = number => String(number).padStart(2, '0');
+            return hours
+                ? pad(hours) + ':' + pad(minutes) + ':' + pad(remaining)
+                : pad(minutes) + ':' + pad(remaining);
+        }
+
+        function updateOfflinePlayerControls() {
+            const video = document.getElementById('offline-inline-video');
+            if (!video) return;
+            const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+            const seek = document.getElementById('offline-player-seek');
+            const currentLabel = document.getElementById('offline-player-current-time');
+            const durationLabel = document.getElementById('offline-player-duration');
+            const playButton = document.getElementById('offline-player-play');
+            const muteButton = document.getElementById('offline-player-mute');
+            const volumeSlider = document.getElementById('offline-player-volume');
+
+            if (seek && document.activeElement !== seek) {
+                seek.value = duration ? String(Math.round(currentTime / duration * 1000)) : '0';
+            }
+            if (currentLabel) currentLabel.textContent = formatOfflinePlayerTime(currentTime);
+            if (durationLabel) durationLabel.textContent = duration ? formatOfflinePlayerTime(duration) : '--:--';
+            if (playButton) {
+                playButton.textContent = video.paused ? '▶ Lecture' : 'Ⅱ Pause';
+                playButton.setAttribute('aria-label', video.paused ? 'Lecture' : 'Pause');
+            }
+            if (muteButton) {
+                muteButton.textContent = video.muted || video.volume === 0 ? '🔇' : '🔊';
+                muteButton.setAttribute('aria-label', video.muted || video.volume === 0 ? 'Activer le son' : 'Couper le son');
+            }
+            if (volumeSlider && document.activeElement !== volumeSlider) volumeSlider.value = String(video.volume);
+        }
+
+        function setOfflinePlayerStatus(message) {
+            const status = document.getElementById('offline-player-status');
+            if (status) status.textContent = message;
+        }
+
+        async function toggleOfflinePlayerPlayback() {
+            const video = document.getElementById('offline-inline-video');
+            if (!video || !video.src) return;
+            if (video.paused) {
+                try {
+                    await video.play();
+                } catch (error) {
+                    setOfflinePlayerStatus(error.name === 'NotAllowedError'
+                        ? 'Appuyez sur Lecture pour démarrer le film.'
+                        : 'Ce fichier ne peut pas être décodé par le lecteur intégré.');
+                }
+            } else {
+                video.pause();
+            }
+            updateOfflinePlayerControls();
+        }
+
+        function seekOfflinePlayer(offset) {
+            const video = document.getElementById('offline-inline-video');
+            if (!video || !Number.isFinite(video.duration)) return;
+            video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + Number(offset || 0)));
+            updateOfflinePlayerControls();
+        }
+
+        function closeOfflineInlinePlayer() {
+            const panel = document.getElementById('offline-inline-player');
+            const video = document.getElementById('offline-inline-video');
+            if (video) {
+                video.pause();
+                video.removeAttribute('src');
+                video.removeAttribute('poster');
+                video.load();
+            }
+            panel?.classList.add('hidden');
+            panel?.classList.remove('flex');
+            activeOfflinePlaybackId = null;
+        }
+
+        function initializeOfflineInlinePlayer() {
+            if (offlinePlayerControlsInitialized) return;
+            const panel = document.getElementById('offline-inline-player');
+            const video = document.getElementById('offline-inline-video');
+            if (!panel || !video) return;
+
+            document.getElementById('offline-player-return')?.addEventListener('click', closeOfflineInlinePlayer);
+            document.getElementById('offline-player-play')?.addEventListener('click', () => {
+                void toggleOfflinePlayerPlayback();
+            });
+            document.getElementById('offline-player-stop')?.addEventListener('click', () => {
+                video.pause();
+                try { video.currentTime = 0; } catch {}
+                setOfflinePlayerStatus('Lecture arrêtée.');
+                updateOfflinePlayerControls();
+            });
+            document.getElementById('offline-player-rewind')?.addEventListener('click', () => seekOfflinePlayer(-10));
+            document.getElementById('offline-player-forward')?.addEventListener('click', () => seekOfflinePlayer(10));
+            document.getElementById('offline-player-seek')?.addEventListener('input', event => {
+                if (Number.isFinite(video.duration) && video.duration > 0) {
+                    video.currentTime = (Number(event.target.value) / 1000) * video.duration;
+                    updateOfflinePlayerControls();
+                }
+            });
+            document.getElementById('offline-player-volume')?.addEventListener('input', event => {
+                video.volume = Math.min(1, Math.max(0, Number(event.target.value)));
+                if (video.volume > 0) video.muted = false;
+                updateOfflinePlayerControls();
+            });
+            document.getElementById('offline-player-mute')?.addEventListener('click', () => {
+                video.muted = !video.muted;
+                updateOfflinePlayerControls();
+            });
+            document.getElementById('offline-player-fullscreen')?.addEventListener('click', async () => {
+                try {
+                    if (document.fullscreenElement) await document.exitFullscreen();
+                    else await panel.requestFullscreen();
+                } catch {
+                    showToast('Le plein écran est indisponible sur ce périphérique.');
+                }
+            });
+
+            ['play', 'pause', 'timeupdate', 'loadedmetadata', 'durationchange', 'volumechange', 'ended'].forEach(eventName => {
+                video.addEventListener(eventName, updateOfflinePlayerControls);
+            });
+            video.addEventListener('playing', () => setOfflinePlayerStatus('Lecture locale · fichier stocké sur ce PC.'));
+            video.addEventListener('waiting', () => setOfflinePlayerStatus('Lecture · chargement du tampon local…'));
+            video.addEventListener('ended', () => setOfflinePlayerStatus('Film terminé.'));
+            video.addEventListener('error', () => {
+                const code = video.error?.code;
+                setOfflinePlayerStatus(code === 4
+                    ? 'Format ou codec non pris en charge par le lecteur intégré. Le fichier reste dans votre bibliothèque.'
+                    : 'Impossible de lire ce fichier local. Vérifiez son intégrité.');
+            });
+
+            document.addEventListener('keydown', event => {
+                if (panel.classList.contains('hidden')) return;
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    closeOfflineInlinePlayer();
+                    return;
+                }
+                const target = event.target;
+                if (target instanceof HTMLElement &&
+                    (target.matches('input, textarea, select, button') || target.isContentEditable)) return;
+                if (event.code === 'Space' || event.key === ' ') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    void toggleOfflinePlayerPlayback();
+                } else if (event.key === 'ArrowLeft') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    seekOfflinePlayer(-10);
+                } else if (event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    seekOfflinePlayer(10);
+                }
+            });
+
+            const configuredVolume = Number(getTVSettings()?.videoVolume);
+            video.volume = Number.isFinite(configuredVolume)
+                ? Math.min(1, Math.max(0, configuredVolume / 100))
+                : 0.85;
+            offlinePlayerControlsInitialized = true;
+            updateOfflinePlayerControls();
+        }
+
         async function playOfflineDownload(id) {
             try {
-                await window.warisatDesktop.playOfflineDownload(id);
-                showToast('Lecture hors ligne démarrée.');
-                returnFromOfflinePage();
+                initializeOfflineInlinePlayer();
+                if (!window.warisatDesktop?.getOfflinePlaybackUrl) {
+                    throw new Error('Le lecteur intégré hors ligne est indisponible dans cette version.');
+                }
+                const item = offlineLibraryItems.find(entry => entry.id === id) || null;
+                const rawUrl = await window.warisatDesktop.getOfflinePlaybackUrl(id);
+                const playbackUrl = new URL(rawUrl);
+                if (playbackUrl.protocol !== 'http:' || playbackUrl.hostname !== '127.0.0.1') {
+                    throw new Error('L’adresse de lecture locale est invalide.');
+                }
+
+                closeOfflineDetails();
+                const panel = document.getElementById('offline-inline-player');
+                const video = document.getElementById('offline-inline-video');
+                if (!panel || !video) throw new Error('La zone de lecture intégrée est absente.');
+                activeOfflinePlaybackId = id;
+                const title = document.getElementById('offline-player-title');
+                if (title) title.textContent = offlineItemTitle(item || { title: 'Film hors ligne' });
+
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+                const poster = item?.backdropUrl || item?.posterUrl || '';
+                if (poster) video.poster = poster;
+                else video.removeAttribute('poster');
+                video.src = playbackUrl.href;
+                panel.classList.remove('hidden');
+                panel.classList.add('flex');
+                setOfflinePlayerStatus('Ouverture du fichier local…');
+                video.load();
+                updateOfflinePlayerControls();
+
+                try {
+                    await video.play();
+                    setOfflinePlayerStatus('Lecture locale · fichier stocké sur ce PC.');
+                    showToast('Lecture hors ligne démarrée.');
+                } catch (error) {
+                    if (error.name === 'NotAllowedError') {
+                        setOfflinePlayerStatus('Prêt à lire · appuyez sur Lecture.');
+                    } else {
+                        throw new Error('Ce format vidéo ou codec n’est pas pris en charge par le lecteur intégré.');
+                    }
+                }
             } catch (error) {
                 showToast(error.message || 'Impossible de lire cette vidéo hors ligne.');
+                setOfflinePlayerStatus(error.message || 'Lecture impossible.');
             }
         }
 
@@ -4674,6 +4929,7 @@
         // ==================== INITIALISATION PRINCIPALE ====================
         async function initWarisatTV() {
             initDesktopWindowControls();
+            initializeOfflineInlinePlayer();
             initializeRememberMe();
             initSupabaseBackend();
             void refreshOfflineAccessButton();

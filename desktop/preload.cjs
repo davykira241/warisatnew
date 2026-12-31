@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     listOfflineDownloads: () => ipcRenderer.invoke('offline:list'),
     cancelOfflineDownload: id => ipcRenderer.invoke('offline:cancel', id),
     deleteOfflineDownload: id => ipcRenderer.invoke('offline:delete', id),
+    getOfflinePlaybackUrl: id => ipcRenderer.invoke('offline:get-playback-url', id),
     playOfflineDownload: id => ipcRenderer.invoke('offline:play', id),
     commandMpv: command => ipcRenderer.invoke('mpv-command', command),
     getMpvStatus: () => ipcRenderer.invoke('mpv-status'),

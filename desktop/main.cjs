@@ -599,6 +599,16 @@ ipcMain.handle('offline:delete', async (event, id) => {
     return offlineDownloadManager?.deleteDownload(id) || { success: false };
 });
 
+ipcMain.handle('offline:get-playback-url', async (event, id) => {
+    assertTrustedFrame(event);
+    if (typeof id !== 'string' || id.length > 64 || !offlineDownloadManager) {
+        throw new Error('Téléchargement hors ligne indisponible.');
+    }
+    const access = await readOfflineEntitlement();
+    if (!access.allowed) throw new Error('L’accès hors ligne est expiré. Reconnectez WariSat pour vérifier votre abonnement.');
+    return offlineDownloadManager.getPlaybackUrl(id);
+});
+
 ipcMain.handle('offline:play', async (event, id) => {
     assertTrustedFrame(event);
     if (typeof id !== 'string' || id.length > 64 || !offlineDownloadManager) {

@@ -34,6 +34,8 @@ test('construit des arguments sûrs avec sélection audio/vidéo et mux MKV', ()
     assert.ok(args.includes('--no-config'));
     assert.ok(args.includes('--auto-select'));
     assert.ok(args.includes('--concurrent-download'));
+    const threadCountIndex = args.indexOf('--thread-count');
+    assert.equal(args[threadCountIndex + 1], '12');
     assert.ok(args.includes('--ffmpeg-binary-path'));
     assert.ok(args.includes('C:\\WariSat\\ffmpeg\\ffmpeg.exe'));
     assert.ok(args.includes('--mux-after-done'));
