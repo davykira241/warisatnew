@@ -100,3 +100,89 @@ test('downloads a direct video through the local media proxy and serves it offli
         await fs.rm(rootPath, { recursive: true, force: true });
     }
 });
+
+
+test('downloads an HLS VOD playlist and serves its rewritten local segments', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-hls-test-'));
+    const streamProxy = {
+        port: 43001,
+        sessions: new Map([
+            ['master', { url: 'https://cdn.example/master.m3u8' }],
+            ['media', { url: 'https://cdn.example/media.m3u8' }],
+            ['segment1', { url: 'https://cdn.example/segment-1.ts' }],
+            ['segment2', { url: 'https://cdn.example/segment-2.ts' }]
+        ])
+    };
+    const master = [
+        '#EXTM3U',
+        '#EXT-X-STREAM-INF:BANDWIDTH=1200000',
+        'http://127.0.0.1:43001/s/media'
+    ].join('\n');
+    const media = [
+        '#EXTM3U',
+        '#EXT-X-TARGETDURATION:4',
+        '#EXTINF:4,',
+        'http://127.0.0.1:43001/s/segment1',
+        '#EXTINF:4,',
+        'http://127.0.0.1:43001/s/segment2',
+        '#EXT-X-ENDLIST'
+    ].join('\n');
+    const segmentBytes = {
+        'http://127.0.0.1:43001/s/segment1': Buffer.from('segment-one'),
+        'http://127.0.0.1:43001/s/segment2': Buffer.from('segment-two')
+    };
+    const electronSession = {
+        async fetch(url) {
+            if (url === 'http://127.0.0.1:43001/s/master') {
+                return new Response(master, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+            }
+            if (url === 'http://127.0.0.1:43001/s/media') {
+                return new Response(media, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+            }
+            const bytes = segmentBytes[url];
+            if (bytes) {
+                return new Response(bytes, {
+                    status: 200,
+                    headers: { 'content-type': 'video/mp2t', 'content-length': String(bytes.length) }
+                });
+            }
+            throw new Error('Unexpected proxy request: ' + url);
+        }
+    };
+    const streamManager = {
+        streamProxy,
+        async prepareBrowserPlayback() {
+            return { url: 'http://127.0.0.1:43001/s/master', proxied: true };
+        }
+    };
+    const manager = new OfflineDownloadManager({ rootPath, electronSession, streamManager, maxBytes: 1024 });
+
+    try {
+        await manager.initialize();
+        const started = await manager.startDownload({
+            stream: { url: 'https://cdn.example/master.m3u8?sig=private', mimeType: 'application/vnd.apple.mpegurl' },
+            title: 'HLS de test'
+        });
+        let snapshot = manager.listDownloads();
+        for (let attempt = 0; attempt < 50 && snapshot.active.length; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            snapshot = manager.listDownloads();
+        }
+        assert.equal(snapshot.active.length, 0);
+        assert.equal(snapshot.items.length, 1);
+        assert.equal(snapshot.items[0].kind, 'hls');
+        const playlistResponse = await fetch(manager.getPlaybackUrl(started.id));
+        assert.equal(playlistResponse.status, 200);
+        const playlist = await playlistResponse.text();
+        assert.match(playlist, /#EXT-X-ENDLIST/);
+        assert.match(playlist, /segment-00001\.ts/);
+        assert.match(playlist, /segment-00002\.ts/);
+        const firstSegmentUrl = new URL('segment-00001.ts', manager.getPlaybackUrl(started.id));
+        const segmentResponse = await fetch(firstSegmentUrl);
+        assert.equal(segmentResponse.status, 200);
+        assert.deepEqual(Buffer.from(await segmentResponse.arrayBuffer()), Buffer.from('segment-one'));
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
