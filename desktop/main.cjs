@@ -234,16 +234,42 @@ async function startOfflineDownloadForStream(streamId, title, source = 'films') 
             (access.reason ? ' (' + access.reason + ').' : '.'));
     }
 
-    // Conserver temporairement la source complète côté processus principal.
-    // L'URL signée et les en-têtes ne sont jamais renvoyés au renderer ni écrits sur disque.
+    // Les URL signées restent dans le processus principal. L'IA compare les sources
+    // observées dans ce lecteur Films, puis le proxy vérifie chaque playlist candidate.
     const stream = filmDownloadSourceCache.get(streamId) || filmMonitor?.detector?.get(streamId);
     if (!stream) {
         throw new Error('La source Films a expiré ou a été actualisée. Relancez la vidéo pour la détecter à nouveau.');
     }
-    return offlineDownloadManager.startDownload({
-        stream,
+    if (!mediaAiEngine || typeof mediaAiEngine.planDownloadSources !== 'function') {
+        throw new Error('Le moteur IA local de sélection des sources est indisponible.');
+    }
+    const related = filmDownloadSourceCache.getRelatedCandidates(streamId);
+    const candidates = related.length ? related : [stream];
+    if (!candidates.some(candidate => candidate.id === streamId)) candidates.push(stream);
+    const inspected = await offlineDownloadManager.inspectDownloadSources(candidates);
+    const plan = mediaAiEngine.planDownloadSources(inspected);
+    const selected = candidates.find(candidate => candidate.id === plan.recommendedCandidateId);
+    if (!selected || !plan.recommendation) {
+        const protectedOnly = inspected.length > 0 && inspected.every(candidate =>
+            candidate.reasonCode === 'encrypted-or-protected'
+        );
+        throw new Error(protectedOnly
+            ? 'Les sources détectées sont chiffrées ou protégées. WariSat ne contourne pas ces protections.'
+            : 'Aucun fichier vidéo direct valide ni playlist VOD complète n’a été vérifié. Relancez le film puis réessayez.');
+    }
+    const started = await offlineDownloadManager.startDownload({
+        stream: selected,
         title: typeof title === 'string' ? title.slice(0, 120) : ''
     });
+    return {
+        ...started,
+        sourceSelection: {
+            strategy: plan.strategy,
+            message: plan.recommendation.message,
+            candidatesAnalyzed: inspected.length,
+            eligibleCandidates: plan.eligibleCount
+        }
+    };
 }
 
 function createWindow() {
