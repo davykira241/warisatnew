@@ -45,6 +45,8 @@ test('les fenêtres secondaires ne remplacent jamais le serveur Films, bloqueur 
     const moduleStub = { exports: {} };
     const fakeRequire = id => {
         if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === 'node:path') return path;
+        if (id === './film-download-assistant.cjs') return require(path.join(projectRoot, 'desktop/film-download-assistant.cjs'));
         if (id === './security/url-validator.cjs') return {
             normalizeHttpUrl: value => {
                 try {
@@ -128,6 +130,8 @@ test('le plein écran HTML du serveur Films est relayé à la fenêtre hôte', (
     const moduleStub = { exports: {} };
     const fakeRequire = id => {
         if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === 'node:path') return path;
+        if (id === './film-download-assistant.cjs') return require(path.join(projectRoot, 'desktop/film-download-assistant.cjs'));
         if (id === './security/url-validator.cjs') return {
             normalizeHttpUrl: value => {
                 try {
@@ -190,6 +194,8 @@ test('les erreurs ERR_ABORTED de navigations secondaires ne sont pas des pannes 
     const moduleStub = { exports: {} };
     const fakeRequire = id => {
         if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === 'node:path') return path;
+        if (id === './film-download-assistant.cjs') return require(path.join(projectRoot, 'desktop/film-download-assistant.cjs'));
         if (id === './security/url-validator.cjs') return {
             normalizeHttpUrl: value => {
                 try {
@@ -245,4 +251,126 @@ test('les commandes WebContentsView sont exposées par preload et enregistrées 
         assert.ok(preload.includes(method + ':'), 'Preload doit exposer ' + method + '.');
         assert.ok(main.includes('ipcMain.handle(\'' + channel + '\''), 'Main doit gérer ' + channel + '.');
     }
+});
+
+
+test('l’assistant de téléchargement Films est une vue native isolée au-dessus du serveur', async () => {
+    const { EventEmitter } = require('node:events');
+    const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    const moduleStub = { exports: {} };
+    const sentMessages = [];
+    let createdOptions = null;
+    let createdFile = '';
+    let addedViews = [];
+
+    class FakeWebContentsView {
+        constructor(options) {
+            createdOptions = options;
+            this.visible = false;
+            this.bounds = null;
+            this.webContents = new EventEmitter();
+            this.webContents.isDestroyed = () => false;
+            this.webContents.setBackgroundColor = () => {};
+            this.webContents.send = (...args) => sentMessages.push(args);
+            this.webContents.loadFile = async filePath => {
+                createdFile = filePath;
+                queueMicrotask(() => this.webContents.emit('did-finish-load'));
+            };
+            this.webContents.destroy = () => this.webContents.emit('destroyed');
+        }
+        setBounds(bounds) { this.bounds = bounds; }
+        setVisible(visible) { this.visible = visible; }
+    }
+
+    const fakeRequire = id => {
+        if (id === 'electron') return { WebContentsView: FakeWebContentsView };
+        if (id === 'node:path') return path;
+        if (id === './film-download-assistant.cjs') return require(path.join(projectRoot, 'desktop/film-download-assistant.cjs'));
+        if (id === './security/url-validator.cjs') return {
+            normalizeHttpUrl: value => {
+                try {
+                    const url = new URL(value);
+                    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+                } catch {
+                    return null;
+                }
+            }
+        };
+        throw new Error('Module inattendu dans le test : ' + id);
+    };
+
+    vm.runInNewContext(source, {
+        module: moduleStub,
+        exports: moduleStub.exports,
+        require: fakeRequire,
+        console,
+        setImmediate,
+        queueMicrotask,
+        URL
+    });
+
+    const requested = [];
+    const hostWindow = new EventEmitter();
+    hostWindow.isDestroyed = () => false;
+    hostWindow.getContentSize = () => [1280, 800];
+    hostWindow.contentView = {
+        addChildView: view => addedViews.push(view),
+        removeChildView: view => { addedViews = addedViews.filter(item => item !== view); }
+    };
+    const { FilmViewManager } = moduleStub.exports;
+    const manager = new FilmViewManager({
+        getWindow: () => hostWindow,
+        partition: 'persist:test',
+        onDownloadRequested: async request => {
+            requested.push(request);
+            return { id: 'download-1', title: request.title };
+        }
+    });
+    manager.visible = true;
+
+    assert.equal(manager.showDownloadAssistant({
+        id: 'stream-1',
+        url: 'https://cdn.example/Movie.mp4?sig=private',
+        title: 'Movie',
+        type: 'mp4',
+        pageOrigin: 'https://films.example'
+    }), true);
+
+    for (let attempt = 0; attempt < 10 && !manager.downloadOverlayReady; attempt += 1) {
+        await new Promise(resolve => setImmediate(resolve));
+    }
+
+    const overlay = manager.downloadOverlayView;
+    assert.ok(overlay);
+    assert.equal(manager.downloadOverlayReady, true);
+    assert.equal(addedViews.length, 1);
+    assert.equal(createdOptions.webPreferences.contextIsolation, true);
+    assert.equal(createdOptions.webPreferences.nodeIntegration, false);
+    assert.equal(createdOptions.webPreferences.sandbox, true);
+    assert.ok(createdOptions.webPreferences.preload.endsWith('film-download-overlay-preload.cjs'));
+    assert.ok(createdFile.endsWith('film-download-overlay.html'));
+    assert.equal(overlay.visible, true);
+    assert.ok(overlay.bounds.x > 900);
+    assert.equal(sentMessages[0][0], 'film-download-overlay:media');
+    assert.equal(sentMessages[0][1].title, 'Movie');
+    assert.equal(JSON.stringify(sentMessages[0]).includes('sig=private'), false);
+
+    const token = manager.activeDownloadPrompt.token;
+    const started = await manager.requestDownload(token, 'Film local');
+    assert.deepEqual(started, { id: 'download-1', title: 'Film local' });
+    assert.equal(requested.length, 1);
+    assert.equal(requested[0].streamId, 'stream-1');
+    assert.equal(manager.updateDownloadProgress({
+        id: 'download-1',
+        state: 'downloading',
+        downloadedBytes: 1024,
+        totalBytes: 2048
+    }), true);
+    assert.equal(sentMessages.at(-1)[0], 'film-download-overlay:progress');
+    assert.equal(sentMessages.at(-1)[1].token, token);
+    await assert.rejects(manager.requestDownload(token, 'second attempt'), /n’est plus disponible/);
+
+    manager.destroy();
+    assert.equal(manager.downloadOverlayView, null);
+    assert.equal(addedViews.length, 0);
 });
