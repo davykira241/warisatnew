@@ -243,7 +243,6 @@ class N_m3u8DlRunner {
         const filePath = path.join(outputDirectory, selected);
         const probe = await runProcess(this.ffprobePath, [
             '-v', 'error',
-            '-select_streams', 'v:0',
             '-show_entries', 'stream=codec_type',
             '-of', 'csv=p=0',
             filePath
@@ -253,9 +252,11 @@ class N_m3u8DlRunner {
             platform: this.platform,
             cwd: outputDirectory
         });
-
-        if (probe.code !== 0 || !probe.stdout.split(/\r?\n/).some(line => line.trim().toLowerCase() === 'video')) {
-            throw new Error('Cette source est probablement une piste audio seule ou une variante incomplète. Sélectionnez la playlist principale qui réunit les pistes vidéo et audio.');
+        const streamTypes = new Set(
+            probe.stdout.split(/\r?\n/).map(line => line.trim().toLowerCase()).filter(Boolean)
+        );
+        if (probe.code !== 0 || !streamTypes.has('video') || !streamTypes.has('audio')) {
+            throw new Error('Cette source ne contient pas un film complet avec piste vidéo et audio (piste audio seule ou variante vidéo isolée). Sélectionnez la playlist principale qui réunit les deux pistes.');
         }
 
         const stat = await fs.stat(filePath);

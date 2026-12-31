@@ -67,7 +67,7 @@ test('runs the HLS engine, verifies a video stream and returns the muxed file', 
                 child.stdout.end('Mux completed\n');
                 child.stderr.end();
             } else {
-                child.stdout.end('video\n');
+                child.stdout.end('video\naudio\n');
                 child.stderr.end();
             }
             child.emit('close', 0, null);
@@ -96,7 +96,7 @@ test('runs the HLS engine, verifies a video stream and returns the muxed file', 
     }
 });
 
-test('refuses an audio-only playlist output', async () => {
+test('refuses HLS outputs without both a video and an audio track', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-nre-audio-only-'));
     const executablePath = path.join(root, 'N_m3u8DL-RE.exe');
     const ffmpegPath = path.join(root, 'ffmpeg.exe');
@@ -142,9 +142,42 @@ test('refuses an audio-only playlist output', async () => {
                 outputDirectory: path.join(root, 'output'),
                 temporaryDirectory: path.join(root, 'temporary')
             }),
-            /piste audio seule/
+            /piste vidéo et audio/
         );
         assert.equal(calls, 1);
+
+        const videoOnlyRunner = new N_m3u8DlRunner({
+            executablePath,
+            ffmpegPath,
+            ffprobePath,
+            spawnImpl: (executable, args) => {
+                const child = new EventEmitter();
+                child.stdout = new PassThrough();
+                child.stderr = new PassThrough();
+                child.kill = () => {};
+                queueMicrotask(async () => {
+                    if (path.basename(executable).toLowerCase() === 'n_m3u8dl-re.exe') {
+                        const saveDirectory = args[args.indexOf('--save-dir') + 1];
+                        await fs.writeFile(path.join(saveDirectory, 'video.mkv'), Buffer.from('fake-video'));
+                        child.stdout.end();
+                    } else {
+                        child.stdout.end('video\\n');
+                    }
+                    child.stderr.end();
+                    child.emit('close', 0, null);
+                });
+                return child;
+            },
+            platform: 'win32'
+        });
+        await assert.rejects(
+            videoOnlyRunner.download({
+                url: localManifest,
+                outputDirectory: path.join(root, 'video-only-output'),
+                temporaryDirectory: path.join(root, 'video-only-temporary')
+            }),
+            /piste vidéo et audio/
+        );
     } finally {
         await fs.rm(root, { recursive: true, force: true });
     }
