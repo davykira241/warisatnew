@@ -18,6 +18,8 @@ Les flux HLS en direct, les variantes avec pistes audio ou sous-titres séparés
 
 Deux téléchargements peuvent être actifs simultanément. La limite est de 20 Go par téléchargement. Les téléchargements incomplets sont supprimés au redémarrage.
 
+Après une connexion réussie avec un abonnement actif, WariSat conserve une autorisation locale chiffrée. Elle permet de rouvrir la bibliothèque au démarrage sans réseau pendant 24 heures maximum, et jamais au-delà de l’expiration de l’abonnement. Une vérification en ligne réussie renouvelle cette fenêtre ; une déconnexion manuelle ou une suspension connue du compte la supprime. Une révocation à distance ne peut être connue qu’au retour du réseau.
+
 ## Confidentialité et sécurité
 
 - Les URL signées, cookies et en-têtes d’authentification ne sont pas enregistrés dans l’index local.
