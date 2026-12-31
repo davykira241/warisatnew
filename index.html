@@ -2904,7 +2904,8 @@
                     plan: context.plan,
                     engine,
                     success,
-                    failureCategory
+                    failureCategory,
+                    startupMs: Number.isFinite(context.startedAt) ? Math.max(0, Math.round(performance.now() - context.startedAt)) : undefined
                 });
             } catch (error) {
                 console.warn('Enregistrement local de l’expérience média impossible :', error.message);
@@ -2977,11 +2978,13 @@
                         url,
                         plan,
                         engine: 'mpv',
+                        startedAt: performance.now(),
                         fallbackAttempted: false,
                         recordedEngines: new Set()
                     };
                 } else if (keepContext && activeMediaPlayback) {
                     activeMediaPlayback.engine = 'mpv';
+                    activeMediaPlayback.startedAt = performance.now();
                 } else if (!keepContext) {
                     activeMediaPlayback = null;
                 }
@@ -3179,7 +3182,10 @@
             video.load();
             video.classList.remove('hidden');
             video.volume = getTVSettings().videoVolume / 100;
-            if (activeMediaPlayback) activeMediaPlayback.engine = 'browser';
+            if (activeMediaPlayback) {
+                activeMediaPlayback.engine = 'browser';
+                activeMediaPlayback.startedAt = performance.now();
+            }
 
             video.onerror = () => {
                 const mediaErrorCode = video.error?.code;
