@@ -99,7 +99,7 @@ class DevtoolsMonitor {
                 trackerKey: `${sessionId || 'root'}:${params.requestId}`
             });
             const candidate = this.requests.classify(entry);
-            if (entry?.blockedReason) {
+            if (entry?.blockedReason && isDownloadableMedia(candidate)) {
                 this.detector.consider(entry, candidate);
             } else if (
                 entry &&
@@ -119,7 +119,8 @@ class DevtoolsMonitor {
                 ...params,
                 trackerKey: `${sessionId || 'root'}:${params.requestId}`
             });
-            if (entry) this.detector.consider(entry, this.requests.classify(entry));
+            const candidate = this.requests.classify(entry);
+            if (entry && isDownloadableMedia(candidate)) this.detector.consider(entry, candidate);
         }
     }
 
@@ -129,7 +130,7 @@ class DevtoolsMonitor {
             mimeType: '',
             resourceType: ''
         });
-        if (!candidate) return null;
+        if (!isDownloadableMedia(candidate)) return null;
         return this.detector.offer({
             url: value,
             pageUrl: this.webContents.getURL(),
