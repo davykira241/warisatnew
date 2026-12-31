@@ -15,6 +15,7 @@ const { AdblockManager } = require('./adblock/adblock-manager.cjs');
 const { StreamProxy } = require('./streaming/stream-proxy.cjs');
 const { VpnManager } = require('./vpn/vpn-manager.cjs');
 const { FilmViewManager } = require('./film-view-manager.cjs');
+const { MediaAiEngine, classifyFailure } = require('./media-ai/media-ai-engine.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
 
@@ -53,6 +54,7 @@ let vpnManager;
 let tabManager;
 let navigationManager;
 let filmViewManager;
+let mediaAiEngine;
 
 
 function dispatchWarisatAuthDeepLink() {
@@ -310,6 +312,49 @@ ipcMain.handle('mpv-status', event => {
     return { playing: Boolean(mpvManager.current) };
 });
 
+ipcMain.handle('media-ai:plan', (event, input) => {
+    assertTrustedFrame(event);
+    if (!mediaAiEngine || !input || typeof input !== 'object') {
+        throw new Error('Le moteur média IA est indisponible.');
+    }
+    return mediaAiEngine.planPlayback({
+        url: input.url,
+        mimeType: typeof input.mimeType === 'string' ? input.mimeType.slice(0, 160) : '',
+        resourceType: typeof input.resourceType === 'string' ? input.resourceType.slice(0, 80) : '',
+        headers: input.headers && typeof input.headers === 'object' ? input.headers : {}
+    });
+});
+
+ipcMain.handle('media-ai:record-outcome', async (event, input) => {
+    assertTrustedFrame(event);
+    if (!mediaAiEngine || !input || typeof input !== 'object') {
+        throw new Error('Le moteur média IA est indisponible.');
+    }
+    return mediaAiEngine.recordOutcome({
+        plan: input.plan,
+        engine: input.engine,
+        success: input.success,
+        failureCategory: input.failureCategory
+    });
+});
+
+ipcMain.handle('media-ai:should-fallback', (event, input) => {
+    assertTrustedFrame(event);
+    if (!mediaAiEngine || !input || typeof input !== 'object') return false;
+    return mediaAiEngine.shouldFallback(input);
+});
+
+ipcMain.handle('media-ai:classify-failure', (event, input) => {
+    assertTrustedFrame(event);
+    if (!input || typeof input !== 'object') return 'unknown';
+    return classifyFailure({ code: input.code, message: input.message });
+});
+
+ipcMain.handle('media-ai:get-status', event => {
+    assertTrustedFrame(event);
+    return mediaAiEngine?.getStatus() || { enabled: false, mode: 'unavailable' };
+});
+
 ipcMain.handle('adblock:get-status', event => {
     assertTrustedFrame(event);
     return adBlockManager.getStatus();
@@ -439,6 +484,15 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         app.setAsDefaultProtocolClient('warisat');
     }
     const browserSession = session.fromPartition(browserPartition, { cache: true });
+    mediaAiEngine = new MediaAiEngine({
+        storagePath: path.join(app.getPath('userData'), 'media-ai-profile.json')
+    });
+    try {
+        await mediaAiEngine.initialize();
+    } catch (error) {
+        console.error('Initialisation du moteur média IA impossible :', error.message);
+        mediaAiEngine = null;
+    }
     browserSession.setPermissionRequestHandler((_webContents, permission, callback) => {
         const allowed = ['fullscreen', 'videoCapture', 'audioCapture'].includes(permission);
         callback(Boolean(allowed));
