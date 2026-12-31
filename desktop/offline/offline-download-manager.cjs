@@ -250,7 +250,9 @@ class OfflineDownloadManager {
             .map(record => ({
                 ...record,
                 posterUrl: record.posterFile ? this.getCoverUrl(record.id, 'poster') : (record.metadata?.posterUrl || ''),
-                backdropUrl: record.backdropFile ? this.getCoverUrl(record.id, 'backdrop') : (record.metadata?.backdropUrl || '')
+                backdropUrl: record.backdropFile ? this.getCoverUrl(record.id, 'backdrop') : (record.metadata?.backdropUrl || ''),
+                posterOffline: Boolean(record.posterFile),
+                backdropOffline: Boolean(record.backdropFile)
             }));
         const active = Array.from(this.jobs.values()).map(job => ({
             id: job.id, title: job.title, kind: job.kind, source: job.external ? 'site' : 'warisat',
@@ -380,7 +382,9 @@ class OfflineDownloadManager {
         const updated = {
             ...record,
             posterUrl: record.posterFile ? this.getCoverUrl(record.id, 'poster') : (record.metadata?.posterUrl || ''),
-            backdropUrl: record.backdropFile ? this.getCoverUrl(record.id, 'backdrop') : (record.metadata?.backdropUrl || '')
+            backdropUrl: record.backdropFile ? this.getCoverUrl(record.id, 'backdrop') : (record.metadata?.backdropUrl || ''),
+            posterOffline: Boolean(record.posterFile),
+            backdropOffline: Boolean(record.backdropFile)
         };
         try { this.onMetadataUpdated(updated); } catch {}
         return { success: true, item: updated };
