@@ -474,6 +474,29 @@ ipcMain.handle('offline:start-download', async (event, streamId, title, source =
     return startOfflineDownloadForStream(streamId, title, source);
 });
 
+ipcMain.handle('film-download-overlay:start', async (event, token, title) => {
+    const overlayContents = filmViewManager?.downloadOverlayView?.webContents;
+    if (!overlayContents || event.sender !== overlayContents) {
+        throw new Error('Demande de téléchargement refusée.');
+    }
+    if (typeof token !== 'string' || token.length > 64 || typeof title !== 'string' || title.length > 120) {
+        throw new Error('Paramètres de téléchargement invalides.');
+    }
+    return filmViewManager.requestDownload(token, title);
+});
+
+ipcMain.on('film-download-overlay:expanded', (event, expanded) => {
+    const overlayContents = filmViewManager?.downloadOverlayView?.webContents;
+    if (!overlayContents || event.sender !== overlayContents) return;
+    filmViewManager.setDownloadOverlayExpanded(Boolean(expanded));
+});
+
+ipcMain.on('film-download-overlay:hide', event => {
+    const overlayContents = filmViewManager?.downloadOverlayView?.webContents;
+    if (!overlayContents || event.sender !== overlayContents) return;
+    filmViewManager.hideDownloadAssistant();
+});
+
 ipcMain.handle('offline:list', event => {
     assertTrustedFrame(event);
     if (!offlineDownloadManager) return { items: [], active: [] };
