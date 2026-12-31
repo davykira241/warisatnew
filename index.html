@@ -3187,13 +3187,39 @@
                 activeMediaPlayback.startedAt = performance.now();
             }
 
+            const isHlsUrl = /\.m3u8(?:$|[?#])/i.test(url);
+            let browserUrl = url;
+            if (window.warisatDesktop?.prepareBrowserMediaUrl) {
+                try {
+                    const prepared = await window.warisatDesktop.prepareBrowserMediaUrl({
+                        url,
+                        mimeType: isHlsUrl ? 'application/vnd.apple.mpegurl' : '',
+                        forceProxy: false
+                    });
+                    if (!prepared || typeof prepared.url !== 'string' ||
+                        !['http:', 'https:'].includes(new URL(prepared.url).protocol)) {
+                        throw new Error('Le proxy n’a pas préparé une adresse de lecture valide.');
+                    }
+                    browserUrl = prepared.url;
+                    if (activeMediaPlayback) activeMediaPlayback.browserUrl = browserUrl;
+                    const aiStatus = document.getElementById('media-ai-status');
+                    if (aiStatus && prepared.proxied) {
+                        aiStatus.textContent = 'IA Média : flux sécurisé via le proxy local (en-têtes, cookies et segments HLS).';
+                    }
+                } catch (error) {
+                    console.warn('Préparation proxy navigateur impossible :', error);
+                    if (statusElement) statusElement.textContent = 'Le proxy local ne peut pas préparer ce flux ; tentative du lecteur MPV…';
+                    await handleMediaPlaybackFailure('browser', 'proxy', statusElement);
+                    return false;
+                }
+            }
+
             video.onerror = () => {
                 const mediaErrorCode = video.error?.code;
                 const category = mediaErrorCode === 4 ? 'format' : 'network';
                 void handleMediaPlaybackFailure('browser', category, statusElement);
             };
 
-            const isHlsUrl = /\.m3u8(?:$|[?#])/i.test(url);
             if (isHlsUrl && window.Hls?.isSupported()) {
                 hlsPlayer = new Hls({
                     enableWorker: true,
@@ -3207,7 +3233,7 @@
                     const category = data.type === window.Hls.ErrorTypes?.MEDIA_ERROR ? 'format' : 'network';
                     void handleMediaPlaybackFailure('browser', category, statusElement);
                 });
-                hlsPlayer.loadSource(url);
+                hlsPlayer.loadSource(browserUrl);
                 hlsPlayer.attachMedia(video);
                 if (statusElement) statusElement.textContent = fallback
                     ? 'Essai du secours HLS.js…'
@@ -3220,7 +3246,7 @@
                 return false;
             }
 
-            video.src = url;
+            video.src = browserUrl;
             return startBrowserVideo(video, statusElement);
         }
 
