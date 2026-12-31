@@ -3191,7 +3191,9 @@
             try {
                 let access = await window.warisatDesktop.getOfflineAccess();
                 if (!access?.allowed && currentSession && isSessionValid() && !currentSession.isAdmin) {
-                    access = await saveOfflineAccessSnapshot(currentSession);
+                    // La grâce hors ligne ne peut être renouvelée qu’après une vérification Supabase réussie.
+                    await checkSubscriptionAccess();
+                    access = await window.warisatDesktop.getOfflineAccess();
                 }
                 if (!access?.allowed) {
                     throw new Error('Téléchargement bloqué : abonnement actif et validation locale sécurisée requis' +
@@ -3255,9 +3257,8 @@
                     currentSession && isSessionValid() &&
                     currentSession.isAdmin !== true && currentSession.blocked !== true
                 );
-                if (!access?.allowed && onlineSessionIsValid) {
-                    access = await saveOfflineAccessSnapshot(currentSession);
-                }
+                // Une session locale valide peut consulter la page, mais ne renouvelle
+                // jamais à elle seule la période de grâce hors ligne.
                 if (!access?.allowed && !onlineSessionIsValid) {
                     await refreshOfflineAccessButton();
                     const message = 'L’accès hors ligne n’est plus valide. Connectez-vous à Internet pour vérifier votre abonnement.';
@@ -3281,7 +3282,7 @@
                 await refreshOfflineLibrary();
                 if (!access?.allowed && onlineSessionIsValid) {
                     const status = document.getElementById('offline-library-status');
-                    if (status) status.textContent = 'Session active : la bibliothèque est ouverte. Le stockage sécurisé doit être réinitialisé avant tout nouveau téléchargement.';
+                    if (status) status.textContent = 'Bibliothèque ouverte. Pour télécharger ou lire un fichier, vérifiez votre abonnement en ligne afin de renouveler l’autorisation sécurisée.';
                 }
             } catch (error) {
                 showToast(error.message || 'La page Téléchargements est indisponible.');
