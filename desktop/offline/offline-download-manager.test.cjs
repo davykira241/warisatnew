@@ -235,7 +235,7 @@ test('rejects HLS downloads when the bundled engine is unavailable', async () =>
 
 test('streams live progress notifications while receiving a large direct video', async () => {
     const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-progress-test-'));
-    const payload = Buffer.alloc(600 * 1024, 0x61);
+    const payload = Buffer.alloc(3 * 1024 * 1024, 0x61);
     const progressEvents = [];
     let segmentIndex = 0;
     const streamProxy = { port: 43002 };
@@ -245,11 +245,14 @@ test('streams live progress notifications while receiving a large direct video',
             return { url: 'http://127.0.0.1:43002/s/progress-token', proxied: true };
         }
     };
-    const chunks = [
-        payload.subarray(0, 180 * 1024),
-        payload.subarray(180 * 1024, 360 * 1024),
-        payload.subarray(360 * 1024)
-    ];
+    const chunkSize = 180 * 1024;
+    const chunks = Array.from(
+        { length: Math.ceil(payload.length / chunkSize) },
+        (_, index) => payload.subarray(
+            index * chunkSize,
+            Math.min(payload.length, (index + 1) * chunkSize)
+        )
+    );
     const electronSession = {
         async fetch() {
             const body = new ReadableStream({
@@ -292,7 +295,7 @@ test('streams live progress notifications while receiving a large direct video',
         assert.equal(snapshot.items[0].size, payload.length);
         assert.ok(progressEvents.some(progress =>
             progress.state === 'downloading' &&
-            progress.downloadedBytes >= 256 * 1024 &&
+            progress.downloadedBytes >= 1024 * 1024 &&
             progress.downloadedBytes < payload.length
         ));
         assert.ok(progressEvents.some(progress =>
