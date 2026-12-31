@@ -15,6 +15,7 @@ const PROFILE_VERSION = 1;
 const BROWSER_EXTENSIONS = new Set([
     'mp4', 'm4v', 'webm', 'ogv', 'mp3', 'm4a', 'aac', 'oga', 'ogg', 'wav'
 ]);
+const PROXY_COMPATIBLE_HEADERS = new Set(['origin', 'referer', 'user-agent']);
 const MPV_PREFERRED_EXTENSIONS = new Set([
     'mkv', 'avi', 'flv', 'ts', 'm2ts', 'mts', 'vob', 'mpeg', 'mpg',
     'wmv', 'asf', 'ac3', 'dts', 'mka'
@@ -166,12 +167,17 @@ class MediaAiEngine {
         const extension = getExtension(url);
         const mediaKind = classifyMedia(url, mimeType);
         const customHeaders = hasCustomHeaders(headers);
+        const proxyHeadersRequired = customHeaders && Object.entries(headers).every(([name, value]) =>
+            PROXY_COMPATIBLE_HEADERS.has(String(name).toLowerCase()) &&
+            typeof value === 'string' && value.trim().length > 0
+        );
+        const unsupportedHeadersRequired = customHeaders && !proxyHeadersRequired;
         const mime = String(mimeType || '').toLowerCase().split(';')[0].trim();
         const browserMimeSupported = [
             'video/mp4', 'video/webm', 'video/ogg',
             'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/wav'
         ].includes(mime);
-        const browserSupported = !customHeaders && (
+        const browserSupported = (!customHeaders || proxyHeadersRequired) && (
             mediaKind === 'hls' ||
             browserMimeSupported ||
             (mediaKind === 'audio' && BROWSER_EXTENSIONS.has(extension)) ||
@@ -190,9 +196,9 @@ class MediaAiEngine {
             primaryEngine = 'mpv';
             reason = 'native-decoder-or-transport-required';
         }
-        if (customHeaders) {
+        if (unsupportedHeadersRequired) {
             primaryEngine = 'mpv';
-            reason = 'custom-http-headers-required';
+            reason = 'unsupported-http-headers-required';
         }
 
         const fallbackEngine = browserSupported ? (primaryEngine === 'mpv' ? 'browser' : 'mpv') : (primaryEngine === 'browser' ? 'mpv' : null);
@@ -214,7 +220,8 @@ class MediaAiEngine {
             reason,
             profileKey,
             canFallback: Boolean(fallbackEngine),
-            customHeadersRequired: customHeaders,
+            customHeadersRequired: unsupportedHeadersRequired,
+            proxyHeadersRequired,
             learnedPreference,
             localSamples: profile.mpv.attempts + profile.browser.attempts
         });
