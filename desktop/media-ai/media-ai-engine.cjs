@@ -52,14 +52,14 @@ function classifyFailure(error) {
     const message = String(error?.message || error?.text || error || '').toLowerCase();
     const value = code + ' ' + message;
 
-    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|http\s*(4\d\d|5\d\d)|status\s*(401|403|404|429|5\d\d)|econn|enotfound|enoent|tls|certificate/.test(value)) {
+    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|http\s*(4\d\d|5\d\d)|status\s*(401|403|404|429|5\d\d)|econn|enotfound|tls|certificate/.test(value)) {
         if (/401|403|unauthori[sz]ed|forbidden|authentication|cookie|token/.test(value)) return 'authentication';
         return 'network';
     }
     if (/unsupported|not supported|no decoder|decoder|codec|demux|invalid data|unknown format|could not find codec|failed to open.*stream|media_err_src_not_supported/.test(value)) {
         return 'format';
     }
-    if (/crash|crashed|render-process-gone|child process.*gone|segmentation fault/.test(value)) return 'crash';
+    if (/crash|crashed|render-process-gone|child process.*gone|segmentation fault|enoent|spawn|no such file or directory/.test(value)) return 'crash';
     if (/abort|cancelled|canceled|user stopped/.test(value)) return 'cancelled';
     return 'unknown';
 }
