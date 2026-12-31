@@ -186,3 +186,75 @@ test('downloads an HLS VOD playlist and serves its rewritten local segments', as
         await fs.rm(rootPath, { recursive: true, force: true });
     }
 });
+
+
+test('streams live progress notifications while receiving a large direct video', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-progress-test-'));
+    const payload = Buffer.alloc(600 * 1024, 0x61);
+    const progressEvents = [];
+    let segmentIndex = 0;
+    const streamProxy = { port: 43002 };
+    const streamManager = {
+        streamProxy,
+        async prepareBrowserPlayback() {
+            return { url: 'http://127.0.0.1:43002/s/progress-token', proxied: true };
+        }
+    };
+    const chunks = [
+        payload.subarray(0, 180 * 1024),
+        payload.subarray(180 * 1024, 360 * 1024),
+        payload.subarray(360 * 1024)
+    ];
+    const electronSession = {
+        async fetch() {
+            const body = new ReadableStream({
+                async pull(controller) {
+                    await new Promise(resolve => setImmediate(resolve));
+                    if (segmentIndex < chunks.length) {
+                        controller.enqueue(new Uint8Array(chunks[segmentIndex++]));
+                    } else {
+                        controller.close();
+                    }
+                }
+            });
+            return new Response(body, {
+                status: 200,
+                headers: { 'content-type': 'video/mp4', 'content-length': String(payload.length) }
+            });
+        }
+    };
+    const manager = new OfflineDownloadManager({
+        rootPath,
+        electronSession,
+        streamManager,
+        maxBytes: 1024 * 1024,
+        onProgress: progress => progressEvents.push(progress)
+    });
+
+    try {
+        await manager.initialize();
+        const started = await manager.startDownload({
+            stream: { url: 'https://cdn.example/long-video.mp4', mimeType: 'video/mp4' },
+            title: 'Longue vidéo'
+        });
+        let snapshot = manager.listDownloads();
+        for (let attempt = 0; attempt < 100 && snapshot.active.length; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            snapshot = manager.listDownloads();
+        }
+        assert.equal(snapshot.active.length, 0);
+        assert.equal(snapshot.items.length, 1);
+        assert.equal(snapshot.items[0].size, payload.length);
+        assert.ok(progressEvents.some(progress =>
+            progress.state === 'downloading' &&
+            progress.downloadedBytes >= 256 * 1024 &&
+            progress.downloadedBytes < payload.length
+        ));
+        assert.ok(progressEvents.some(progress =>
+            progress.state === 'completed' && progress.id === started.id
+        ));
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
