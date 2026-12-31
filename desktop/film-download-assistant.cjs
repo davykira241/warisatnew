@@ -54,8 +54,8 @@ function buildDownloadAssistantScript({ token, title, type }) {
         type: String(type || 'vidéo').slice(0, 30)
     });
 
-    return \`(() => {
-        const data = \${payload};
+    return `(() => {
+        const data = ${payload};
         if (!document.documentElement) return false;
         let host = document.getElementById('__warisat_download_assistant');
         if (!host) {
@@ -111,7 +111,7 @@ function buildDownloadAssistantScript({ token, title, type }) {
             window.setTimeout(() => { action.disabled = false; }, 1200);
         });
         return true;
-    })();\`;
+    })();`;
 }
 
 function buildDownloadAssistantUpdateScript({ token, state, message, downloadedBytes = 0, totalBytes = 0 }) {
@@ -122,8 +122,8 @@ function buildDownloadAssistantUpdateScript({ token, state, message, downloadedB
         downloadedBytes: Math.max(0, Number(downloadedBytes) || 0),
         totalBytes: Math.max(0, Number(totalBytes) || 0)
     });
-    return \`(() => {
-        const data = \${payload};
+    return `(() => {
+        const data = ${payload};
         const host = document.getElementById('__warisat_download_assistant');
         if (!host || host.dataset.requestToken !== data.token || !host.shadowRoot) return false;
         const root = host.shadowRoot;
@@ -147,7 +147,7 @@ function buildDownloadAssistantUpdateScript({ token, state, message, downloadedB
             fill.style.width = Math.min(100, data.downloadedBytes / data.totalBytes * 100) + '%';
         }
         return true;
-    })();\`;
+    })();`;
 }
 
 module.exports = {
