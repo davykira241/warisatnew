@@ -54,6 +54,9 @@ class StreamManager {
 
         const proxyInput = { url, headers, cookies };
         if (Number.isFinite(options.sessionTtlMs)) proxyInput.ttlMs = options.sessionTtlMs;
+        if (typeof options.transferId === 'string' && /^[a-f0-9-]{36}$/i.test(options.transferId)) {
+            proxyInput.transferId = options.transferId;
+        }
         const proxiedUrl = this.streamProxy.createStreamUrl(proxyInput);
         if (typeof proxiedUrl !== 'string' || !proxiedUrl.startsWith('http://127.0.0.1:')) {
             throw new Error('Le proxy média n’a pas fourni une URL locale valide.');

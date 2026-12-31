@@ -9,9 +9,10 @@
     "prepare:mpv": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-mpv.ps1",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
-    "dist:win64": "npm run prepare:mpv && electron-builder --win nsis --x64 --publish never",
+    "dist:win64": "npm run prepare:mpv && npm run prepare:hls-downloader && electron-builder --win nsis --x64 --publish never",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "prepare:hls-downloader": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-hls-downloader.ps1"
   },
   "devDependencies": {
     "electron": "^45.6.0",
@@ -46,6 +47,10 @@
         {
           "from": "build/mpv/win-x64",
           "to": "mpv"
+        },
+        {
+          "from": "build/hls-downloader/win-x64",
+          "to": "hls-downloader"
         },
         {
           "from": "scripts/warisat-vpn-helper.ps1",

@@ -9,8 +9,6 @@ const { classifyMediaResource } = require('../network/stream-classifier.cjs');
 const { normalizeHttpUrl } = require('../security/url-validator.cjs');
 
 const DEFAULT_MAX_BYTES = 20 * 1024 * 1024 * 1024;
-const MAX_PLAYLIST_BYTES = 2 * 1024 * 1024;
-const MAX_SEGMENTS = 12000;
 const MAX_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 function sanitizeTitle(value, fallback = 'Vidéo WariSat') {
@@ -68,74 +66,8 @@ function mimeTypeForFile(filePath) {
     })[extension] || 'application/octet-stream';
 }
 
-function extensionForHlsResource(contentType, isInit = false, sourceUrl = '') {
-    const mime = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
-    if (mime === 'video/mp2t' || mime === 'video/mpeg') return 'ts';
-    if (mime === 'video/iso.segment' || mime === 'video/mp4' || mime === 'audio/mp4' || mime === 'application/mp4') {
-        return isInit ? 'mp4' : 'm4s';
-    }
-    if (mime === 'audio/aac' || mime === 'audio/aacp') return 'aac';
-    if (mime === 'audio/mpeg') return 'mp3';
-    if (mime === 'video/webm') return 'webm';
-    try {
-        const sourceExtension = path.extname(new URL(sourceUrl).pathname).slice(1).toLowerCase();
-        if (['ts', 'm4s', 'mp4', 'aac', 'mp3', 'webm'].includes(sourceExtension)) return sourceExtension;
-    } catch {}
-    return 'bin';
-}
-
-function parseHlsPlaylist(content) {
-    const lines = String(content).replace(/^\uFEFF/, '').split(/\r?\n/);
-    if (lines[0]?.trim() !== '#EXTM3U') {
-        throw new Error('La source ne fournit pas une playlist HLS valide.');
-    }
-
-    if (/#EXT-X-SESSION-KEY\b/i.test(content)) {
-        throw new Error('Cette playlist HLS contient une clé de session : le téléchargement hors ligne est désactivé.');
-    }
-
-    const variants = [];
-    for (let index = 0; index < lines.length; index += 1) {
-        const line = lines[index].trim();
-        if (line.startsWith('#EXT-X-MEDIA:') && /\bURI="/i.test(line)) {
-            throw new Error('Cette playlist utilise des pistes audio ou sous-titres séparés, non prises en charge hors ligne.');
-        }
-        if (line.startsWith('#EXT-X-STREAM-INF:')) {
-            const uri = lines.slice(index + 1).find(candidate => candidate.trim() && !candidate.trim().startsWith('#'));
-            if (!uri) throw new Error('Une variante de la playlist HLS est incomplète.');
-            const bandwidth = Number(line.match(/\bBANDWIDTH=(\d+)/i)?.[1] || 0);
-            variants.push({ bandwidth, url: uri.trim() });
-        }
-    }
-    if (variants.length) {
-        variants.sort((a, b) => b.bandwidth - a.bandwidth);
-        return { kind: 'master', variantUrl: variants[0].url };
-    }
-
-    if (!lines.some(line => line.trim() === '#EXT-X-ENDLIST')) {
-        throw new Error('Les flux HLS en direct ne peuvent pas être enregistrés pour une lecture hors ligne.');
-    }
-    if (/#EXT-X-(?:SESSION-KEY|PART|PRELOAD-HINT|RENDITION-REPORT|DEFINE)\b/i.test(content)) {
-        throw new Error('Cette playlist HLS utilise une fonction non prise en charge pour le téléchargement hors ligne.');
-    }
-    if (/#EXT-X-BYTERANGE\b/i.test(content)) {
-        throw new Error('Les segments HLS par plages d’octets ne sont pas pris en charge hors ligne.');
-    }
-    for (const line of lines) {
-        if (!line.trim().startsWith('#EXT-X-KEY:')) continue;
-        const method = line.match(/\bMETHOD=([^,]+)/i)?.[1]?.replace(/"/g, '').toUpperCase();
-        if (method !== 'NONE') {
-            throw new Error('Cette vidéo HLS est chiffrée ou protégée. Le téléchargement hors ligne est désactivé pour cette source.');
-        }
-    }
-    const segmentUrls = lines.map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-    if (!segmentUrls.length) throw new Error('La playlist HLS ne contient aucun segment vidéo.');
-    if (segmentUrls.length > MAX_SEGMENTS) throw new Error('La playlist contient trop de segments pour un téléchargement sûr.');
-    return { kind: 'media', lines, segmentUrls };
-}
-
 class OfflineDownloadManager {
-    constructor({ rootPath, electronSession, streamManager, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, maxConcurrent = 2 } = {}) {
+    constructor({ rootPath, electronSession, streamManager, hlsRunner = null, onProgress = () => {}, maxBytes = DEFAULT_MAX_BYTES, maxConcurrent = 2 } = {}) {
         if (!rootPath || !electronSession || !streamManager) {
             throw new Error('Le gestionnaire hors ligne nécessite un dossier, une session et le gestionnaire de flux.');
         }
@@ -143,6 +75,7 @@ class OfflineDownloadManager {
         this.indexPath = path.join(rootPath, 'downloads.json');
         this.electronSession = electronSession;
         this.streamManager = streamManager;
+        this.hlsRunner = hlsRunner;
         this.onProgress = typeof onProgress === 'function' ? onProgress : () => {};
         this.maxBytes = maxBytes;
         this.maxConcurrent = maxConcurrent;
@@ -216,6 +149,33 @@ class OfflineDownloadManager {
         } catch {}
     }
 
+    reportProxyTransfer(transferId, byteCount) {
+        const job = this.jobs.get(transferId);
+        if (!job || job.kind !== 'hls' || job.state !== 'downloading' || job.limitExceeded) return false;
+        const increment = Math.max(0, Math.floor(Number(byteCount) || 0));
+        if (!increment) return false;
+
+        job.downloadedBytes += increment;
+        if (job.downloadedBytes > this.maxBytes) {
+            job.limitExceeded = true;
+            job.controller.abort();
+            return false;
+        }
+
+        if (job.downloadedBytes - job.progressBytesNotified >= 256 * 1024) {
+            job.progressBytesNotified = job.downloadedBytes;
+            this.notify({
+                id: job.id,
+                title: job.title,
+                kind: job.kind,
+                state: 'downloading',
+                downloadedBytes: job.downloadedBytes,
+                totalBytes: 0
+            });
+        }
+        return true;
+    }
+
     listDownloads() {
         const completed = Array.from(this.records.values()).sort((a, b) => b.completedAt - a.completedAt);
         const active = Array.from(this.jobs.values()).map(job => ({
@@ -240,6 +200,9 @@ class OfflineDownloadManager {
             throw new Error('Les flux DASH ne sont pas encore pris en charge par la bibliothèque hors ligne.');
         }
         const kind = classification.type === 'hls' ? 'hls' : 'file';
+        if (kind === 'hls' && (!this.hlsRunner || typeof this.hlsRunner.download !== 'function')) {
+            throw new Error('Le moteur HLS intégré est indisponible. Réinstallez une version complète de WariSat Desktop.');
+        }
         if (kind === 'file' && !extensionForDirect(url, stream.mimeType || '')) {
             throw new Error('Format vidéo direct non pris en charge. Formats acceptés : MP4, M4V, WebM, MOV, MKV et TS.');
         }
@@ -258,6 +221,8 @@ class OfflineDownloadManager {
             state: 'downloading',
             downloadedBytes: 0,
             totalBytes: 0,
+            progressBytesNotified: 0,
+            limitExceeded: false,
             controller: new AbortController()
         };
         this.jobs.set(id, job);
@@ -275,15 +240,23 @@ class OfflineDownloadManager {
                 mimeType: job.stream.mimeType,
                 headers: job.stream.headers,
                 forceProxy: true,
-                sessionTtlMs: MAX_SESSION_TTL_MS
+                sessionTtlMs: MAX_SESSION_TTL_MS,
+                transferId: job.kind === 'hls' ? job.id : undefined
             });
             if (!prepared?.proxied || typeof prepared.url !== 'string') {
                 throw new Error('Le proxy sécurisé n’a pas pu préparer cette source au téléchargement.');
             }
             const entryName = job.kind === 'hls'
-                ? await this.downloadHls(job, prepared.url, temporaryDirectory)
+                ? await this.downloadHlsWithRunner(job, prepared.url, temporaryDirectory)
                 : await this.downloadDirectFile(job, prepared.url, temporaryDirectory);
-            if (job.controller.signal.aborted) throw new Error('Téléchargement annulé.');
+            if (job.controller.signal.aborted) {
+                if (job.limitExceeded) throw new Error('Le téléchargement a dépassé la limite de stockage de 20 Go.');
+                throw new Error('Téléchargement annulé.');
+            }
+            if (job.kind === 'hls') {
+                const finalFile = await fs.stat(path.join(temporaryDirectory, entryName));
+                job.downloadedBytes = Math.max(job.downloadedBytes, finalFile.size);
+            }
             await fs.rename(temporaryDirectory, finalDirectory);
             const record = {
                 id: job.id, title: job.title, kind: job.kind, entryName,
@@ -298,11 +271,11 @@ class OfflineDownloadManager {
             });
         } catch (error) {
             await fs.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
-            job.state = job.controller.signal.aborted ? 'cancelled' : 'error';
+            job.state = job.controller.signal.aborted && !job.limitExceeded ? 'cancelled' : 'error';
             this.notify({
                 id: job.id, title: job.title, kind: job.kind, state: job.state,
                 downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes,
-                message: String(error?.message || 'Le téléchargement a échoué.').slice(0, 220)
+                message: (job.limitExceeded ? 'Le téléchargement a dépassé la limite de stockage autorisée (20 Go).' : String(error?.message || 'Le téléchargement a échoué.')).slice(0, 220)
             });
         } finally {
             this.jobs.delete(job.id);
@@ -329,113 +302,54 @@ class OfflineDownloadManager {
         return response;
     }
 
-    async readPlaylist(url, signal) {
-        const response = await this.fetchProxy(url, signal);
-        const reader = response.body?.getReader();
-        if (!reader) throw new Error('La playlist HLS est vide.');
-        const chunks = [];
-        let bytes = 0;
-        try {
-            while (true) {
-                const result = await reader.read();
-                if (result.done) break;
-                bytes += result.value.byteLength;
-                if (bytes > MAX_PLAYLIST_BYTES) throw new Error('La playlist HLS est trop volumineuse.');
-                chunks.push(Buffer.from(result.value));
-            }
-        } finally {
-            reader.releaseLock();
-        }
-        return Buffer.concat(chunks).toString('utf8');
-    }
+    async downloadHlsWithRunner(job, proxyUrl, directory) {
+        if (!this.hlsRunner) throw new Error('Le moteur HLS intégré est indisponible.');
 
-    async downloadHls(job, initialUrl, directory) {
-        let playlistUrl = initialUrl;
-        let playlist = await this.readPlaylist(playlistUrl, job.controller.signal);
-        let parsed = parseHlsPlaylist(playlist);
-        if (parsed.kind === 'master') {
-            playlistUrl = new URL(parsed.variantUrl, playlistUrl).href;
-            playlist = await this.readPlaylist(playlistUrl, job.controller.signal);
-            parsed = parseHlsPlaylist(playlist);
-            if (parsed.kind !== 'media') throw new Error('La variante HLS sélectionnée n’est pas une playlist média.');
-        }
+        const outputDirectory = path.join(directory, 'engine-output');
+        const temporaryDirectory = path.join(directory, 'engine-work');
+        await fs.mkdir(outputDirectory, { recursive: true });
+        await fs.mkdir(temporaryDirectory, { recursive: true });
 
-        const resources = [];
-        const outputLines = [];
-        let segmentIndex = 0;
-        let initIndex = 0;
-        for (const rawLine of parsed.lines) {
-            const line = rawLine.trim();
-            if (!line) {
-                outputLines.push('');
-                continue;
-            }
-            if (line.startsWith('#EXT-X-MAP:')) {
-                const match = line.match(/\bURI="([^"]+)"/i);
-                if (!match) throw new Error('Une ressource d’initialisation HLS est invalide.');
-                const localUrl = new URL(match[1], playlistUrl).href;
-                const resourceIndex = resources.length;
-                const placeholder = '__OFFLINE_RESOURCE_' + resourceIndex + '__';
-                resources.push({
-                    url: localUrl,
-                    prefix: 'init-' + String(++initIndex).padStart(5, '0'),
-                    placeholder,
-                    lineIndex: outputLines.length,
-                    isInit: true
-                });
-                outputLines.push(line.replace(match[1], placeholder));
-                continue;
-            }
-            if (line.startsWith('#')) {
-                if (line.startsWith('#EXT-X-I-FRAME-STREAM-INF:') || line.startsWith('#EXT-X-SESSION-DATA:')) continue;
-                outputLines.push(rawLine);
-                continue;
-            }
-            const localUrl = new URL(line, playlistUrl).href;
-            const resourceIndex = resources.length;
-            const placeholder = '__OFFLINE_RESOURCE_' + resourceIndex + '__';
-            resources.push({
-                url: localUrl,
-                prefix: 'segment-' + String(++segmentIndex).padStart(5, '0'),
-                placeholder,
-                lineIndex: outputLines.length,
-                isInit: false
-            });
-            outputLines.push(placeholder);
-        }
-        if (!segmentIndex) throw new Error('Aucun segment vidéo exploitable n’a été trouvé.');
-
-        let next = 0;
-        let failure = null;
-        const worker = async () => {
-            while (!failure) {
-                const index = next++;
-                if (index >= resources.length) return;
-                const resource = resources[index];
-                try {
-                    const response = await this.fetchProxy(resource.url, job.controller.signal);
-                    const token = new URL(resource.url).pathname.split('/').filter(Boolean).at(-1);
-                    const sourceUrl = this.streamManager.streamProxy.sessions.get(token)?.url || '';
-                    const extension = extensionForHlsResource(
-                        response.headers.get('content-type'),
-                        resource.isInit,
-                        sourceUrl
-                    );
-                    const relativeName = resource.prefix + '.' + extension;
-                    outputLines[resource.lineIndex] = outputLines[resource.lineIndex].replace(resource.placeholder, relativeName);
-                    await this.writeResponse(response, path.join(directory, relativeName), job);
-                } catch (error) {
-                    failure = error;
-                    return;
-                }
-            }
-        };
-        await Promise.all(Array.from({ length: Math.min(3, resources.length) }, () => worker()));
-        if (failure) throw failure;
-        await fs.writeFile(path.join(directory, 'index.m3u8'), outputLines.join('\n') + '\n', {
-            encoding: 'utf8', mode: 0o600
+        const result = await this.hlsRunner.download({
+            url: proxyUrl,
+            outputDirectory,
+            temporaryDirectory,
+            signal: job.controller.signal
         });
-        return 'index.m3u8';
+        if (job.controller.signal.aborted) {
+            if (job.limitExceeded) throw new Error('Le téléchargement a dépassé la limite de stockage autorisée (20 Go).');
+            throw new Error('Téléchargement annulé.');
+        }
+        if (!result || typeof result.filePath !== 'string') {
+            throw new Error('Le moteur HLS n’a pas fourni de fichier vidéo final.');
+        }
+
+        const outputRoot = path.resolve(outputDirectory);
+        const sourcePath = path.resolve(result.filePath);
+        const relativePath = path.relative(outputRoot, sourcePath);
+        if (!relativePath || relativePath === '..' || relativePath.startsWith('..' + path.sep) || path.isAbsolute(relativePath)) {
+            throw new Error('Le moteur HLS a renvoyé un chemin de fichier hors du dossier temporaire autorisé.');
+        }
+
+        const extension = path.extname(sourcePath).toLowerCase();
+        if (!['.mkv', '.mp4', '.m4v', '.webm', '.mov', '.ts'].includes(extension)) {
+            throw new Error('Le moteur HLS a généré un format vidéo final non pris en charge.');
+        }
+
+        const stat = await fs.stat(sourcePath);
+        if (!stat.isFile() || stat.size <= 0) {
+            throw new Error('Le fichier vidéo HLS généré est vide ou invalide.');
+        }
+        if (stat.size > this.maxBytes || job.downloadedBytes > this.maxBytes) {
+            job.limitExceeded = true;
+            throw new Error('Le téléchargement a dépassé la limite de stockage autorisée (20 Go).');
+        }
+
+        const entryName = 'video' + extension;
+        await fs.rename(sourcePath, path.join(directory, entryName));
+        await fs.rm(outputDirectory, { recursive: true, force: true });
+        await fs.rm(temporaryDirectory, { recursive: true, force: true });
+        return entryName;
     }
 
     async downloadDirectFile(job, proxyUrl, directory) {
@@ -624,7 +538,6 @@ module.exports = {
     sanitizeTitle,
     guessTitle,
     extensionForDirect,
-    parseHlsPlaylist,
     mimeTypeForFile,
     DEFAULT_MAX_BYTES,
     MAX_SESSION_TTL_MS

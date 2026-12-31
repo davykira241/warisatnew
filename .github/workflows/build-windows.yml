@@ -111,6 +111,27 @@ jobs:
             }
           }
 
+      - name: Verify bundled HLS engine
+        shell: pwsh
+        run: |
+          $tools = Join-Path "dist-app/win-unpacked/resources" "hls-downloader"
+          foreach ($name in @("N_m3u8DL-RE.exe", "ffmpeg.exe", "ffprobe.exe")) {
+            $file = Join-Path $tools $name
+            if (-not (Test-Path $file)) {
+              throw "Composant HLS absent de l'application empaquetée : $name"
+            }
+            if ((Get-Item $file).Length -lt 100KB) {
+              throw "Composant HLS anormalement petit : $name"
+            }
+          }
+          if (-not (Test-Path (Join-Path $tools "licenses/COPYING.LGPLv2.1"))) {
+            throw "La licence FFmpeg LGPL est absente de l'installation."
+          }
+          if (-not (Test-Path (Join-Path $tools "licenses/N_m3u8DL-RE-MIT.txt"))) {
+            throw "La licence N_m3u8DL-RE MIT est absente de l'installation."
+          }
+          Write-Host "Moteur HLS, FFmpeg, FFprobe et licences présents dans l'application."
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v7
         with:
@@ -158,6 +179,7 @@ jobs:
             - Serveurs KO, VA et HU dans leur iframe actuelle.
             - Serveur Films dans une WebContentsView Electron native.
             - Détection silencieuse des flux et lancement manuel de MPV.
+            - Moteur HLS intégré N_m3u8DL-RE avec sélection des pistes, téléchargements concurrents et assemblage audio/vidéo pour le serveur Films.
 
             Le filtrage média respecte les règles Brave : les flux sans correspondance sont autorisés. Les fonctionnalités ne constituent pas une reproduction exacte de l’ensemble de Brave Shields. Une validation sur une installation Windows propre reste recommandée.
           files: dist-app/${{ needs.build.outputs.artifact_name }}

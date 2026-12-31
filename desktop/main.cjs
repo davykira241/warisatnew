@@ -19,6 +19,7 @@ const { FilmViewManager } = require('./film-view-manager.cjs');
 const { MediaAiEngine, classifyFailure } = require('./media-ai/media-ai-engine.cjs');
 const { getCookiesForStream } = require('./streaming/cookie-manager.cjs');
 const { OfflineDownloadManager } = require('./offline/offline-download-manager.cjs');
+const { N_m3u8DlRunner } = require('./offline/n-m3u8dl-runner.cjs');
 const { FilmDownloadSourceCache } = require('./offline/film-download-source-cache.cjs');
 const { buildOfflineAccessRecord, validateOfflineAccessRecord } = require('./offline/offline-access.cjs');
 
@@ -767,7 +768,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     await vpnManager.initialize();
 
     streamProxy = new StreamProxy({
-        cookieResolver: targetUrl => getCookiesForStream(browserSession, targetUrl)
+        cookieResolver: targetUrl => getCookiesForStream(browserSession, targetUrl),
+        onTransfer: ({ transferId, bytes }) => offlineDownloadManager?.reportProxyTransfer?.(transferId, bytes)
     });
     try {
         await streamProxy.start();
@@ -779,10 +781,21 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         electronSession: browserSession,
         streamProxy
     });
+    const hlsDownloaderDirectory = app.isPackaged
+        ? path.join(process.resourcesPath, 'hls-downloader')
+        : path.join(app.getAppPath(), 'build', 'hls-downloader', 'win-x64');
+    const hlsRunner = process.platform === 'win32'
+        ? new N_m3u8DlRunner({
+            executablePath: path.join(hlsDownloaderDirectory, 'N_m3u8DL-RE.exe'),
+            ffmpegPath: path.join(hlsDownloaderDirectory, 'ffmpeg.exe'),
+            ffprobePath: path.join(hlsDownloaderDirectory, 'ffprobe.exe')
+        })
+        : null;
     offlineDownloadManager = new OfflineDownloadManager({
         rootPath: path.join(app.getPath('userData'), 'offline-media'),
         electronSession: browserSession,
         streamManager,
+        hlsRunner,
         onProgress: progress => {
             sendToMain('offline:download-progress', progress);
         }

@@ -139,7 +139,8 @@ class StreamProxy {
         ttlMs = 15 * 60 * 1000,
         lookupHost = dns.promises.lookup,
         cookieResolver = null,
-        cookieCacheTtlMs = 15000
+        cookieCacheTtlMs = 15000,
+        onTransfer = () => {}
     } = {}) {
         this.host = host;
         this.port = port;
@@ -147,6 +148,7 @@ class StreamProxy {
         this.lookupHost = lookupHost;
         this.cookieResolver = typeof cookieResolver === 'function' ? cookieResolver : null;
         this.cookieCacheTtlMs = cookieCacheTtlMs;
+        this.onTransfer = typeof onTransfer === 'function' ? onTransfer : () => {};
         this.cookieCache = new Map();
         this.sessions = new Map();
         this.server = http.createServer((request, response) => this.handle(request, response));
@@ -159,7 +161,7 @@ class StreamProxy {
         }
     }
 
-    createSession({ url, headers = {}, cookies = [], ttlMs } = {}) {
+    createSession({ url, headers = {}, cookies = [], ttlMs, transferId = null } = {}) {
         if (typeof url !== 'string') throw new Error('URL cible absente de la session proxy.');
         const target = new URL(url);
         if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
@@ -184,6 +186,7 @@ class StreamProxy {
             cookieJar,
             legacyCookies,
             legacyCookieHost: target.hostname.toLowerCase(),
+            transferId: typeof transferId === 'string' && /^[a-f0-9-]{36}$/i.test(transferId) ? transferId : null,
             expiresAt: Date.now() + sessionTtlMs
         };
         this.sessions.set(token, session);
@@ -194,9 +197,9 @@ class StreamProxy {
         return 'http://' + this.host + ':' + this.port + '/s/' + token;
     }
 
-    createStreamUrl({ url, headers = {}, cookies = '', ttlMs } = {}) {
+    createStreamUrl({ url, headers = {}, cookies = '', ttlMs, transferId = null } = {}) {
         if (!this.port) return url;
-        const session = this.createSession({ url, headers, cookies, ttlMs });
+        const session = this.createSession({ url, headers, cookies, ttlMs, transferId });
         return this.getLocalStreamUrl(session.token);
     }
 
@@ -205,7 +208,8 @@ class StreamProxy {
             url,
             headers: parentSession?.headers || {},
             cookies: parentSession?.cookieJar || parentSession?.legacyCookies || '',
-            ttlMs: parentSession?.ttlMs
+            ttlMs: parentSession?.ttlMs,
+            transferId: parentSession?.transferId || null
         });
         return this.getLocalStreamUrl(session.token);
     }
@@ -351,6 +355,11 @@ class StreamProxy {
             }
 
             const status = upstreamResponse.statusCode || 502;
+            if (session?.transferId && status >= 200 && status < 300) {
+                upstreamResponse.on('data', chunk => {
+                    try { this.onTransfer({ transferId: session.transferId, bytes: chunk.length }); } catch {}
+                });
+            }
             const passthrough = corsHeaders();
             for (const name of ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified']) {
                 if (upstreamResponse.headers[name] !== undefined) passthrough[name] = upstreamResponse.headers[name];

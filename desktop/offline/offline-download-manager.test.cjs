@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { OfflineDownloadManager, sanitizeTitle, parseHlsPlaylist, extensionForDirect } = require('./offline-download-manager.cjs');
+const { OfflineDownloadManager, sanitizeTitle, extensionForDirect } = require('./offline-download-manager.cjs');
 
 test('sanitizes offline titles and keeps accepted direct video formats', () => {
     assert.equal(sanitizeTitle('../Film: test?.mp4'), 'Film test .mp4');
@@ -58,35 +58,6 @@ test('downloads a standalone MPEG-TS source as an offline video file', async () 
         await manager.close();
         await fs.rm(rootPath, { recursive: true, force: true });
     }
-});
-
-test('selects the highest-bandwidth HLS variant', () => {
-    const playlist = [
-        '#EXTM3U',
-        '#EXT-X-STREAM-INF:BANDWIDTH=600000',
-        'http://127.0.0.1:44000/s/low',
-        '#EXT-X-STREAM-INF:BANDWIDTH=2400000',
-        'http://127.0.0.1:44000/s/high'
-    ].join('\n');
-    assert.deepEqual(parseHlsPlaylist(playlist), {
-        kind: 'master',
-        variantUrl: 'http://127.0.0.1:44000/s/high'
-    });
-});
-
-test('rejects live, byte-range and encrypted HLS playlists for offline mode', () => {
-    assert.throws(
-        () => parseHlsPlaylist('#EXTM3U\n#EXTINF:5,\nsegment.ts'),
-        /flux HLS en direct/
-    );
-    assert.throws(
-        () => parseHlsPlaylist('#EXTM3U\n#EXT-X-BYTERANGE:100@0\n#EXTINF:5,\na.ts\n#EXT-X-ENDLIST'),
-        /plages d’octets/
-    );
-    assert.throws(
-        () => parseHlsPlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:5,\na.ts\n#EXT-X-ENDLIST'),
-        /chiffrée ou protégée/
-    );
 });
 
 test('downloads a direct video through the local media proxy and serves it offline', async () => {
@@ -151,85 +122,92 @@ test('downloads a direct video through the local media proxy and serves it offli
 });
 
 
-test('downloads an HLS VOD playlist and serves its rewritten local segments', async () => {
-    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-hls-test-'));
-    const streamProxy = {
-        port: 43001,
-        sessions: new Map([
-            ['master', { url: 'https://cdn.example/master.m3u8' }],
-            ['media', { url: 'https://cdn.example/media.m3u8' }],
-            ['segment1', { url: 'https://cdn.example/segment-1.ts' }],
-            ['segment2', { url: 'https://cdn.example/segment-2.ts' }]
-        ])
-    };
-    const master = [
-        '#EXTM3U',
-        '#EXT-X-STREAM-INF:BANDWIDTH=1200000',
-        'http://127.0.0.1:43001/s/media'
-    ].join('\n');
-    const media = [
-        '#EXTM3U',
-        '#EXT-X-TARGETDURATION:4',
-        '#EXTINF:4,',
-        'http://127.0.0.1:43001/s/segment1',
-        '#EXTINF:4,',
-        'http://127.0.0.1:43001/s/segment2',
-        '#EXT-X-ENDLIST'
-    ].join('\n');
-    const segmentBytes = {
-        'http://127.0.0.1:43001/s/segment1': Buffer.from('segment-one'),
-        'http://127.0.0.1:43001/s/segment2': Buffer.from('segment-two')
-    };
-    const electronSession = {
-        async fetch(url) {
-            if (url === 'http://127.0.0.1:43001/s/master') {
-                return new Response(master, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
-            }
-            if (url === 'http://127.0.0.1:43001/s/media') {
-                return new Response(media, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
-            }
-            const bytes = segmentBytes[url];
-            if (bytes) {
-                return new Response(bytes, {
-                    status: 200,
-                    headers: { 'content-type': 'video/mp2t', 'content-length': String(bytes.length) }
-                });
-            }
-            throw new Error('Unexpected proxy request: ' + url);
-        }
-    };
+test('downloads an HLS master playlist with the integrated engine and stores a verified MKV', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-hls-engine-test-'));
+    const streamProxy = { port: 43001 };
+    const localMaster = 'http://127.0.0.1:43001/s/abcdefghijklmnopqrstuvwx_1234567890-abcdefghijk';
+    let runnerInput = null;
     const streamManager = {
         streamProxy,
-        async prepareBrowserPlayback() {
-            return { url: 'http://127.0.0.1:43001/s/master', proxied: true };
+        async prepareBrowserPlayback(url, options) {
+            assert.match(url, /master\.m3u8/);
+            assert.equal(options.transferId, startedId);
+            assert.equal(options.forceProxy, true);
+            return { url: localMaster, proxied: true };
         }
     };
-    const manager = new OfflineDownloadManager({ rootPath, electronSession, streamManager, maxBytes: 1024 });
+    let startedId = null;
+    const hlsRunner = {
+        async download(input) {
+            runnerInput = input;
+            const filePath = path.join(input.outputDirectory, 'video.mkv');
+            await fs.writeFile(filePath, Buffer.from('verified-mkv-video'));
+            return { filePath, fileName: 'video.mkv', size: 18 };
+        }
+    };
+    const manager = new OfflineDownloadManager({
+        rootPath,
+        electronSession: { fetch: async () => { throw new Error('HLS must use the integrated engine, not the old JS segment downloader.'); } },
+        streamManager,
+        hlsRunner,
+        maxBytes: 1024
+    });
 
     try {
         await manager.initialize();
         const started = await manager.startDownload({
-            stream: { url: 'https://cdn.example/master.m3u8?sig=private', mimeType: 'application/vnd.apple.mpegurl' },
-            title: 'HLS de test'
+            stream: {
+                url: 'https://cdn.example/master.m3u8?sig=private',
+                mimeType: 'application/vnd.apple.mpegurl',
+                resourceType: 'Media'
+            },
+            title: 'HLS multipiste'
         });
+        startedId = started.id;
+
         let snapshot = manager.listDownloads();
         for (let attempt = 0; attempt < 50 && snapshot.active.length; attempt += 1) {
             await new Promise(resolve => setTimeout(resolve, 20));
             snapshot = manager.listDownloads();
         }
+
         assert.equal(snapshot.active.length, 0);
         assert.equal(snapshot.items.length, 1);
         assert.equal(snapshot.items[0].kind, 'hls');
-        const playlistResponse = await fetch(manager.getPlaybackUrl(started.id));
-        assert.equal(playlistResponse.status, 200);
-        const playlist = await playlistResponse.text();
-        assert.match(playlist, /#EXT-X-ENDLIST/);
-        assert.match(playlist, /segment-00001\.ts/);
-        assert.match(playlist, /segment-00002\.ts/);
-        const firstSegmentUrl = new URL('segment-00001.ts', manager.getPlaybackUrl(started.id));
-        const segmentResponse = await fetch(firstSegmentUrl);
-        assert.equal(segmentResponse.status, 200);
-        assert.deepEqual(Buffer.from(await segmentResponse.arrayBuffer()), Buffer.from('segment-one'));
+        assert.equal(snapshot.items[0].entryName, 'video.mkv');
+        assert.equal(snapshot.items[0].size, Buffer.byteLength('verified-mkv-video'));
+        assert.equal(runnerInput.url, localMaster);
+        assert.equal(runnerInput.signal instanceof AbortSignal, true);
+
+        const response = await fetch(manager.getPlaybackUrl(started.id));
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('content-type'), /video\/x-matroska/);
+        assert.equal(await response.text(), 'verified-mkv-video');
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
+
+test('rejects HLS downloads when the bundled engine is unavailable', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-offline-hls-missing-'));
+    const manager = new OfflineDownloadManager({
+        rootPath,
+        electronSession: {},
+        streamManager: { streamProxy: { port: 1 } },
+        hlsRunner: null
+    });
+    try {
+        await assert.rejects(
+            manager.startDownload({
+                stream: {
+                    url: 'https://cdn.example/master.m3u8',
+                    mimeType: 'application/vnd.apple.mpegurl'
+                },
+                title: 'Film HLS'
+            }),
+            /moteur HLS intégré est indisponible/
+        );
     } finally {
         await manager.close();
         await fs.rm(rootPath, { recursive: true, force: true });
