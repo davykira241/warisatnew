@@ -461,6 +461,38 @@ test('imports a native Films site MKV into the Offline library and reports progr
     }
 });
 
+test('met à jour l’enregistrement final si les métadonnées arrivent pendant la fermeture du transfert', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-metadata-final-record-race-'));
+    const manager = new OfflineDownloadManager({
+        rootPath,
+        electronSession: {},
+        streamManager: { streamProxy: { port: 43216 } },
+        maxBytes: 1024
+    });
+    try {
+        await manager.initialize();
+        const id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+        manager.records.set(id, {
+            id, title: 'Ancien titre', kind: 'file', entryName: 'video.mp4',
+            size: 100, completedAt: Date.now(), state: 'completed',
+            metadata: null, posterFile: '', backdropFile: ''
+        });
+        const finishingJob = { id, state: 'downloading', metadata: null };
+        manager.jobs.set(id, finishingJob);
+        const result = await manager.setDownloadMetadata(id, {
+            title: 'Titre définitif',
+            overview: 'La fiche est arrivée après l’écriture du fichier.'
+        });
+        assert.equal(result.success, true);
+        assert.equal(finishingJob.metadata, null);
+        assert.equal(manager.records.get(id).title, 'Titre définitif');
+        assert.equal(manager.records.get(id).metadata.overview, 'La fiche est arrivée après l’écriture du fichier.');
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
+
 test('sauvegarde les métadonnées du film et met les jaquettes en cache local pour la bibliothèque', async () => {
     const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-film-metadata-cache-'));
     const posterBytes = Buffer.from('local-poster-image');
