@@ -301,16 +301,20 @@ class OfflineDownloadManager {
         return { id, title, filePath };
     }
 
-    async setExternalDownloadMetadata(id, value) {
+    async setDownloadMetadata(id, value) {
         const metadata = normalizeFilmMetadata(value);
         if (!metadata) return { success: false, reason: 'metadata-unavailable' };
         const job = this.jobs.get(id);
-        if (job?.external) {
+        if (job && job.state === 'downloading') {
             job.metadata = metadata;
             return { success: true, pending: true };
         }
         if (this.records.has(id)) return this.updateDownloadMetadata(id, metadata);
         return { success: false, reason: 'download-not-found' };
+    }
+
+    async setExternalDownloadMetadata(id, value) {
+        return this.setDownloadMetadata(id, value);
     }
 
     async cacheMetadataImage(directory, value, baseName) {
@@ -336,6 +340,7 @@ class OfflineDownloadManager {
             const temporaryPath = path.join(directory, fileName + '.tmp');
             const targetPath = path.join(directory, fileName);
             await fs.writeFile(temporaryPath, bytes, { mode: 0o600 });
+            await fs.rm(targetPath, { force: true }).catch(() => {});
             await fs.rename(temporaryPath, targetPath);
             for (const otherExtension of ['.jpg', '.png', '.webp', '.avif']) {
                 if (otherExtension !== extension) {
@@ -656,7 +661,8 @@ class OfflineDownloadManager {
             await fs.rename(temporaryDirectory, finalDirectory);
             const record = {
                 id: job.id, title: job.title, kind: job.kind, entryName,
-                size: job.downloadedBytes, completedAt: Date.now(), state: 'completed'
+                size: job.downloadedBytes, completedAt: Date.now(),
+                metadata: null, posterFile: '', backdropFile: '', state: 'completed'
             };
             this.records.set(job.id, record);
             await this.saveIndex();
@@ -665,6 +671,11 @@ class OfflineDownloadManager {
                 id: job.id, title: job.title, kind: job.kind, state: 'completed',
                 downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
             });
+            if (job.metadata) {
+                void this.updateDownloadMetadata(job.id, job.metadata).catch(error => {
+                    console.warn('Mise à jour des métadonnées du film impossible :', error.message);
+                });
+            }
         } catch (error) {
             await fs.rm(temporaryDirectory, { recursive: true, force: true }).catch(() => {});
             job.state = job.controller.signal.aborted && !job.limitExceeded ? 'cancelled' : 'error';
