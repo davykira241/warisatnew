@@ -1214,6 +1214,8 @@
         let subscriptionCheckInProgress = false;
         let toastTimer = null;
         let detectedStreamId = null;
+        let detectedStreamTitle = 'Vidéo WariSat';
+        let detectedStreamSource = 'main';
         let activeMediaPlayback = null;
         let offlineSubscriptionNoticeShown = false;
         let filmViewBoundsObserver = null;
@@ -3094,112 +3096,299 @@
             return (value / (1024 * 1024 * 1024)).toFixed(2) + ' Go';
         }
 
-        async function openOfflineLibrary() {
-            document.getElementById('offline-library-modal')?.classList.remove('hidden');
-            await refreshOfflineLibrary();
+        let offlineReturnTarget = 'auth';
+        let activeDetectedDownloadId = null;
+
+        function toggleMediaDownloadMenu() {
+            document.getElementById('media-download-menu')?.classList.toggle('hidden');
         }
 
-        function closeOfflineLibrary() {
-            document.getElementById('offline-library-modal')?.classList.add('hidden');
+        function hideMediaDownloadAssistant() {
+            document.getElementById('media-download-assistant')?.classList.add('hidden');
+            document.getElementById('media-download-menu')?.classList.add('hidden');
+        }
+
+        function renderMediaDownloadAssistant(stream) {
+            if (!stream || typeof stream.id !== 'string') return;
+            if (stream.source === 'films') {
+                hideMediaDownloadAssistant();
+                return;
+            }
+            detectedStreamId = stream.id;
+            detectedStreamSource = stream.source || 'main';
+            detectedStreamTitle = stream.title || 'Vidéo WariSat';
+            const assistant = document.getElementById('media-download-assistant');
+            const title = document.getElementById('media-download-title');
+            const format = document.getElementById('media-download-format');
+            const feedback = document.getElementById('media-download-feedback');
+            const button = document.getElementById('media-download-start');
+            const progress = document.getElementById('media-download-progress');
+            if (!assistant) return;
+            if (title && !title.value.trim()) title.value = detectedStreamTitle;
+            if (title) title.value = detectedStreamTitle;
+            if (format) format.textContent = 'Format détecté : ' + String(stream.type || 'vidéo').toUpperCase();
+            if (feedback) feedback.textContent = 'Le flux vidéo est prêt à être récupéré.';
+            if (button) {
+                button.disabled = false;
+                button.textContent = '↓ Télécharger ce flux';
+            }
+            if (progress) {
+                progress.classList.add('hidden');
+                progress.value = 0;
+            }
+            assistant.classList.remove('hidden');
+            document.getElementById('media-download-menu')?.classList.add('hidden');
+        }
+
+        async function downloadDetectedStream() {
+            const button = document.getElementById('media-download-start');
+            const feedback = document.getElementById('media-download-feedback');
+            const titleInput = document.getElementById('media-download-title');
+            if (!window.warisatDesktop || !detectedStreamId) {
+                if (feedback) feedback.textContent = 'Aucun flux vidéo détecté sur cette page.';
+                return;
+            }
+            const title = (titleInput?.value || detectedStreamTitle || 'Vidéo WariSat').trim().slice(0, 100);
+            if (button) {
+                button.disabled = true;
+                button.textContent = 'Ajout du téléchargement…';
+            }
+            if (feedback) feedback.textContent = 'Préparation du téléchargement…';
+            try {
+                const started = await window.warisatDesktop.startOfflineDownload(
+                    detectedStreamId,
+                    title,
+                    detectedStreamSource
+                );
+                activeDetectedDownloadId = started.id;
+                if (button) button.textContent = 'Téléchargement lancé';
+                if (feedback) feedback.textContent = 'Téléchargement ajouté : ' + (started.title || title) + '. La progression est visible dans Téléchargements.';
+                showToast('Téléchargement ajouté à WariSat.');
+            } catch (error) {
+                if (button) {
+                    button.disabled = false;
+                    button.textContent = 'Réessayer';
+                }
+                if (feedback) feedback.textContent = error.message || 'Impossible de télécharger ce flux.';
+                showToast(error.message || 'Téléchargement indisponible.');
+            }
+        }
+
+        async function refreshOfflineAccessButton() {
+            const button = document.getElementById('offline-access-button');
+            const note = document.getElementById('offline-access-note');
+            if (!button || !window.warisatDesktop?.getOfflineAccess) return;
+            try {
+                const access = await window.warisatDesktop.getOfflineAccess();
+                const available = access?.allowed === true;
+                button.hidden = !available;
+                button.classList.toggle('hidden', !available);
+                if (note) {
+                    note.classList.toggle('hidden', !available);
+                    note.textContent = available
+                        ? 'Accès local autorisé jusqu’au ' + new Date(access.offlineUntil).toLocaleString()
+                        : '';
+                }
+            } catch (error) {
+                button.hidden = true;
+                button.classList.add('hidden');
+                if (note) note.classList.add('hidden');
+            }
+        }
+
+        async function enterOfflineLibrary() {
+            await openOfflinePage('auth');
+        }
+
+        async function openOfflinePage(returnTarget) {
+            if (!window.warisatDesktop?.getOfflineAccess) return;
+            try {
+                const access = await window.warisatDesktop.getOfflineAccess();
+                if (!access?.allowed) {
+                    await refreshOfflineAccessButton();
+                    const message = 'L’accès hors ligne n’est plus valide. Connectez-vous à Internet pour vérifier votre abonnement.';
+                    if (document.getElementById('tv-interface')?.classList.contains('hidden')) showAuthAlert(message);
+                    else showToast(message);
+                    return;
+                }
+
+                const tvInterface = document.getElementById('tv-interface');
+                const authScreen = document.getElementById('auth-screen');
+                offlineReturnTarget = returnTarget || (
+                    tvInterface && !tvInterface.classList.contains('hidden') ? 'tv' : 'auth'
+                );
+                tvInterface?.classList.add('hidden');
+                authScreen?.classList.add('hidden');
+                document.getElementById('offline-screen')?.classList.remove('hidden');
+                hideMediaDownloadAssistant();
+                await window.warisatDesktop.setFilmViewVisible(false).catch(() => {});
+                await refreshOfflineLibrary();
+            } catch (error) {
+                showToast(error.message || 'La page Téléchargements est indisponible.');
+            }
+        }
+
+        function returnFromOfflinePage() {
+            document.getElementById('offline-screen')?.classList.add('hidden');
+            if (offlineReturnTarget === 'tv' && currentSession && isSessionValid()) {
+                document.getElementById('auth-screen')?.classList.add('hidden');
+                document.getElementById('tv-interface')?.classList.remove('hidden');
+                scheduleFilmViewBoundsSync();
+                void syncFilmViewVisibility();
+                resetInactivityTimer();
+            } else {
+                document.getElementById('tv-interface')?.classList.add('hidden');
+                document.getElementById('auth-screen')?.classList.remove('hidden');
+                void refreshOfflineAccessButton();
+            }
+        }
+
+        async function saveOfflineAccessSnapshot(profile) {
+            if (!window.warisatDesktop?.saveOfflineAccess || !profile) return;
+            try {
+                await window.warisatDesktop.saveOfflineAccess({
+                    userId: profile.id,
+                    email: profile.email,
+                    expiresAt: profile.expiresAt,
+                    blocked: profile.blocked === true,
+                    isAdmin: profile.isAdmin === true
+                });
+                offlineSubscriptionNoticeShown = false;
+                void refreshOfflineAccessButton();
+            } catch (error) {
+                console.warn('Autorisation hors ligne non enregistrée :', error.message);
+            }
+        }
+
+        async function clearOfflineAccessSnapshot() {
+            try {
+                await window.warisatDesktop?.clearOfflineAccess?.();
+            } catch (error) {
+                console.warn('Autorisation hors ligne non supprimée :', error.message);
+            }
+            void refreshOfflineAccessButton();
+        }
+
+        function formatOfflineSize(bytes) {
+            const value = Number(bytes) || 0;
+            if (value < 1024) return value + ' o';
+            if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' Ko';
+            if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + ' Mo';
+            return (value / (1024 * 1024 * 1024)).toFixed(2) + ' Go';
+        }
+
+        function appendOfflineEmptyState(container, message) {
+            if (!container) return;
+            const empty = document.createElement('p');
+            empty.className = 'rounded-xl border border-dashed border-white/10 p-6 text-center text-sm text-neutral-500';
+            empty.textContent = message;
+            container.append(empty);
         }
 
         async function refreshOfflineLibrary() {
-            const list = document.getElementById('offline-download-list');
+            const activeList = document.getElementById('offline-active-list');
+            const completedList = document.getElementById('offline-download-list');
             const status = document.getElementById('offline-download-status');
-            if (!list || !window.warisatDesktop?.listOfflineDownloads) {
+            if (!completedList || !window.warisatDesktop?.listOfflineDownloads) {
                 if (status) status.textContent = 'La bibliothèque hors ligne est disponible uniquement dans WariSat Desktop.';
                 return;
             }
             try {
                 const snapshot = await window.warisatDesktop.listOfflineDownloads();
-                list.replaceChildren();
                 const active = Array.isArray(snapshot?.active) ? snapshot.active : [];
                 const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
+                if (activeList) activeList.replaceChildren();
+                completedList.replaceChildren();
+
+                const totalSize = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+                const activeCount = document.getElementById('offline-active-count');
+                const completedCount = document.getElementById('offline-complete-count');
+                const totalSizeElement = document.getElementById('offline-total-size');
+                if (activeCount) activeCount.textContent = String(active.length);
+                if (completedCount) completedCount.textContent = String(items.length);
+                if (totalSizeElement) totalSizeElement.textContent = formatOfflineSize(totalSize);
 
                 for (const job of active) {
-                    const card = document.createElement('div');
-                    card.className = 'rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 space-y-2';
+                    const card = document.createElement('article');
+                    card.className = 'rounded-2xl border border-amber-300/20 bg-amber-400/[0.05] p-4';
                     const heading = document.createElement('div');
-                    heading.className = 'flex items-center justify-between gap-3';
-                    const title = document.createElement('span');
-                    title.className = 'truncate text-sm font-semibold text-white';
+                    heading.className = 'flex items-start justify-between gap-3';
+                    const details = document.createElement('div');
+                    details.className = 'min-w-0 flex-1';
+                    const title = document.createElement('p');
+                    title.className = 'truncate text-sm font-bold text-white';
                     title.textContent = job.title || 'Téléchargement en cours';
-                    const info = document.createElement('span');
-                    info.className = 'shrink-0 text-[11px] text-neutral-400';
-                    info.textContent = formatOfflineSize(job.downloadedBytes);
-                    heading.append(title, info);
-                    const progress = document.createElement('progress');
-                    progress.className = 'h-1.5 w-full accent-amber-400';
-                    progress.max = 100;
-                    progress.value = job.totalBytes > 0 ? Math.min(100, job.downloadedBytes / job.totalBytes * 100) : 0;
+                    const meta = document.createElement('p');
+                    meta.className = 'mt-1 text-[11px] text-neutral-400';
+                    meta.textContent = (job.kind === 'hls' ? 'Flux HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(job.downloadedBytes) + ' reçus';
+                    details.append(title, meta);
                     const cancel = document.createElement('button');
-                    cancel.className = 'rounded-lg border border-white/10 px-3 py-1.5 text-xs text-neutral-300 hover:bg-white/10';
+                    cancel.className = 'shrink-0 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-neutral-300 hover:bg-white/10';
                     cancel.textContent = 'Annuler';
                     cancel.addEventListener('click', async () => {
                         await window.warisatDesktop.cancelOfflineDownload(job.id);
                         await refreshOfflineLibrary();
                     });
-                    card.append(heading, progress, cancel);
-                    list.append(card);
+                    heading.append(details, cancel);
+                    const progress = document.createElement('progress');
+                    progress.className = 'mt-4 h-1.5 w-full accent-amber-400';
+                    if (job.totalBytes > 0) {
+                        progress.max = 100;
+                        progress.value = Math.min(100, job.downloadedBytes / job.totalBytes * 100);
+                    } else {
+                        progress.removeAttribute('value');
+                    }
+                    const percent = document.createElement('p');
+                    percent.className = 'mt-2 text-right text-[10px] text-neutral-500';
+                    percent.textContent = job.totalBytes > 0
+                        ? Math.round(job.downloadedBytes / job.totalBytes * 100) + ' %'
+                        : 'Réception du flux · taille totale inconnue';
+                    card.append(heading, progress, percent);
+                    activeList?.append(card);
                 }
 
                 for (const item of items) {
-                    const card = document.createElement('div');
-                    card.className = 'flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 sm:flex-row sm:items-center';
+                    const card = document.createElement('article');
+                    card.className = 'flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.025] p-4 sm:flex-row sm:items-center';
+                    const icon = document.createElement('div');
+                    icon.className = 'grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-sky-300/15 bg-sky-400/[0.06] text-2xl text-sky-200';
+                    icon.textContent = '▶';
                     const details = document.createElement('div');
                     details.className = 'min-w-0 flex-1';
                     const title = document.createElement('p');
-                    title.className = 'truncate text-sm font-semibold text-white';
+                    title.className = 'truncate text-sm font-bold text-white';
                     title.textContent = item.title || 'Vidéo';
                     const meta = document.createElement('p');
                     meta.className = 'mt-1 text-[11px] text-neutral-400';
-                    meta.textContent = (item.kind === 'hls' ? 'HLS hors ligne' : 'Fichier vidéo') + ' · ' + formatOfflineSize(item.size);
-                    details.append(title, meta);
+                    meta.textContent = (item.kind === 'hls' ? 'Vidéo HLS' : 'Fichier vidéo') + ' · ' + formatOfflineSize(item.size);
+                    const date = document.createElement('p');
+                    date.className = 'mt-1 text-[10px] text-neutral-600';
+                    date.textContent = 'Ajouté le ' + new Date(item.completedAt).toLocaleString();
+                    details.append(title, meta, date);
                     const actions = document.createElement('div');
                     actions.className = 'flex shrink-0 gap-2';
                     const play = document.createElement('button');
-                    play.className = 'rounded-lg bg-sky-500/20 px-3 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-500/30';
+                    play.className = 'rounded-lg bg-sky-500/20 px-4 py-2.5 text-xs font-bold text-sky-100 hover:bg-sky-500/30';
                     play.textContent = 'Lire';
                     play.addEventListener('click', () => { void playOfflineDownload(item.id); });
                     const remove = document.createElement('button');
-                    remove.className = 'rounded-lg border border-red-400/20 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/10';
+                    remove.className = 'rounded-lg border border-red-400/20 px-3 py-2.5 text-xs font-semibold text-red-200 hover:bg-red-500/10';
                     remove.textContent = 'Supprimer';
                     remove.addEventListener('click', () => { void deleteOfflineDownload(item.id); });
                     actions.append(play, remove);
-                    card.append(details, actions);
-                    list.append(card);
+                    card.append(icon, details, actions);
+                    completedList.append(card);
                 }
 
-                if (!active.length && !items.length) {
-                    const empty = document.createElement('p');
-                    empty.className = 'rounded-xl border border-dashed border-white/10 p-6 text-center text-sm text-neutral-500';
-                    empty.textContent = 'Aucune vidéo téléchargée. Ouvrez le lecteur, sélectionnez un flux détecté puis appuyez sur Télécharger.';
-                    list.append(empty);
+                if (activeList && !active.length) {
+                    appendOfflineEmptyState(activeList, 'Aucun téléchargement en cours.');
                 }
-                if (status) status.textContent = active.length + ' téléchargement(s) en cours · ' + items.length + ' vidéo(s) disponible(s) hors ligne.';
+                if (!items.length) {
+                    appendOfflineEmptyState(completedList, 'Aucune vidéo téléchargée pour le moment. Lancez la lecture d’un contenu puis utilisez le bouton WariSat · Télécharger qui apparaît sur la page.');
+                }
+                if (status) status.textContent = active.length + ' transfert(s) en cours · ' + items.length + ' vidéo(s) disponible(s) hors ligne.';
             } catch (error) {
                 if (status) status.textContent = error.message || 'Impossible de lire la bibliothèque hors ligne.';
-            }
-        }
-
-        async function downloadDetectedStream() {
-            if (!window.warisatDesktop || !detectedStreamId) {
-                showToast('Aucun flux vidéo détecté à télécharger.');
-                return;
-            }
-            const suggested = 'Vidéo WariSat';
-            const entered = window.prompt('Nom à afficher dans la bibliothèque hors ligne :', suggested);
-            if (entered === null) return;
-            try {
-                const started = await window.warisatDesktop.startOfflineDownload(detectedStreamId, entered);
-                const status = document.getElementById('offline-download-status');
-                if (status) status.textContent = 'Téléchargement lancé : ' + (started.title || suggested);
-                showToast('Téléchargement ajouté à la bibliothèque hors ligne.');
-                await openOfflineLibrary();
-            } catch (error) {
-                const status = document.getElementById('video-player-status');
-                if (status) status.textContent = error.message || 'Impossible de télécharger ce flux.';
-                showToast(error.message || 'Téléchargement indisponible.');
             }
         }
 
@@ -3207,7 +3396,7 @@
             try {
                 await window.warisatDesktop.playOfflineDownload(id);
                 showToast('Lecture hors ligne démarrée.');
-                closeOfflineLibrary();
+                returnFromOfflinePage();
             } catch (error) {
                 showToast(error.message || 'Impossible de lire cette vidéo hors ligne.');
             }
@@ -3223,7 +3412,6 @@
                 showToast(error.message || 'Impossible de supprimer ce téléchargement.');
             }
         }
-
 
         async function refreshMediaAiStatus() {
             const status = document.getElementById('media-ai-status');
