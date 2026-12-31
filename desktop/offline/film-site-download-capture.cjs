@@ -33,31 +33,25 @@ class FilmSiteDownloadCapture {
             return false;
         }
 
-        try { item.pause(); } catch {}
-        void this.capture(item);
-        return true;
-    }
-
-    async capture(item) {
-        let manager = null;
-        let started = null;
         try {
-            const access = await this.getOfflineAccess();
-            if (!access?.allowed) {
-                throw new Error('Téléchargement du site Films bloqué : reconnectez-vous pour vérifier votre abonnement et votre accès Hors ligne.');
-            }
-            manager = this.getDownloadManager();
+            // Réserver le fichier et définir le chemin dans le callback will-download
+            // avant tout await : Electron limite setSavePath à cet événement.
+            item.pause();
+            const manager = this.getDownloadManager();
             if (!manager || typeof manager.startExternalDownload !== 'function') {
                 throw new Error('Le gestionnaire Hors ligne n’est pas disponible.');
             }
-
-            started = await manager.startExternalDownload({
+            const started = manager.startExternalDownload({
                 fileName: item.getFilename?.() || '',
                 mimeType: item.getMimeType?.() || '',
                 contentDisposition: item.getContentDisposition?.() || '',
                 totalBytes: item.getTotalBytes?.() || 0,
                 cancel: () => item.cancel?.()
             });
+            if (!started || typeof started.then === 'function' || typeof started.id !== 'string' ||
+                typeof started.filePath !== 'string') {
+                throw new Error('La réservation du fichier temporaire Hors ligne n’a pas abouti.');
+            }
 
             item.setSavePath(started.filePath);
             item.on('updated', () => {
@@ -84,13 +78,27 @@ class FilmSiteDownloadCapture {
                     void manager.failExternalDownload(started.id, message, cancelled);
                 }
             });
+
+            void this.authorizeAndResume(item, manager, started);
+            return true;
+        } catch (error) {
+            try { item.cancel?.(); } catch {}
+            this.reportError(error);
+            return false;
+        }
+    }
+
+    async authorizeAndResume(item, manager, started) {
+        try {
+            const access = await this.getOfflineAccess();
+            if (!access?.allowed) {
+                throw new Error('Téléchargement du site Films bloqué : reconnectez-vous pour vérifier votre abonnement et votre accès Hors ligne.');
+            }
             item.resume?.();
             return { success: true, id: started.id };
         } catch (error) {
             try { item.cancel?.(); } catch {}
-            if (started && manager) {
-                await manager.failExternalDownload(started.id, error.message, false).catch(() => {});
-            }
+            await manager.failExternalDownload(started.id, error.message, false).catch(() => {});
             this.reportError(error);
             return { success: false, message: String(error?.message || error) };
         }

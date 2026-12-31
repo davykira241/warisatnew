@@ -32,7 +32,7 @@ test('captures downloads only from the native Films WebContents', async () => {
     const errors = [];
     const calls = [];
     const manager = {
-        async startExternalDownload(input) {
+        startExternalDownload(input) {
             calls.push(['start', input.fileName, input.mimeType, input.contentDisposition]);
             return { id: 'native-1', filePath: '/offline/.incoming/native-1/source.mkv' };
         },
@@ -82,9 +82,10 @@ test('cancels a site download when offline entitlement is unavailable', async ()
     const item = new FakeDownloadItem();
     const capture = new FilmSiteDownloadCapture({
         getFilmsWebContents: () => filmContents,
-        getDownloadManager: () => {
-            throw new Error('The manager must not be called.');
-        },
+        getDownloadManager: () => ({
+            startExternalDownload: () => ({ id: 'denied-1', filePath: '/offline/.incoming/denied-1/source.mkv' }),
+            failExternalDownload: async (id, message) => errors.push({ id, message })
+        }),
         getOfflineAccess: async () => ({ allowed: false, reason: 'expired' }),
         onError: error => errors.push(error)
     });
@@ -92,8 +93,8 @@ test('cancels a site download when offline entitlement is unavailable', async ()
     session.emit('will-download', {}, item, filmContents);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(item.cancelled, true);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0].message, /abonnement/);
+    assert.equal(errors.length, 2);
+    assert.match(errors[1].message, /abonnement/);
     capture.dispose();
 });
 
@@ -105,7 +106,7 @@ test('cancels an unsupported native download and reports a recoverable error', a
     item.getFilename = () => 'readme.html';
     item.getMimeType = () => 'text/html';
     const manager = {
-        async startExternalDownload() {
+        startExternalDownload() {
             throw new Error('format non pris en charge');
         }
     };
@@ -140,4 +141,40 @@ test('wires the native Films download capture into Electron session and the Offl
     assert.match(main, /mediaAiEngine\.planDownloadSources\(inspected\)/);
     assert.match(preload, /onOfflineDownloadError:\s*callback\s*=>\s*subscribe\('offline:download-error'/);
     assert.match(html, /onOfflineDownloadError\(error\s*=>/);
+});
+
+
+test('sets the Offline save path synchronously inside will-download before entitlement finishes', () => {
+    const session = new EventEmitter();
+    const filmContents = {};
+    const item = new FakeDownloadItem();
+    let resolveAccess;
+    const access = new Promise(resolve => { resolveAccess = resolve; });
+    const calls = [];
+    const manager = {
+        startExternalDownload() {
+            calls.push('reserve');
+            return { id: 'native-sync', filePath: '/offline/.incoming/native-sync/source.mkv' };
+        },
+        reportExternalDownloadProgress() { return true; },
+        async completeExternalDownload() {},
+        async failExternalDownload() {}
+    };
+    const capture = new FilmSiteDownloadCapture({
+        getFilmsWebContents: () => filmContents,
+        getDownloadManager: () => manager,
+        getOfflineAccess: () => access
+    });
+    capture.attach(session);
+    session.emit('will-download', {}, item, filmContents);
+    assert.deepEqual(calls, ['reserve']);
+    assert.equal(item.paused, true);
+    assert.equal(item.filePath, '/offline/.incoming/native-sync/source.mkv');
+    assert.equal(item.resumed, false);
+    resolveAccess({ allowed: true });
+    return new Promise(resolve => setImmediate(() => {
+        assert.equal(item.resumed, true);
+        capture.dispose();
+        resolve();
+    }));
 });

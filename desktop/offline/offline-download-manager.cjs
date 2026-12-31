@@ -1,6 +1,6 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
-const { createReadStream, createWriteStream } = require('node:fs');
+const { createReadStream, createWriteStream, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable, Transform } = require('node:stream');
@@ -230,7 +230,7 @@ class OfflineDownloadManager {
         return { items: completed, active };
     }
 
-    async startExternalDownload({ fileName, mimeType = '', contentDisposition = '', totalBytes = 0, cancel = null } = {}) {
+    startExternalDownload({ fileName, mimeType = '', contentDisposition = '', totalBytes = 0, cancel = null } = {}) {
         if (this.jobs.size >= this.maxConcurrent) {
             throw new Error('Deux téléchargements sont déjà en cours. Attendez qu’un se termine.');
         }
@@ -254,7 +254,7 @@ class OfflineDownloadManager {
 
         const id = crypto.randomUUID();
         const directory = path.join(this.incomingPath, id);
-        await fs.mkdir(directory, { recursive: false });
+        mkdirSync(directory, { recursive: false, mode: 0o700 });
         const filePath = path.join(directory, 'source.' + resolvedExtension);
         const title = sanitizeTitle(safeName.replace(/\.[^.]+$/, '') || 'Vidéo WariSat');
         const job = {
