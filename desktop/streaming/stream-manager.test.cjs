@@ -105,3 +105,24 @@ test('does not silently use a direct HLS URL when the local proxy is unavailable
         /proxy média local est indisponible/
     );
 });
+
+test('passes a requested longer proxy session lifetime for offline preparation', async () => {
+    let proxyInput = null;
+    const manager = new StreamManager({
+        mpvManager: { play: async () => ({ success: true }) },
+        electronSession: { cookies: { get: async () => [] } },
+        streamProxy: {
+            port: 42000,
+            createStreamUrl: input => {
+                proxyInput = input;
+                return 'http://127.0.0.1:42000/s/offline-token';
+            }
+        }
+    });
+    const prepared = await manager.prepareBrowserPlayback('https://cdn.example/movie.mp4', {
+        forceProxy: true,
+        sessionTtlMs: 12 * 60 * 60 * 1000
+    });
+    assert.equal(prepared.proxied, true);
+    assert.equal(proxyInput.ttlMs, 12 * 60 * 60 * 1000);
+});
