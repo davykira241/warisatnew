@@ -9,7 +9,8 @@ const vm = require('node:vm');
 test('le preload installe la protection anti-popup dans le monde principal', () => {
     const source = fs.readFileSync(path.join(__dirname, 'anti-popup-preload.cjs'), 'utf8');
     const listeners = new Map();
-    const pageWindow = { open: () => ({ opened: true }), location: { protocol: 'https:', href: 'https://player.example/' } };
+    const opened = [];
+    const pageWindow = { open: (...args) => { opened.push(args); return { opened: true }; }, location: { protocol: 'https:', href: 'https://player.example/' } };
     const pageDocument = {
         readyState: 'loading',
         addEventListener: (name, callback) => listeners.set(name, callback),
@@ -35,6 +36,7 @@ test('le preload installe la protection anti-popup dans le monde principal', () 
         },
         window: pageWindow,
         document: pageDocument,
+        URL,
         console
     });
 
@@ -44,6 +46,9 @@ test('le preload installe la protection anti-popup dans le monde principal', () 
     assert.match(source, /case 'remove'/);
     injectedFunctions[0].func();
     assert.equal(pageWindow.open('https://advert.example/'), null);
+    const signedUrl = 'https://u14.vidzy.org/dl/asset/sd.mp4?e=1798768231&r=1048576&t=g&s=signature&fn=';
+    assert.deepEqual(pageWindow.open(signedUrl, '_blank'), { opened: true });
+    assert.deepEqual(opened, [[signedUrl, '_blank', undefined]]);
 });
 
 test('le preload ne modifie pas les pages non HTTP(S)', () => {
