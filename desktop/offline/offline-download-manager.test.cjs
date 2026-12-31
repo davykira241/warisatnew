@@ -401,6 +401,83 @@ test('imports a native Films site MKV into the Offline library and reports progr
     }
 });
 
+test('sauvegarde les métadonnées du film et met les jaquettes en cache local pour la bibliothèque', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-film-metadata-cache-'));
+    const posterBytes = Buffer.from('local-poster-image');
+    const backdropBytes = Buffer.from('local-backdrop-image');
+    const session = {
+        async fetch(url) {
+            const bytes = url.endsWith('/poster.jpg') ? posterBytes : backdropBytes;
+            return new Response(bytes, {
+                status: 200,
+                headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.length) }
+            });
+        }
+    };
+    const manager = new OfflineDownloadManager({
+        rootPath,
+        electronSession: session,
+        streamManager: { streamProxy: { port: 43213 } },
+        maxBytes: 1024
+    });
+
+    try {
+        await manager.initialize();
+        const started = manager.startExternalDownload({
+            fileName: 'download.mkv',
+            mimeType: 'video/x-matroska'
+        });
+        assert.equal((await manager.setExternalDownloadMetadata(started.id, {
+            title: 'Le Film Premium',
+            overview: 'Un synopsis de démonstration.',
+            releaseDate: '2024-09-20',
+            genres: ['Drame', 'Thriller'],
+            runtime: 118,
+            rating: 8.2,
+            posterUrl: 'https://cdn.films.example/poster.jpg',
+            backdropUrl: 'https://cdn.films.example/backdrop.jpg'
+        })).pending, true);
+        await fs.writeFile(started.filePath, Buffer.from('native-video'));
+        const record = await manager.completeExternalDownload(started.id);
+        assert.equal(record.title, 'download');
+
+        let item = manager.listDownloads().items[0];
+        for (let attempt = 0; attempt < 50 && !item.posterUrl.startsWith('http://127.0.0.1:'); attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            item = manager.listDownloads().items[0];
+        }
+        assert.equal(item.title, 'Le Film Premium');
+        assert.equal(item.metadata.year, '2024');
+        assert.deepEqual(item.metadata.genres, ['Drame', 'Thriller']);
+        assert.equal(item.metadata.runtime, 118);
+        assert.match(item.posterUrl, /\\/cover\\/.+\\/poster$/);
+        assert.match(item.backdropUrl, /\\/cover\\/.+\\/backdrop$/);
+
+        const posterResponse = await fetch(item.posterUrl);
+        assert.equal(posterResponse.headers.get('content-type'), 'image/jpeg');
+        assert.deepEqual(Buffer.from(await posterResponse.arrayBuffer()), posterBytes);
+        const backdropResponse = await fetch(item.backdropUrl);
+        assert.deepEqual(Buffer.from(await backdropResponse.arrayBuffer()), backdropBytes);
+
+        const reopened = new OfflineDownloadManager({
+            rootPath,
+            electronSession: {},
+            streamManager: { streamProxy: { port: 43214 } },
+            maxBytes: 1024
+        });
+        await reopened.initialize();
+        const persisted = reopened.listDownloads().items[0];
+        assert.equal(persisted.title, 'Le Film Premium');
+        assert.match(persisted.posterUrl, /\\/cover\\/.+\\/poster$/);
+        const persistedPoster = await fetch(persisted.posterUrl);
+        assert.deepEqual(Buffer.from(await persistedPoster.arrayBuffer()), posterBytes);
+        await reopened.close();
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
+
 test('rejects unsupported native site downloads and enforces the existing 20 GB size limit', async () => {
     const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-native-film-reject-'));
     const manager=new OfflineDownloadManager({
