@@ -37,7 +37,7 @@ function extensionForDirect(urlValue, contentType = '') {
     try {
         extension = path.extname(new URL(urlValue).pathname).slice(1).toLowerCase();
     } catch {}
-    const allowed = new Set(['mp4', 'm4v', 'webm', 'mov', 'mkv', 'ts', 'avi']);
+    const allowed = new Set(['mp4', 'm4v', 'webm', 'mov', 'mkv', 'ts']);
     if (allowed.has(extension)) return extension;
     const mime = String(contentType).split(';', 1)[0].trim().toLowerCase();
     const byMime = new Map([
@@ -45,9 +45,7 @@ function extensionForDirect(urlValue, contentType = '') {
         ['video/webm', 'webm'],
         ['video/quicktime', 'mov'],
         ['video/x-matroska', 'mkv'],
-        ['video/mp2t', 'ts'],
-        ['video/x-msvideo', 'avi'],
-        ['video/avi', 'avi']
+        ['video/mp2t', 'ts']
     ]);
     return byMime.get(mime) || null;
 }
@@ -63,7 +61,6 @@ function mimeTypeForFile(filePath) {
         '.mov': 'video/quicktime',
         '.mkv': 'video/x-matroska',
         '.ts': 'video/mp2t',
-        '.avi': 'video/x-msvideo',
         '.aac': 'audio/aac',
         '.mp3': 'audio/mpeg',
         '.bin': 'application/octet-stream'
@@ -102,7 +99,6 @@ class OfflineDownloadManager {
         }
         this.rootPath = rootPath;
         this.indexPath = path.join(rootPath, 'downloads.json');
-        this.incomingPath = path.join(rootPath, '.incoming');
         this.electronSession = electronSession;
         this.streamManager = streamManager;
         this.hlsRunner = hlsRunner;
@@ -120,11 +116,10 @@ class OfflineDownloadManager {
         await this.loadIndex();
         const entries = await fs.readdir(this.rootPath, { withFileTypes: true });
         for (const entry of entries) {
-            if (entry.isDirectory() && (entry.name.endsWith('.partial') || entry.name === '.incoming')) {
+            if (entry.isDirectory() && entry.name.endsWith('.partial')) {
                 await fs.rm(path.join(this.rootPath, entry.name), { recursive: true, force: true });
             }
         }
-        await fs.mkdir(this.incomingPath, { recursive: true });
         await new Promise((resolve, reject) => {
             this.server.once('error', reject);
             this.server.listen(0, '127.0.0.1', resolve);
@@ -210,144 +205,10 @@ class OfflineDownloadManager {
     listDownloads() {
         const completed = Array.from(this.records.values()).sort((a, b) => b.completedAt - a.completedAt);
         const active = Array.from(this.jobs.values()).map(job => ({
-            id: job.id, title: job.title, kind: job.kind, source: job.external ? 'site' : 'warisat',
-            state: job.state, downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
+            id: job.id, title: job.title, kind: job.kind, state: job.state,
+            downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
         }));
         return { items: completed, active };
-    }
-
-    async startExternalDownload({ fileName, mimeType = '', totalBytes = 0, cancel = null } = {}) {
-        if (this.jobs.size >= this.maxConcurrent) {
-            throw new Error('Deux téléchargements sont déjà en cours. Attendez qu’un se termine.');
-        }
-
-        const rawName = String(fileName || '').split(/[\\/]/).pop().trim().slice(0, 180);
-        const safeName = rawName.replace(/[<>:"|?*\\u0000-\\u001f]/g, '_');
-        const extension = path.extname(safeName).slice(1).toLowerCase();
-        const supported = new Set(['mp4', 'm4v', 'webm', 'mov', 'mkv', 'ts', 'avi']);
-        const resolvedExtension = supported.has(extension)
-            ? extension
-            : extensionForDirect('https://download.invalid/video', mimeType);
-
-        if (!resolvedExtension) {
-            throw new Error('Le téléchargement du site Films ne correspond pas à un format vidéo accepté (MP4, MKV, TS, AVI, WebM…).');
-        }
-
-        const expectedBytes = Number(totalBytes || 0);
-        if (expectedBytes > this.maxBytes) {
-            throw new Error('Cette vidéo dépasse la limite de stockage autorisée (20 Go).');
-        }
-
-        const id = crypto.randomUUID();
-        const directory = path.join(this.incomingPath, id);
-        await fs.mkdir(directory, { recursive: false });
-        const filePath = path.join(directory, 'source.' + resolvedExtension);
-        const title = sanitizeTitle(safeName.replace(/\\.[^.]+$/, '') || 'Vidéo WariSat');
-        const job = {
-            id,
-            title,
-            kind: 'file',
-            external: true,
-            externalFilePath: filePath,
-            externalDirectory: directory,
-            externalExtension: resolvedExtension,
-            cancelExternal: typeof cancel === 'function' ? cancel : null,
-            state: 'downloading',
-            downloadedBytes: 0,
-            totalBytes: Number.isFinite(expectedBytes) ? Math.max(0, expectedBytes) : 0,
-            progressBytesNotified: 0,
-            limitExceeded: false,
-            controller: new AbortController()
-        };
-        this.jobs.set(id, job);
-        this.notify({
-            id, title, kind: 'file', source: 'site', state: 'downloading',
-            downloadedBytes: 0, totalBytes: job.totalBytes
-        });
-        return { id, title, filePath };
-    }
-
-    reportExternalDownloadProgress(id, receivedBytes, totalBytes = 0) {
-        const job = this.jobs.get(id);
-        if (!job?.external || job.state !== 'downloading' || job.limitExceeded) return false;
-        const received = Math.max(0, Math.floor(Number(receivedBytes) || 0));
-        const total = Math.max(0, Math.floor(Number(totalBytes) || 0));
-        if (received > this.maxBytes || total > this.maxBytes) {
-            job.limitExceeded = true;
-            return false;
-        }
-        job.downloadedBytes = received;
-        if (total > 0) job.totalBytes = total;
-        this.notify({
-            id, title: job.title, kind: 'file', source: 'site', state: 'downloading',
-            downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes
-        });
-        return true;
-    }
-
-    async completeExternalDownload(id) {
-        const job = this.jobs.get(id);
-        if (!job?.external) throw new Error('Téléchargement natif Films introuvable.');
-        try {
-            if (job.limitExceeded) throw new Error('La limite de stockage de 20 Go a été dépassée.');
-            const stat = await fs.stat(job.externalFilePath);
-            if (!stat.isFile() || stat.size <= 0) {
-                throw new Error('Le site Films n’a fourni aucun fichier vidéo exploitable.');
-            }
-            if (stat.size > this.maxBytes) {
-                throw new Error('Le téléchargement dépasse la limite de stockage autorisée (20 Go).');
-            }
-
-            const finalDirectory = path.join(this.rootPath, job.id);
-            await fs.mkdir(finalDirectory, { recursive: false });
-            const entryName = 'video.' + job.externalExtension;
-            await fs.rename(job.externalFilePath, path.join(finalDirectory, entryName));
-            const record = {
-                id: job.id,
-                title: job.title,
-                kind: 'file',
-                entryName,
-                size: stat.size,
-                completedAt: Date.now(),
-                state: 'completed'
-            };
-            this.records.set(job.id, record);
-            try {
-                await this.saveIndex();
-            } catch (error) {
-                this.records.delete(job.id);
-                await fs.rm(finalDirectory, { recursive: true, force: true });
-                throw error;
-            }
-
-            this.jobs.delete(job.id);
-            await fs.rm(job.externalDirectory, { recursive: true, force: true }).catch(() => {});
-            job.state = 'completed';
-            job.downloadedBytes = stat.size;
-            job.totalBytes = stat.size;
-            this.notify({
-                id: job.id, title: job.title, kind: 'file', source: 'site', state: 'completed',
-                downloadedBytes: stat.size, totalBytes: stat.size
-            });
-            return record;
-        } catch (error) {
-            await this.failExternalDownload(id, error.message, false);
-            throw error;
-        }
-    }
-
-    async failExternalDownload(id, message = 'Le téléchargement lancé depuis le site Films a échoué.', cancelled = false) {
-        const job = this.jobs.get(id);
-        if (!job?.external) return { success: false };
-        this.jobs.delete(id);
-        await fs.rm(job.externalDirectory, { recursive: true, force: true }).catch(() => {});
-        job.state = cancelled ? 'cancelled' : 'error';
-        this.notify({
-            id: job.id, title: job.title, kind: 'file', source: 'site', state: job.state,
-            downloadedBytes: job.downloadedBytes, totalBytes: job.totalBytes,
-            message: String(message || 'Le téléchargement a échoué.').slice(0, 220)
-        });
-        return { success: true };
     }
 
     async fetchLocalHlsManifest(value) {
@@ -697,11 +558,7 @@ class OfflineDownloadManager {
     cancelDownload(id) {
         const job = this.jobs.get(id);
         if (!job) return { success: false };
-        if (job.external && job.cancelExternal) {
-            try { job.cancelExternal(); } catch {}
-            return { success: true };
-        }
-        job.controller?.abort();
+        job.controller.abort();
         return { success: true };
     }
 
@@ -817,10 +674,7 @@ class OfflineDownloadManager {
     }
 
     async close() {
-        for (const job of this.jobs.values()) {
-            if (job.external && job.cancelExternal) { try { job.cancelExternal(); } catch {} }
-            job.controller?.abort();
-        }
+        for (const job of this.jobs.values()) job.controller.abort();
         await new Promise(resolve => {
             if (!this.server.listening) return resolve();
             this.server.close(resolve);

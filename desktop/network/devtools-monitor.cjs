@@ -184,7 +184,7 @@ class DevtoolsMonitor {
             const pageUrl = this.frames.getPageUrl(params.frameId, fallbackPageUrl);
             const frameUrl = this.frames.getFrameUrl(params.frameId, pageUrl);
             this.requests.recordRequest(
-                { ...params, trackerKey: `${sessionId || 'root'}:${params.requestId}`, frameKey: `${sessionId || 'root'}:${params.frameId || ''}` },
+                { ...params, trackerKey: `${sessionId || 'root'}:${params.requestId}` },
                 pageUrl,
                 frameUrl
             );

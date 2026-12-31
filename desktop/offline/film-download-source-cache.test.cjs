@@ -61,34 +61,3 @@ test('main process stores detected Films sources internally and never accepts re
     assert.match(main, /filmDownloadSourceCache\.get\(streamId\) \|\| filmMonitor\?\.detector\?\.get\(streamId\)/);
     assert.doesNotMatch(main, /offline:start-download'[^\n]*url/);
 });
-
-
-test('returns only recent candidates from the same native player frame and page', () => {
-    let now=100000;
-    const cache=new FilmDownloadSourceCache({ttlMs:600000,now:()=>now});
-    const stream=(id,frameKey,pageUrl,timestamp)=>({
-        id,url:'https://cdn.example/'+id+'.m3u8',frameKey,pageUrl,timestamp,
-        mimeType:'application/vnd.apple.mpegurl'
-    });
-    const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    const otherFrame='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-    const otherPage='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-    cache.remember(stream(a,'target-1:frame-1','https://films.example/watch/42',now));
-    cache.remember(stream(b,'target-1:frame-1','https://films.example/watch/42',now+1000));
-    cache.remember(stream(otherFrame,'target-2:frame-1','https://films.example/watch/42',now+1000));
-    cache.remember(stream(otherPage,'target-1:frame-1','https://films.example/watch/43',now+1000));
-    const related=cache.getRelatedCandidates(a);
-    assert.deepEqual(related.map(item=>item.id).sort(),[a,b].sort());
-});
-
-test('always includes the selected stream when other related entries are outside the grouping window', () => {
-    const now=100000;
-    const cache=new FilmDownloadSourceCache({ttlMs:600000,now:()=>now});
-    const id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-    cache.remember({
-        id,url:'https://cdn.example/old.m3u8',
-        frameKey:'target:frame',pageUrl:'https://films.example/watch/old',timestamp:now-100000
-    });
-    assert.deepEqual(cache.getRelatedCandidates(id).map(item=>item.id),[id]);
-});

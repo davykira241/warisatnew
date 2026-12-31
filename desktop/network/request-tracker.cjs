@@ -48,7 +48,6 @@ class RequestTracker {
             pageUrl,
             frameUrl,
             frameId: params.frameId || existing?.frameId || '',
-            frameKey: params.frameKey || existing?.frameKey || '',
             resourceType: params.type || existing?.resourceType || '',
             mimeType: existing?.mimeType || '',
             responseHeaders: existing?.responseHeaders || {},
