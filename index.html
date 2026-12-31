@@ -2915,6 +2915,10 @@
         async function handleMediaPlaybackFailure(fromEngine, failureCategory, statusElement) {
             const context = activeMediaPlayback;
             if (!context || context.engine !== fromEngine || !context.plan || !window.warisatDesktop) return false;
+            if (context.playbackConfirmed) {
+                if (statusElement) statusElement.textContent = 'La lecture s’est interrompue après son démarrage ; aucun changement automatique de lecteur ne sera imposé.';
+                return false;
+            }
 
             const shouldFallback = await window.warisatDesktop.shouldFallbackMediaPlayback({
                 plan: context.plan,
@@ -3116,6 +3120,7 @@
                 status.textContent = 'Lecture MPV confirmée';
                 const context = activeMediaPlayback;
                 if (context?.engine === 'mpv') {
+                    context.playbackConfirmed = true;
                     void recordMediaPlaybackOutcome(context, 'mpv', true);
                     const aiStatus = document.getElementById('media-ai-status');
                     if (aiStatus) aiStatus.textContent = 'IA Média : MPV fonctionne, préférence actualisée localement.';
@@ -3309,6 +3314,7 @@
                 await video.play();
                 if (status) status.textContent = 'Lecture navigateur confirmée.';
                 if (activeMediaPlayback?.engine === 'browser') {
+                    activeMediaPlayback.playbackConfirmed = true;
                     await recordMediaPlaybackOutcome(activeMediaPlayback, 'browser', true);
                     const aiStatus = document.getElementById('media-ai-status');
                     if (aiStatus) aiStatus.textContent = 'IA Média : lecture navigateur confirmée, résultat mémorisé localement.';
