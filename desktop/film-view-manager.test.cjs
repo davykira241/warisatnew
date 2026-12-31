@@ -308,6 +308,7 @@ test('l’assistant de téléchargement Films est une vue native isolée au-dess
         module: moduleStub,
         exports: moduleStub.exports,
         require: fakeRequire,
+        __dirname: path.join(projectRoot, 'desktop'),
         console,
         setImmediate,
         queueMicrotask,
