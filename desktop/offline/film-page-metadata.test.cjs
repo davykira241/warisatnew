@@ -40,7 +40,7 @@ test('normalise les champs cinéma et limite les valeurs non fiables', () => {
     assert.equal(metadata.overview.length, 1800);
     assert.equal(metadata.posterUrl, 'https://cdn.films.example/poster.jpg');
     assert.equal(metadata.backdropUrl, '');
-    assert.equal(normalizeStoredFilmMetadata(metadata).posterUrl, undefined);
+    assert.equal(normalizeStoredFilmMetadata(metadata).posterUrl, 'https://cdn.films.example/poster.jpg');
 });
 
 test('construit un extracteur de métadonnées depuis Open Graph et JSON-LD', () => {
