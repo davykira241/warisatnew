@@ -52,7 +52,7 @@ function classifyFailure(error) {
     const message = String(error?.message || error?.text || error || '').toLowerCase();
     const value = code + ' ' + message;
 
-    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|http\s*(4\d\d|5\d\d)|status\s*(401|403|404|429|5\d\d)|econn|enotfound|tls|certificate/.test(value)) {
+    if (/err_name_not_resolved|dns|timed?\s*out|timeout|connection\s*(refused|reset|closed)|network|http\s*(4\d\d|5\d\d)|status\s*(401|403|404|429|5\d\d)|econn|enotfound|enoent|tls|certificate/.test(value)) {
         if (/401|403|unauthori[sz]ed|forbidden|authentication|cookie|token/.test(value)) return 'authentication';
         return 'network';
     }
@@ -165,8 +165,14 @@ class MediaAiEngine {
         const extension = getExtension(url);
         const mediaKind = classifyMedia(url, mimeType);
         const customHeaders = hasCustomHeaders(headers);
+        const mime = String(mimeType || '').toLowerCase().split(';')[0].trim();
+        const browserMimeSupported = [
+            'video/mp4', 'video/webm', 'video/ogg',
+            'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/wav'
+        ].includes(mime);
         const browserSupported = !customHeaders && (
             mediaKind === 'hls' ||
+            browserMimeSupported ||
             (mediaKind === 'audio' && BROWSER_EXTENSIONS.has(extension)) ||
             (mediaKind === 'video' && BROWSER_EXTENSIONS.has(extension))
         );
