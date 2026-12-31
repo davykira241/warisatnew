@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('warisatDesktop', {
     openDetectedMediaWithAi: streamId => ipcRenderer.invoke('media-ai:open-detected', streamId),
     prepareDetectedBrowserUrl: streamId => ipcRenderer.invoke('media-ai:prepare-detected-browser-url', streamId),
     copyDetectedStream: streamId => ipcRenderer.invoke('copy-detected-stream', streamId),
-    startOfflineDownload: (streamId, title) => ipcRenderer.invoke('offline:start-download', streamId, title),
+    startOfflineDownload: (streamId, title, source = 'any') => ipcRenderer.invoke('offline:start-download', streamId, title, source),
     listOfflineDownloads: () => ipcRenderer.invoke('offline:list'),
     cancelOfflineDownload: id => ipcRenderer.invoke('offline:cancel', id),
     deleteOfflineDownload: id => ipcRenderer.invoke('offline:delete', id),
