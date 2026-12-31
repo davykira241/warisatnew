@@ -58,3 +58,12 @@ test('captures safe filename metadata but never stores credentials or cookies', 
     assert.equal(entry.headers.cookie, undefined);
     assert.deepEqual(selectSafeResponseHeaders({ 'Set-Cookie': 'secret' }), {});
 });
+
+
+test('classifies an opaque download by its safe Content-Disposition filename', () => {
+    const tracker = new RequestTracker();
+    tracker.recordRequest({requestId:'opaque',type:'Fetch',request:{url:'https://cdn.example/download.php?id=42',headers:{Cookie:'secret'}}},'https://films.example/watch','https://films.example/watch');
+    const entry = tracker.recordResponse({requestId:'opaque',response:{status:200,mimeType:'application/octet-stream',headers:{'Content-Disposition':"attachment; filename*=UTF-8''Le%20Film.mkv",'Set-Cookie':'private=1'}}});
+    assert.deepEqual(tracker.classify(entry),{type:'mkv',extension:'mkv'});
+    assert.equal(JSON.stringify(entry).includes('private=1'),false);
+});

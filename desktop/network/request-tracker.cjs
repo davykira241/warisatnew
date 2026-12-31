@@ -48,6 +48,7 @@ class RequestTracker {
             pageUrl,
             frameUrl,
             frameId: params.frameId || existing?.frameId || '',
+            frameKey: params.frameKey || existing?.frameKey || '',
             resourceType: params.type || existing?.resourceType || '',
             mimeType: existing?.mimeType || '',
             responseHeaders: existing?.responseHeaders || {},
@@ -81,7 +82,7 @@ class RequestTracker {
 
     classify(entry) {
         return entry
-            ? classifyMediaResource(entry.url, entry.mimeType, entry.resourceType)
+            ? classifyMediaResource(entry.url, entry.mimeType, entry.resourceType, entry.responseHeaders)
             : null;
     }
 
