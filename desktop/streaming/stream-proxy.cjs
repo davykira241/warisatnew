@@ -131,11 +131,21 @@ function corsHeaders() {
 }
 
 class StreamProxy {
-    constructor({ host = '127.0.0.1', port = 0, ttlMs = 15 * 60 * 1000, lookupHost = dns.promises.lookup } = {}) {
+    constructor({
+        host = '127.0.0.1',
+        port = 0,
+        ttlMs = 15 * 60 * 1000,
+        lookupHost = dns.promises.lookup,
+        cookieResolver = null,
+        cookieCacheTtlMs = 15000
+    } = {}) {
         this.host = host;
         this.port = port;
         this.ttlMs = ttlMs;
         this.lookupHost = lookupHost;
+        this.cookieResolver = typeof cookieResolver === 'function' ? cookieResolver : null;
+        this.cookieCacheTtlMs = cookieCacheTtlMs;
+        this.cookieCache = new Map();
         this.sessions = new Map();
         this.server = http.createServer((request, response) => this.handle(request, response));
     }
@@ -204,6 +214,7 @@ class StreamProxy {
 
     close() {
         this.sessions.clear();
+        this.cookieCache.clear();
         return new Promise(resolve => {
             if (!this.server.listening) return resolve();
             this.server.close(resolve);
@@ -253,6 +264,34 @@ class StreamProxy {
         return addresses[0];
     }
 
+    async resolveCookieHeader(session, target) {
+        if (this.cookieResolver) {
+            const cacheKey = target.origin.toLowerCase();
+            const cached = this.cookieCache.get(cacheKey);
+            let cookieJar = cached && cached.expiresAt > Date.now() ? cached.cookies : null;
+            if (!cookieJar) {
+                try {
+                    const result = await this.cookieResolver(target.href);
+                    cookieJar = normalizeCookieJar(result);
+                    this.cookieCache.set(cacheKey, {
+                        cookies: cookieJar,
+                        expiresAt: Date.now() + this.cookieCacheTtlMs
+                    });
+                    while (this.cookieCache.size > 100) {
+                        this.cookieCache.delete(this.cookieCache.keys().next().value);
+                    }
+                } catch {
+                    cookieJar = null;
+                }
+            }
+            if (cookieJar) {
+                const resolvedHeader = getCookieHeaderForTarget({ cookieJar }, target);
+                if (resolvedHeader) return resolvedHeader;
+            }
+        }
+        return getCookieHeaderForTarget(session, target);
+    }
+
     createPinnedLookup(resolved) {
         return (_hostname, options, callback) => {
             if (options?.all) {
@@ -282,7 +321,7 @@ class StreamProxy {
         }
         if (request.headers.range) headers.range = request.headers.range;
         if (!headers['user-agent'] && request.headers['user-agent']) headers['user-agent'] = request.headers['user-agent'];
-        const cookieHeader = getCookieHeaderForTarget(session, target);
+        const cookieHeader = await this.resolveCookieHeader(session, target);
         if (cookieHeader) headers.cookie = cookieHeader;
 
         const transport = target.protocol === 'https:' ? https : http;
