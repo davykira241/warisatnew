@@ -542,6 +542,8 @@ test('sauvegarde les métadonnées du film et met les jaquettes en cache local p
         assert.equal(item.metadata.year, '2024');
         assert.deepEqual(item.metadata.genres, ['Drame', 'Thriller']);
         assert.equal(item.metadata.runtime, 118);
+        assert.equal(item.posterOffline, true);
+        assert.equal(item.backdropOffline, true);
         assert.equal(item.posterUrl.includes('/cover/'), true);
         assert.equal(item.posterUrl.endsWith('/poster'), true);
         assert.equal(item.backdropUrl.includes('/cover/'), true);
