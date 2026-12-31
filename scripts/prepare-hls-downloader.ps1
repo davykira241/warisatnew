@@ -58,6 +58,25 @@ function Get-PeMachine([string]$filePath) {
     }
 }
 
+function Invoke-NativeCapture([string]$executablePath, [string[]]$arguments, [string]$label) {
+    $stdoutPath = Join-Path $tempRoot ([guid]::NewGuid().ToString('N') + '.stdout.txt')
+    $stderrPath = Join-Path $tempRoot ([guid]::NewGuid().ToString('N') + '.stderr.txt')
+    try {
+        $process = Start-Process -FilePath $executablePath -ArgumentList $arguments -WorkingDirectory $destination -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+        $stdout = if (Test-Path $stdoutPath) { Get-Content -Path $stdoutPath -Raw } else { '' }
+        $stderr = if (Test-Path $stderrPath) { Get-Content -Path $stderrPath -Raw } else { '' }
+        $combined = ($stdout + [Environment]::NewLine + $stderr).Trim()
+
+        if ($process.ExitCode -ne 0) {
+            $detail = if ($combined.Length -gt 1200) { $combined.Substring(0, 1200) } else { $combined }
+            throw ($label + ' a échoué avec le code ' + $process.ExitCode + ': ' + $detail)
+        }
+        return $combined
+    } finally {
+        Remove-Item -Path $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Invoke-WebRequest -Uri $nreUrl -OutFile $nreArchive -UseBasicParsing
 $actualNreSha256 = Get-Sha256 $nreArchive
 if ($actualNreSha256 -ne $nreSha256) {
@@ -97,25 +116,22 @@ if ((Get-PeMachine (Join-Path $destination 'ffmpeg.exe')) -ne 0x8664 -or
     throw 'Les outils FFmpeg/FFprobe ne sont pas des exécutables Windows x64.'
 }
 
-$ffmpegVersion = (& (Join-Path $destination 'ffmpeg.exe') -version 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) {
-    throw 'FFmpeg ne démarre pas dans son répertoire de dépendances.'
-}
-$ffmpegLicense = (& (Join-Path $destination 'ffmpeg.exe') -L 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0 -or $ffmpegLicense -notmatch 'Lesser General Public License') {
+$ffmpegPath = Join-Path $destination 'ffmpeg.exe'
+$ffprobePath = Join-Path $destination 'ffprobe.exe'
+$nrePath = Join-Path $destination 'N_m3u8DL-RE.exe'
+
+# Start-Process captures stdout/stderr to files. Native stderr output is common
+# for FFmpeg and must not be promoted to a terminating PowerShell error.
+$ffmpegVersion = Invoke-NativeCapture $ffmpegPath @('-version') 'FFmpeg'
+$ffmpegLicense = Invoke-NativeCapture $ffmpegPath @('-L') 'Vérification de licence FFmpeg'
+if ($ffmpegLicense -notmatch 'Lesser General Public License') {
     throw 'Le binaire FFmpeg téléchargé ne confirme pas la licence LGPL attendue.'
 }
 if ($ffmpegLicense -match 'GNU General Public License version') {
     throw 'Un binaire FFmpeg GPL a été détecté ; seul le build LGPL partagé est autorisé.'
 }
-$ffprobeVersion = (& (Join-Path $destination 'ffprobe.exe') -version 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) {
-    throw 'FFprobe ne démarre pas dans son répertoire de dépendances.'
-}
-$nreVersion = (& (Join-Path $destination 'N_m3u8DL-RE.exe') --version 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) {
-    throw 'N_m3u8DL-RE ne démarre pas sur le runner Windows.'
-}
+$ffprobeVersion = Invoke-NativeCapture $ffprobePath @('-version') 'FFprobe'
+$nreVersion = Invoke-NativeCapture $nrePath @('--version') 'N_m3u8DL-RE'
 
 $licenseDirectory = Join-Path $destination 'licenses'
 New-Item -ItemType Directory -Force -Path $licenseDirectory | Out-Null
