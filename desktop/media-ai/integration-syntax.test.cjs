@@ -29,7 +29,7 @@ test('inline Desktop renderer script is syntactically valid and connected to the
     assert.match(scripts.at(-1), /planMediaPlayback/);
     assert.match(scripts.at(-1), /handleMediaPlaybackFailure/);
     assert.match(scripts.at(-1), /openDetectedMediaWithAi/);
-    assert.match(scripts.at(-1), /context\\.playbackConfirmed/);
+    assert.match(scripts.at(-1), /context\.playbackConfirmed/);
     assert.match(scripts.at(-1), /prepareBrowserMediaUrl/);
 });
 
