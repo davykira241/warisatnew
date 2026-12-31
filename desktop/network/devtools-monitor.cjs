@@ -18,7 +18,8 @@ class DevtoolsMonitor {
         this.attached = false;
         this.ownsDebugger = false;
         this.handleMessage = (_event, method, params, sessionId) => {
-            this.handleProtocolMessage(method, params, sessionId);
+            const result = this.handleProtocolMessage(method, params, sessionId);
+            if (result && typeof result.catch === 'function') result.catch(this.onError);
         };
         this.handleDetach = () => this.detach();
     }
@@ -65,6 +66,49 @@ class DevtoolsMonitor {
         for (const child of tree.childFrames || []) this.addFrameTree(child, false);
     }
 
+    collectFrames() {
+        const root = this.webContents.mainFrame;
+        if (!root) return [];
+        if (Array.isArray(root.framesInSubtree)) return root.framesInSubtree;
+        const frames = [];
+        const queue = [root];
+        const seen = new Set();
+        while (queue.length) {
+            const frame = queue.shift();
+            if (!frame || seen.has(frame)) continue;
+            seen.add(frame);
+            frames.push(frame);
+            for (const child of frame.frames || []) queue.push(child);
+        }
+        return frames;
+    }
+
+    async resolveFrameTitle(frameUrl, pageUrl) {
+        try {
+            const frames = this.collectFrames();
+            const candidates = [frameUrl, pageUrl, this.webContents.getURL()].filter(Boolean);
+            for (const candidateUrl of candidates) {
+                const frame = frames.find(item => item.url === candidateUrl);
+                if (!frame || frame.isDestroyed?.()) continue;
+                const value = await frame.executeJavaScript('document.title');
+                const title = String(value || '').trim().slice(0, 256);
+                if (title) return title;
+            }
+        } catch {}
+        return '';
+    }
+
+    async offerMedia(entry, candidate) {
+        try {
+            const pageTitle = await this.resolveFrameTitle(entry.frameUrl, entry.pageUrl);
+            if (pageTitle) entry.pageTitle = pageTitle;
+            return this.detector.offer(entry, candidate);
+        } catch (error) {
+            this.onError(error);
+            return this.detector.offer(entry, candidate);
+        }
+    }
+
     handleProtocolMessage(method, params = {}, sessionId) {
         if (method === 'Target.attachedToTarget') {
             const childSessionId = params.sessionId;
@@ -89,7 +133,12 @@ class DevtoolsMonitor {
         if (method === 'Network.requestWillBeSent') {
             const fallbackPageUrl = this.webContents.getURL();
             const pageUrl = this.frames.getPageUrl(params.frameId, fallbackPageUrl);
-            this.requests.recordRequest({ ...params, trackerKey: `${sessionId || 'root'}:${params.requestId}` }, pageUrl);
+            const frameUrl = this.frames.getFrameUrl(params.frameId, pageUrl);
+            this.requests.recordRequest(
+                { ...params, trackerKey: `${sessionId || 'root'}:${params.requestId}` },
+                pageUrl,
+                frameUrl
+            );
             return;
         }
 
@@ -100,16 +149,15 @@ class DevtoolsMonitor {
             });
             const candidate = this.requests.classify(entry);
             if (entry?.blockedReason && isDownloadableMedia(candidate)) {
-                this.detector.consider(entry, candidate);
-            } else if (
+                return this.offerMedia(entry, candidate);
+            }
+            if (
                 entry &&
                 Number(entry.status) >= 200 &&
                 Number(entry.status) < 400 &&
                 isDownloadableMedia(candidate)
             ) {
-                // À la manière d'un gestionnaire de téléchargement intégré :
-                // remonter les réponses vidéo réellement servies, même non bloquées.
-                this.detector.offer(entry, candidate);
+                return this.offerMedia(entry, candidate);
             }
             return;
         }
@@ -121,7 +169,7 @@ class DevtoolsMonitor {
             });
             const candidate = this.requests.classify(entry);
             if (entry && params.blockedReason && isDownloadableMedia(candidate)) {
-                this.detector.consider(entry, candidate);
+                return this.detector.consider(entry, candidate);
             }
         }
     }
@@ -136,8 +184,10 @@ class DevtoolsMonitor {
         return this.detector.offer({
             url: value,
             pageUrl: this.webContents.getURL(),
+            frameUrl: this.webContents.getURL(),
             blockedReason: 'popup-requested',
-            headers: {}
+            headers: {},
+            responseHeaders: {}
         }, candidate);
     }
 
