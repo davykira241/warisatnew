@@ -3635,17 +3635,7 @@
 
         function handleDetectedMedia(stream) {
             if (!stream || typeof stream.id !== 'string' || typeof stream.url !== 'string') return;
-
-            // Les flux Films disposent de leur bouton flottant dans la WebContentsView native.
-            if (stream.source === 'films') {
-                hideMediaDownloadAssistant();
-                detectedStreamId = stream.id;
-                detectedStreamTitle = stream.title || 'Vidéo WariSat';
-                detectedStreamSource = 'films';
-                return;
-            }
-
-            // Les autres serveurs utilisent le menu WariSat flottant au-dessus de leur page.
+            // Tous les serveurs, y compris Films, partagent le même bouton de barre de menu.
             renderMediaDownloadAssistant(stream);
         }
 
