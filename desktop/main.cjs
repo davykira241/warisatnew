@@ -130,13 +130,34 @@ function sendToMain(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
+async function isOfflineEncryptionAvailable() {
+    if (!offlineEntitlementPath || typeof safeStorage.isAsyncEncryptionAvailable !== 'function') return false;
+    try {
+        return await safeStorage.isAsyncEncryptionAvailable();
+    } catch {
+        return false;
+    }
+}
+
+async function writeEncryptedOfflineRecord(plainText) {
+    const encrypted = await safeStorage.encryptStringAsync(plainText);
+    const temporaryPath = offlineEntitlementPath + '.tmp';
+    await fsPromises.writeFile(temporaryPath, encrypted, { mode: 0o600 });
+    await fsPromises.rename(temporaryPath, offlineEntitlementPath);
+}
+
 async function readOfflineEntitlement() {
-    if (!offlineEntitlementPath || !safeStorage.isEncryptionAvailable()) {
+    if (!await isOfflineEncryptionAvailable()) {
         return { allowed: false, reason: 'secure-storage-unavailable' };
     }
     try {
         const encrypted = await fsPromises.readFile(offlineEntitlementPath);
-        const record = JSON.parse(safeStorage.decryptString(encrypted));
+        const decrypted = await safeStorage.decryptStringAsync(encrypted);
+        const plainText = typeof decrypted === 'string' ? decrypted : decrypted.result;
+        const record = JSON.parse(plainText);
+        if (decrypted?.shouldReEncrypt) {
+            await writeEncryptedOfflineRecord(plainText);
+        }
         return validateOfflineAccessRecord(record);
     } catch (error) {
         if (error.code !== 'ENOENT') {
@@ -147,7 +168,7 @@ async function readOfflineEntitlement() {
 }
 
 async function saveOfflineEntitlement(profile) {
-    if (!offlineEntitlementPath || !safeStorage.isEncryptionAvailable()) {
+    if (!await isOfflineEncryptionAvailable()) {
         throw new Error('Le stockage sécurisé Windows est indisponible ; le mode hors ligne ne peut pas être activé.');
     }
     const record = buildOfflineAccessRecord(profile);
@@ -156,10 +177,7 @@ async function saveOfflineEntitlement(profile) {
         return { allowed: false, reason: 'subscription-inactive' };
     }
     await fsPromises.mkdir(path.dirname(offlineEntitlementPath), { recursive: true });
-    const temporaryPath = offlineEntitlementPath + '.tmp';
-    const encrypted = safeStorage.encryptString(JSON.stringify(record));
-    await fsPromises.writeFile(temporaryPath, encrypted, { mode: 0o600 });
-    await fsPromises.rename(temporaryPath, offlineEntitlementPath);
+    await writeEncryptedOfflineRecord(JSON.stringify(record));
     return validateOfflineAccessRecord(record);
 }
 
