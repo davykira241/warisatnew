@@ -14,6 +14,7 @@ class FilmSiteDownloadCapture {
         this.getOfflineAccess = getOfflineAccess;
         this.onError = typeof onError === 'function' ? onError : () => {};
         this.session = null;
+        this.pendingSignedDownloads = new Map();
         this.handleWillDownload = this.handleWillDownload.bind(this);
     }
 
@@ -199,6 +200,7 @@ class FilmSiteDownloadCapture {
             this.session.removeListener?.('will-download', this.handleWillDownload);
             this.session = null;
         }
+        this.pendingSignedDownloads.clear();
     }
 }
 
