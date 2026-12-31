@@ -17,6 +17,7 @@ const { VpnManager } = require('./vpn/vpn-manager.cjs');
 const { FilmViewManager } = require('./film-view-manager.cjs');
 const { MediaAiEngine, classifyFailure } = require('./media-ai/media-ai-engine.cjs');
 const { getCookiesForStream } = require('./streaming/cookie-manager.cjs');
+const { OfflineDownloadManager } = require('./offline/offline-download-manager.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
 
@@ -56,6 +57,7 @@ let tabManager;
 let navigationManager;
 let filmViewManager;
 let mediaAiEngine;
+let offlineDownloadManager;
 
 
 function dispatchWarisatAuthDeepLink() {
@@ -354,6 +356,43 @@ ipcMain.handle('copy-detected-stream', (event, streamId) => {
     return { success: true };
 });
 
+ipcMain.handle('offline:start-download', async (event, streamId, title) => {
+    assertTrustedFrame(event);
+    if (typeof streamId !== 'string' || streamId.length > 64 || !offlineDownloadManager) {
+        throw new Error('La référence du flux ou la bibliothèque hors ligne est indisponible.');
+    }
+    const stream = monitor?.detector.get(streamId) || filmMonitor?.detector.get(streamId);
+    if (!stream) throw new Error('Ce flux n’est plus disponible. Rechargez la page et réessayez.');
+    return offlineDownloadManager.startDownload({ stream, title: typeof title === 'string' ? title.slice(0, 120) : '' });
+});
+
+ipcMain.handle('offline:list', event => {
+    assertTrustedFrame(event);
+    if (!offlineDownloadManager) return { items: [], active: [] };
+    return offlineDownloadManager.listDownloads();
+});
+
+ipcMain.handle('offline:cancel', (event, id) => {
+    assertTrustedFrame(event);
+    if (typeof id !== 'string' || id.length > 64) throw new Error('Identifiant de téléchargement invalide.');
+    return offlineDownloadManager?.cancelDownload(id) || { success: false };
+});
+
+ipcMain.handle('offline:delete', async (event, id) => {
+    assertTrustedFrame(event);
+    if (typeof id !== 'string' || id.length > 64) throw new Error('Identifiant de téléchargement invalide.');
+    return offlineDownloadManager?.deleteDownload(id) || { success: false };
+});
+
+ipcMain.handle('offline:play', async (event, id) => {
+    assertTrustedFrame(event);
+    if (typeof id !== 'string' || id.length > 64 || !offlineDownloadManager) {
+        throw new Error('Téléchargement hors ligne indisponible.');
+    }
+    const url = offlineDownloadManager.getPlaybackUrl(id);
+    return withMpvWindow(() => mpvManager.play({ url }));
+});
+
 ipcMain.handle('mpv-command', async (event, command) => {
     assertTrustedFrame(event);
     return mpvManager.command(command);
@@ -612,6 +651,18 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         electronSession: browserSession,
         streamProxy
     });
+    offlineDownloadManager = new OfflineDownloadManager({
+        rootPath: path.join(app.getPath('userData'), 'offline-media'),
+        electronSession: browserSession,
+        streamManager,
+        onProgress: progress => sendToMain('offline:download-progress', progress)
+    });
+    try {
+        await offlineDownloadManager.initialize();
+    } catch (error) {
+        console.error('Initialisation de la bibliothèque hors ligne impossible :', error.message);
+        offlineDownloadManager = null;
+    }
     createWindow();
 
     app.on('activate', () => {
@@ -624,6 +675,7 @@ app.on('before-quit', event => {
     adBlockManager?.dispose();
     webRequestCoordinator?.detach();
     if (streamProxy) void streamProxy.close();
+    if (offlineDownloadManager) void offlineDownloadManager.close();
     if (isQuitting || !mpvManager.current) return;
     event.preventDefault();
     isQuitting = true;
