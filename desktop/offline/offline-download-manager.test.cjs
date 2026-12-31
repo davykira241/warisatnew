@@ -384,7 +384,7 @@ test('imports a native Films site MKV into the Offline library and reports progr
         await fs.writeFile(started.filePath,Buffer.from('native-site-video'));
         const record=await manager.completeExternalDownload(started.id);
         assert.equal(record.kind,'file');
-        assert.match(record.entryName,/\\.mkv$/i);
+        assert.match(record.entryName,/\.mkv$/i);
         assert.equal(manager.listDownloads().active.length,0);
         assert.equal(manager.listDownloads().items.length,1);
         const reopened = new OfflineDownloadManager({rootPath,electronSession:{},streamManager:{streamProxy:{port:43210}},maxBytes:1024});
