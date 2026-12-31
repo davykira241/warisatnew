@@ -258,7 +258,7 @@ test('la détection de flux alimente le bouton Télécharger de la barre sans la
     assert.match(html, /id="offline-screen"/);
     assert.match(html, /function openOfflinePage\(/);
     assert.doesNotMatch(html, /id="offline-library-modal"/);
-    assert.match(html, /const onlineSessionIsValid/);
+    assert.match(html, /const onlineSubscriberSessionIsValid/);
     const offlineOpen = html.match(/async function openOfflinePage\(returnTarget\) \{[\s\S]*?function returnFromOfflinePage\(/);
     assert.ok(offlineOpen, 'La navigation Hors ligne doit être définie.');
     assert.doesNotMatch(offlineOpen[0], /saveOfflineAccessSnapshot/, 'L’ouverture de la page ne doit pas renouveler la grâce hors ligne.');

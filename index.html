@@ -3328,13 +3328,9 @@
 
             try {
                 let access = await window.warisatDesktop.getOfflineAccess();
-                if (!access?.allowed && currentSession && isSessionValid()) {
-                    if (currentSession.isAdmin === true) {
-                        access = await saveOfflineAccessSnapshot(currentSession);
-                    } else {
-                        await checkSubscriptionAccess();
-                        access = await window.warisatDesktop.getOfflineAccess();
-                    }
+                if (!access?.allowed && currentSession && isSessionValid() && currentSession.isAdmin !== true) {
+                    await checkSubscriptionAccess();
+                    access = await window.warisatDesktop.getOfflineAccess();
                 }
                 if (!access?.allowed) {
                     throw new Error('Téléchargement bloqué : abonnement actif et validation locale sécurisée requis' +
@@ -3399,24 +3395,16 @@
                 return;
             }
             try {
-                let access = await window.warisatDesktop.getOfflineAccess();
-                const onlineAdminSessionIsValid = Boolean(
-                    currentSession?.isAdmin === true &&
-                    isSessionValid() &&
-                    currentSession.blocked !== true
-                );
+                const access = await window.warisatDesktop.getOfflineAccess();
                 const onlineSubscriberSessionIsValid = Boolean(
                     currentSession &&
                     currentSession.isAdmin !== true &&
                     isSessionValid() &&
                     currentSession.blocked !== true
                 );
-                if (!access?.allowed && onlineAdminSessionIsValid) {
-                    access = await saveOfflineAccessSnapshot(currentSession);
-                }
-                // Un administrateur confirmé par Supabase dispose, comme un abonné,
-                // d'une fenêtre locale chiffrée de 24 heures.
-                if (!access?.allowed && !onlineAdminSessionIsValid && !onlineSubscriberSessionIsValid) {
+                // L'accès administrateur reste limité à 24 heures après la dernière
+                // authentification Supabase. Réouvrir cette page ne renouvelle pas la grâce.
+                if (!access?.allowed && !onlineSubscriberSessionIsValid) {
                     await refreshOfflineAccessButton();
                     const message = 'L’accès hors ligne n’est plus valide. Connectez-vous à Internet pour vérifier votre abonnement.';
                     if (document.getElementById('tv-interface')?.classList.contains('hidden')) showAuthAlert(message);
@@ -3437,7 +3425,7 @@
                 hideMediaDownloadAssistant();
                 await window.warisatDesktop.setFilmViewVisible(false).catch(() => {});
                 await refreshOfflineLibrary();
-                if (!access?.allowed && onlineSessionIsValid) {
+                if (!access?.allowed && onlineSubscriberSessionIsValid) {
                     const status = document.getElementById('offline-library-status');
                     if (status) status.textContent = 'Bibliothèque ouverte. Pour télécharger ou lire un fichier, vérifiez votre abonnement en ligne afin de renouveler l’autorisation sécurisée.';
                 }
