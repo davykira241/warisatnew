@@ -3275,7 +3275,7 @@
 
             video.onerror = () => {
                 const mediaErrorCode = video.error?.code;
-                const category = mediaErrorCode === 4 ? 'format' : 'network';
+                const category = mediaErrorCode === 3 || mediaErrorCode === 4 ? 'format' : 'network';
                 void handleMediaPlaybackFailure('browser', category, statusElement);
             };
 
