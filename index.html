@@ -179,7 +179,124 @@
                 linear-gradient(90deg, rgba(3, 3, 5, 0.82), rgba(3, 3, 5, 0.34) 55%, rgba(3, 3, 5, 0.76)),
                 linear-gradient(180deg, rgba(3, 3, 5, 0.38), rgba(3, 3, 5, 0.82));
         }
-    </style>
+    
+        /* Premium WariSat offline movie library */
+        #offline-screen {
+            background:
+                radial-gradient(ellipse at 12% -8%, rgba(174, 119, 35, .12), transparent 35rem),
+                radial-gradient(ellipse at 96% 20%, rgba(71, 82, 125, .11), transparent 32rem),
+                linear-gradient(145deg, #090b10 0%, #07080c 52%, #0b0c12 100%);
+        }
+        .offline-library-shell { position: relative; }
+        .offline-library-header { border-bottom: 1px solid rgba(255,255,255,.075); }
+        .offline-hero { min-height: 310px; background: linear-gradient(120deg, #191b25, #0c0e14 68%, #17100b); }
+        .offline-hero-image {
+            position: absolute; inset: 0 0 0 auto; width: 75%; height: 100%;
+            object-fit: cover; object-position: center 34%; opacity: .48;
+            mask-image: linear-gradient(90deg, transparent 0%, #000 30%);
+            -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%);
+            transition: opacity .3s ease;
+        }
+        .offline-hero-shade {
+            position: absolute; inset: 0;
+            background: linear-gradient(90deg, #11131b 0%, rgba(17,19,27,.94) 34%, rgba(17,19,27,.35) 74%, rgba(17,19,27,.3) 100%),
+                        linear-gradient(0deg, rgba(7,8,12,.92), transparent 58%);
+        }
+        .offline-hero-corner {
+            position: absolute; right: 5%; bottom: -48%; z-index: 0;
+            color: rgba(255,255,255,.025); font-size: clamp(13rem, 28vw, 27rem);
+            font-weight: 900; line-height: 1; pointer-events: none;
+        }
+        .offline-hero-stat {
+            display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(255,255,255,.1);
+            border-radius: 999px; padding: 8px 12px; color: rgba(255,255,255,.63);
+            background: rgba(5,6,10,.25); font-size: 10px; backdrop-filter: blur(10px);
+        }
+        .offline-hero-stat strong { color: white; font-weight: 800; }
+        .offline-search:focus-within { border-color: rgba(245,190,93,.48); box-shadow: 0 0 0 3px rgba(245,190,93,.07); }
+        .offline-filter {
+            border: 1px solid rgba(255,255,255,.09); border-radius: 999px;
+            padding: 8px 14px; color: rgba(255,255,255,.58);
+            background: rgba(255,255,255,.025); font-size: 10px; font-weight: 700;
+            transition: color .18s ease, border-color .18s ease, background .18s ease;
+        }
+        .offline-filter:hover { color: white; border-color: rgba(255,255,255,.2); }
+        .offline-filter.active {
+            color: #f5d99e; border-color: rgba(224,178,95,.34);
+            background: rgba(198,145,54,.11);
+        }
+        .offline-library-grid {
+            display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px;
+        }
+        .offline-library-card { min-width: 0; }
+        .offline-library-poster {
+            position: relative; isolation: isolate; overflow: hidden;
+            aspect-ratio: 2 / 3; border-radius: 15px; border: 1px solid rgba(255,255,255,.09);
+            background: linear-gradient(145deg, #242633, #10121a 65%, #302315);
+            box-shadow: 0 14px 30px rgba(0,0,0,.25);
+        }
+        .offline-library-poster img {
+            width: 100%; height: 100%; object-fit: cover; display: block;
+            transition: transform .5s cubic-bezier(.2,.7,.2,1), filter .35s ease;
+        }
+        .offline-library-card:hover .offline-library-poster img { transform: scale(1.045); filter: brightness(.72); }
+        .offline-library-poster::after {
+            content: ""; position: absolute; inset: 42% 0 0; z-index: 1;
+            background: linear-gradient(0deg, rgba(0,0,0,.68), transparent);
+            pointer-events: none;
+        }
+        .offline-poster-empty {
+            display: grid; width: 100%; height: 100%; place-items: center;
+            background:
+                radial-gradient(circle at 50% 35%, rgba(226,177,91,.15), transparent 48%),
+                linear-gradient(150deg, #282a36, #11131a 70%);
+            color: rgba(255,255,255,.16); font-size: 42px; font-weight: 900;
+        }
+        .offline-card-overlay {
+            position: absolute; inset: auto 0 0; z-index: 3; display: flex;
+            flex-direction: column; gap: 7px; padding: 12px;
+            opacity: 0; transform: translateY(7px); transition: opacity .2s ease, transform .2s ease;
+        }
+        .offline-library-card:hover .offline-card-overlay,
+        .offline-library-card:focus-within .offline-card-overlay { opacity: 1; transform: translateY(0); }
+        .offline-card-play {
+            border-radius: 10px; background: #fff; color: #101116; padding: 10px;
+            font-size: 10px; font-weight: 900; box-shadow: 0 8px 22px rgba(0,0,0,.24);
+        }
+        .offline-card-more {
+            border: 1px solid rgba(255,255,255,.22); border-radius: 10px;
+            background: rgba(8,9,12,.6); color: white; padding: 9px;
+            font-size: 10px; font-weight: 800; backdrop-filter: blur(9px);
+        }
+        .offline-detail-panel { background: linear-gradient(145deg, #141720, #0b0d13 74%); }
+        .offline-detail-poster { aspect-ratio: 2 / 3; }
+        .offline-active-card {
+            border: 1px solid rgba(255,255,255,.08); border-radius: 15px;
+            background: linear-gradient(135deg, rgba(255,255,255,.045), rgba(255,255,255,.018));
+            padding: 15px;
+        }
+        @media (min-width: 560px) {
+            .offline-library-grid { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 18px; }
+        }
+        @media (min-width: 900px) {
+            .offline-library-grid { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 20px; }
+        }
+        @media (min-width: 1280px) {
+            .offline-library-grid { grid-template-columns: repeat(5, minmax(0,1fr)); gap: 22px; }
+        }
+        @media (hover: none) {
+            .offline-card-overlay { position: relative; inset: auto; opacity: 1; transform: none; padding: 9px 0 0; }
+            .offline-card-play { background: rgba(255,255,255,.09); color: white; border: 1px solid rgba(255,255,255,.1); }
+            .offline-library-card:hover .offline-library-poster img { transform: none; filter: none; }
+        }
+        @media (max-width: 640px) {
+            .offline-hero-image { width: 100%; opacity: .35; mask-image: none; -webkit-mask-image: none; }
+            .offline-hero-shade { background: linear-gradient(90deg, rgba(12,14,20,.94), rgba(12,14,20,.55)), linear-gradient(0deg, #11131b, transparent 80%); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .offline-library-poster img, .offline-card-overlay, .offline-hero-image { transition: none; }
+        }
+</style>
 </head>
 <body class="bg-[#050507] text-white antialiased selection:bg-red-600 selection:text-white">
 
@@ -1057,70 +1174,134 @@
 
     <main
         id="offline-screen"
-        class="hidden fixed inset-0 z-[80] overflow-y-auto bg-[#050507] text-white"
+        class="hidden fixed inset-0 z-[80] overflow-y-auto bg-[#07080c] text-white"
         aria-label="Bibliothèque hors ligne"
     >
-        <div class="mx-auto min-h-full max-w-6xl px-4 pb-10 pt-5 sm:px-7 sm:pt-7">
-            <header class="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
+        <div class="offline-library-shell mx-auto min-h-full max-w-[1600px] px-4 pb-12 pt-5 sm:px-7 lg:px-10">
+            <header class="offline-library-header flex items-center justify-between gap-4 pb-5">
                 <div class="flex min-w-0 items-center gap-3">
-                    <div class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-amber-300/20 bg-amber-400/10 text-xl text-amber-300">↓</div>
+                    <div class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-amber-300/20 bg-amber-300/[0.08] text-xl text-amber-200 shadow-[0_0_34px_rgba(245,158,11,.08)]">W</div>
                     <div class="min-w-0">
-                        <p class="text-[10px] font-bold uppercase tracking-[0.25em] text-amber-300">WARISAT · LOCAL</p>
-                        <h1 class="truncate text-xl font-extrabold sm:text-2xl">Hors ligne</h1>
-                        <p class="mt-1 text-xs text-neutral-500">Suivez vos téléchargements et regardez vos vidéos sans connexion.</p>
+                        <p class="text-[9px] font-extrabold uppercase tracking-[0.34em] text-amber-200/75">WARISAT ORIGINALS</p>
+                        <h1 class="truncate text-xl font-extrabold tracking-tight sm:text-2xl">Ma bibliothèque</h1>
                     </div>
                 </div>
-                <button type="button" onclick="returnFromOfflinePage()" class="shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-neutral-200 transition-colors hover:bg-white/10">
-                    ← Retour
-                </button>
+                <div class="flex shrink-0 items-center gap-2">
+                    <span class="hidden rounded-full border border-white/10 bg-white/[0.035] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.13em] text-neutral-400 sm:inline-flex">
+                        <span class="mr-2 mt-1 h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                        Stockage local
+                    </span>
+                    <button type="button" onclick="returnFromOfflinePage()" class="rounded-xl border border-white/10 bg-white/[0.045] px-4 py-2.5 text-xs font-semibold text-neutral-200 transition hover:border-white/20 hover:bg-white/10">
+                        <span class="mr-1.5">←</span> Retour
+                    </button>
+                </div>
             </header>
 
-            <section class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div class="rounded-2xl border border-amber-300/20 bg-amber-400/[0.06] p-4">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-amber-200/70">En cours</p>
-                    <p id="offline-active-count" class="mt-2 text-3xl font-extrabold tabular-nums">0</p>
-                    <p class="mt-1 text-[11px] text-neutral-500">Téléchargements actifs</p>
+            <section id="offline-hero" class="offline-hero relative isolate mt-2 overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#11131b] shadow-[0_26px_80px_rgba(0,0,0,.28)]">
+                <img id="offline-hero-image" class="offline-hero-image" alt="" aria-hidden="true" />
+                <div class="offline-hero-shade"></div>
+                <div class="offline-hero-content relative z-10 flex min-h-[310px] flex-col justify-end p-6 sm:min-h-[360px] sm:p-9 lg:min-h-[410px] lg:w-[72%] lg:p-12">
+                    <div class="mb-4 flex items-center gap-2">
+                        <span class="rounded-full border border-amber-200/25 bg-amber-200/10 px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.24em] text-amber-100">Votre cinéma personnel</span>
+                        <span id="offline-hero-year" class="hidden text-[11px] font-semibold text-white/60"></span>
+                    </div>
+                    <h2 id="offline-hero-title" class="max-w-3xl text-3xl font-black leading-[1.05] tracking-tight sm:text-4xl lg:text-5xl">Votre cinéma. À votre rythme.</h2>
+                    <p id="offline-hero-description" class="mt-4 max-w-2xl text-sm leading-6 text-neutral-300 sm:text-base">Retrouvez vos films téléchargés dans une collection élégante, prête à vous suivre même sans connexion.</p>
+                    <div class="mt-7 flex flex-wrap items-center gap-3">
+                        <button id="offline-hero-play" type="button" class="hidden items-center gap-2 rounded-xl bg-white px-5 py-3 text-xs font-extrabold text-[#101116] shadow-lg transition hover:bg-amber-100">
+                            <span class="text-base">▶</span> Reprendre la lecture
+                        </button>
+                        <div class="flex flex-wrap gap-2">
+                            <span class="offline-hero-stat"><strong id="offline-complete-count">0</strong> titres</span>
+                            <span class="offline-hero-stat"><strong id="offline-total-size">0 o</strong> utilisés</span>
+                            <span class="offline-hero-stat"><strong id="offline-active-count">0</strong> transferts</span>
+                        </div>
+                    </div>
                 </div>
-                <div class="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Disponibles</p>
-                    <p id="offline-complete-count" class="mt-2 text-3xl font-extrabold tabular-nums">0</p>
-                    <p class="mt-1 text-[11px] text-neutral-500">Vidéos enregistrées sur ce PC</p>
+                <div class="offline-hero-corner">W</div>
+            </section>
+
+            <section class="mt-8">
+                <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="h-1.5 w-1.5 rounded-full bg-amber-300"></span>
+                            <p class="text-[9px] font-extrabold uppercase tracking-[0.3em] text-amber-200/70">En direct</p>
+                        </div>
+                        <h2 class="mt-1 text-lg font-extrabold tracking-tight">Téléchargements</h2>
+                    </div>
+                    <button type="button" onclick="refreshOfflineLibrary()" class="rounded-lg border border-white/10 px-3 py-2 text-[10px] font-semibold text-neutral-300 transition hover:border-white/20 hover:bg-white/[0.05]">Actualiser ↻</button>
                 </div>
-                <div class="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Stockage utilisé</p>
-                    <p id="offline-total-size" class="mt-2 text-3xl font-extrabold tabular-nums">0 o</p>
-                    <p class="mt-1 text-[11px] text-neutral-500">Espace occupé par les vidéos</p>
+                <p id="offline-download-status" role="status" aria-live="polite" class="mb-3 text-xs text-neutral-500">Chargement de votre bibliothèque…</p>
+                <div id="offline-active-list" class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <p class="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-neutral-500">Aucun téléchargement en cours.</p>
                 </div>
             </section>
 
-            <div class="mt-7 flex items-center justify-between gap-3">
-                <div>
-                    <h2 class="text-base font-extrabold">Transferts en cours</h2>
-                    <p class="mt-1 text-xs text-neutral-500">Progression, volume reçu et annulation.</p>
-                </div>
-                <button type="button" onclick="refreshOfflineLibrary()" class="rounded-lg border border-white/10 px-3 py-2 text-[11px] font-semibold text-neutral-300 hover:bg-white/5">Actualiser</button>
-            </div>
-            <p id="offline-download-status" role="status" aria-live="polite" class="mt-3 text-xs text-neutral-400">Chargement de la bibliothèque…</p>
-            <div id="offline-active-list" class="mt-3 space-y-3">
-                <p class="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-neutral-500">Aucun téléchargement en cours.</p>
-            </div>
-
-            <div class="mt-9 border-t border-white/10 pt-6">
-                <div class="flex items-center justify-between gap-3">
+            <section class="mt-10 border-t border-white/[0.08] pt-8">
+                <div class="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
                     <div>
-                        <h2 class="text-base font-extrabold">Ma bibliothèque</h2>
-                        <p class="mt-1 text-xs text-neutral-500">Vos vidéos prêtes à être regardées hors ligne.</p>
+                        <div class="flex items-center gap-2">
+                            <span class="h-1.5 w-1.5 rounded-full bg-amber-300"></span>
+                            <p class="text-[9px] font-extrabold uppercase tracking-[0.3em] text-amber-200/70">Votre collection</p>
+                        </div>
+                        <h2 class="mt-1 text-2xl font-black tracking-tight sm:text-3xl">À regarder</h2>
+                        <p class="mt-2 text-xs text-neutral-500">Les affiches et informations récupérées depuis les pages Films sont conservées sur ce PC.</p>
                     </div>
-                    <span class="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[10px] font-semibold text-neutral-400">Stockage local</span>
+                    <div class="flex w-full flex-col gap-3 sm:flex-row xl:w-auto">
+                        <label class="offline-search flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-white/10 bg-white/[0.035] px-4 py-3 xl:w-[310px]">
+                            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+                            <input id="offline-library-search" type="search" autocomplete="off" placeholder="Rechercher un film…" class="w-full bg-transparent text-xs text-white outline-none placeholder:text-neutral-600" oninput="setOfflineLibraryQuery(this.value)" />
+                        </label>
+                    </div>
                 </div>
-                <div id="offline-download-list" class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <p class="rounded-xl border border-dashed border-white/10 p-7 text-center text-sm text-neutral-500">Aucune vidéo téléchargée pour le moment.</p>
+                <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap gap-2" role="group" aria-label="Filtrer la bibliothèque">
+                        <button type="button" class="offline-filter active" data-offline-filter="all" onclick="setOfflineLibraryFilter('all')">Tout</button>
+                        <button type="button" class="offline-filter" data-offline-filter="with-cover" onclick="setOfflineLibraryFilter('with-cover')">Avec jaquette</button>
+                        <button type="button" class="offline-filter" data-offline-filter="to-enrich" onclick="setOfflineLibraryFilter('to-enrich')">À compléter</button>
+                    </div>
+                    <p id="offline-library-count" class="text-[10px] font-semibold text-neutral-600">0 film</p>
+                </div>
+                <div id="offline-download-list" class="offline-library-grid mt-5">
+                    <p class="col-span-full rounded-2xl border border-dashed border-white/10 p-10 text-center text-sm text-neutral-500">Aucun film téléchargé pour le moment.</p>
+                </div>
+            </section>
+
+            <footer class="mt-12 flex flex-col justify-between gap-2 border-t border-white/[0.07] pt-5 text-[10px] text-neutral-600 sm:flex-row">
+                <p>Vos vidéos et jaquettes sont conservées localement sur cet appareil.</p>
+                <p>WariSat Desktop · Bibliothèque personnelle</p>
+            </footer>
+        </div>
+
+        <div id="offline-detail-modal" class="hidden fixed inset-0 z-[95] overflow-y-auto bg-black/85 p-3 backdrop-blur-md sm:p-8" role="dialog" aria-modal="true" aria-labelledby="offline-detail-title">
+            <div class="offline-detail-panel relative mx-auto my-4 max-w-5xl overflow-hidden rounded-[26px] border border-white/10 bg-[#0d0f15] shadow-2xl sm:my-10">
+                <div class="relative h-44 overflow-hidden sm:h-64">
+                    <img id="offline-detail-backdrop" class="h-full w-full object-cover opacity-50" alt="" />
+                    <div class="absolute inset-0 bg-gradient-to-t from-[#0d0f15] via-[#0d0f15]/35 to-black/10"></div>
+                    <button type="button" onclick="closeOfflineDetails()" class="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-black/45 text-lg text-white backdrop-blur transition hover:bg-black/70" aria-label="Fermer">×</button>
+                </div>
+                <div class="relative grid gap-6 px-5 pb-6 sm:grid-cols-[190px_1fr] sm:px-8 sm:pb-8">
+                    <div class="-mt-24 sm:-mt-32">
+                        <div class="offline-detail-poster overflow-hidden rounded-2xl border border-white/10 bg-[#171a23] shadow-2xl">
+                            <img id="offline-detail-poster" class="hidden h-full w-full object-cover" alt="" />
+                            <div id="offline-detail-poster-fallback" class="grid aspect-[2/3] place-items-center text-4xl text-white/15">W</div>
+                        </div>
+                    </div>
+                    <div class="min-w-0 pt-1 sm:pt-3">
+                        <p class="text-[9px] font-extrabold uppercase tracking-[0.28em] text-amber-200/70">Fiche du film · hors ligne</p>
+                        <h2 id="offline-detail-title" class="mt-2 text-2xl font-black leading-tight tracking-tight sm:text-3xl">Film</h2>
+                        <p id="offline-detail-meta" class="mt-3 text-xs leading-5 text-neutral-400"></p>
+                        <p id="offline-detail-overview" class="mt-5 max-w-3xl text-sm leading-7 text-neutral-300">Aucun synopsis disponible pour ce contenu.</p>
+                        <div class="mt-7 flex flex-wrap gap-2">
+                            <button id="offline-detail-play" type="button" class="rounded-xl bg-white px-5 py-3 text-xs font-extrabold text-[#101116] transition hover:bg-amber-100">▶ Lire maintenant</button>
+                            <button id="offline-detail-delete" type="button" class="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-neutral-300 transition hover:border-red-400/35 hover:bg-red-500/10 hover:text-red-200">Supprimer</button>
+                            <button type="button" onclick="closeOfflineDetails()" class="rounded-xl border border-white/10 px-4 py-3 text-xs font-semibold text-neutral-400 transition hover:bg-white/[0.06]">Fermer</button>
+                        </div>
+                        <p id="offline-detail-local-note" class="mt-5 text-[10px] text-neutral-600">Informations et jaquettes conservées dans la bibliothèque locale.</p>
+                    </div>
                 </div>
             </div>
-
-            <p class="mt-8 border-t border-white/10 pt-4 text-[11px] leading-relaxed text-neutral-600">
-                Les fichiers restent sur ce PC. Les flux protégés, chiffrés ou non autorisés au téléchargement ne sont pas enregistrés. L’accès hors ligne reste soumis à la période de validité de votre autorisation locale.
-            </p>
         </div>
     </main>
 
