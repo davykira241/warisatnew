@@ -30,11 +30,11 @@ test('prefers HLS.js/browser for HLS and MPV for transport streams', async t => 
     assert.equal(transport.fallbackEngine, null);
 });
 
-test('forces MPV when custom request headers are required', async t => {
+test('forces MPV when Authorization headers are required', async t => {
     const { engine } = await createEngine(t);
     const plan = engine.planPlayback({
         url: 'https://cdn.example/live.m3u8',
-        headers: { referer: 'https://player.example/watch' }
+        headers: { authorization: 'Bearer private-token' }
     });
     assert.equal(plan.primaryEngine, 'mpv');
     assert.equal(plan.customHeadersRequired, true);
