@@ -22,19 +22,54 @@ function isSignedFilmDownloadUrl(value) {
     }
 }
 
-function buildSignedFilmDownloadHeaders(webContents, details = {}) {
+function referrerForPolicy(referrerValue, targetValue, policyValue) {
+    if (typeof referrerValue !== 'string' || !referrerValue || /[\r\n]/.test(referrerValue)) return '';
+    try {
+        const referrer = new URL(referrerValue);
+        if (!['http:', 'https:'].includes(referrer.protocol) || referrer.username || referrer.password) return '';
+        referrer.hash = '';
+
+        const target = typeof targetValue === 'string' && targetValue
+            ? new URL(targetValue)
+            : null;
+        if (target && !['http:', 'https:'].includes(target.protocol)) return '';
+        const isDowngrade = referrer.protocol === 'https:' && target?.protocol === 'http:';
+        const policy = typeof policyValue === 'string' ? policyValue.toLowerCase() : 'default';
+        const origin = referrer.origin + '/';
+        const full = referrer.href;
+
+        switch (policy) {
+            case 'no-referrer':
+                return '';
+            case 'same-origin':
+                return target && target.origin === referrer.origin ? full : '';
+            case 'origin':
+                return origin;
+            case 'strict-origin':
+                return isDowngrade ? '' : origin;
+            case 'no-referrer-when-downgrade':
+                return isDowngrade ? '' : full;
+            case 'unsafe-url':
+                return full;
+            case 'default':
+            case 'strict-origin-when-cross-origin':
+            default:
+                if (target && target.origin === referrer.origin) return full;
+                return isDowngrade ? '' : origin;
+        }
+    } catch {
+        return '';
+    }
+}
+
+function buildSignedFilmDownloadHeaders(webContents, details = {}, targetUrl = '') {
     const headers = {};
     const referrer = typeof details?.referrer?.url === 'string' && details.referrer.url
         ? details.referrer.url
         : webContents?.getURL?.();
-    if (typeof referrer === 'string' && referrer && !/[\r\n]/.test(referrer)) {
-        try {
-            const parsed = new URL(referrer);
-            if (['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password) {
-                headers.Referer = referrer.slice(0, 2048);
-            }
-        } catch {}
-    }
+    const policy = details?.referrer?.policy || 'default';
+    const safeReferrer = referrerForPolicy(referrer, targetUrl || details?.url || '', policy);
+    if (safeReferrer) headers.Referer = safeReferrer.slice(0, 2048);
 
     const userAgent = webContents?.getUserAgent?.();
     if (typeof userAgent === 'string' && userAgent && !/[\r\n]/.test(userAgent)) {
@@ -42,5 +77,4 @@ function buildSignedFilmDownloadHeaders(webContents, details = {}) {
     }
     return headers;
 }
-
 module.exports = { isSignedFilmDownloadUrl, buildSignedFilmDownloadHeaders };
