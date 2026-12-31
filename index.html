@@ -2925,8 +2925,8 @@
 
             await recordMediaPlaybackOutcome(context, fromEngine, false, failureCategory);
             if (!shouldFallback) {
-                if (statusElement) statusElement.textContent = failureCategory === 'network'
-                    ? 'Erreur réseau : le changement de lecteur ne résoudrait probablement pas le problème.'
+                if (statusElement) statusElement.textContent = ['network', 'server', 'authentication'].includes(failureCategory)
+                    ? 'Erreur réseau ou accès serveur : le changement de lecteur ne résoudrait probablement pas le problème.'
                     : 'Le moteur média IA n’a pas identifié de second lecteur sûr pour ce flux.';
                 return false;
             }
@@ -2935,11 +2935,10 @@
             const fallbackEngine = context.plan.fallbackEngine;
             const video = document.getElementById('video-player');
             const aiStatus = document.getElementById('media-ai-status');
-            if (aiStatus) aiStatus.textContent = 'IA Média : échec de décodage détecté, essai du lecteur de secours…';
+            if (aiStatus) aiStatus.textContent = 'IA Média : échec de lecture détecté, essai du lecteur de secours…';
             if (statusElement) statusElement.textContent = 'Le lecteur principal a échoué. Essai automatique du second moteur…';
 
             if (fallbackEngine === 'browser') {
-                await window.warisatDesktop.commandMpv('stop').catch(() => {});
                 if (hlsPlayer) {
                     hlsPlayer.destroy();
                     hlsPlayer = null;
@@ -2950,8 +2949,24 @@
                     video.load();
                     video.classList.remove('hidden');
                 }
+                let browserUrl = context.url;
+                let alreadyPrepared = false;
+                if (context.detectedStreamId) {
+                    try {
+                        const prepared = await window.warisatDesktop.prepareDetectedBrowserUrl(context.detectedStreamId);
+                        browserUrl = prepared?.url;
+                        alreadyPrepared = true;
+                        if (typeof browserUrl !== 'string') throw new Error('URL locale de secours indisponible.');
+                    } catch (error) {
+                        if (statusElement) statusElement.textContent = error.message || 'Le proxy n’a pas pu préparer le flux de secours.';
+                        return false;
+                    }
+                }
                 context.engine = 'browser';
-                return playBrowserWithMediaAi(context.url, statusElement, { fallback: true });
+                return playBrowserWithMediaAi(browserUrl, statusElement, {
+                    fallback: true,
+                    alreadyPrepared
+                });
             }
 
             if (fallbackEngine === 'mpv') {
@@ -2966,6 +2981,17 @@
                     video.classList.add('hidden');
                 }
                 context.engine = 'mpv';
+                context.startedAt = performance.now();
+                if (context.detectedStreamId) {
+                    try {
+                        await window.warisatDesktop.playDetectedStream(context.detectedStreamId);
+                        if (statusElement) statusElement.textContent = 'MPV démarre avec le flux détecté…';
+                        return true;
+                    } catch (error) {
+                        if (statusElement) statusElement.textContent = error.message || 'Le lecteur MPV de secours n’a pas pu démarrer.';
+                        return false;
+                    }
+                }
                 return launchWithMpv(context.url, context.plan, { keepContext: true });
             }
             return false;
@@ -3027,16 +3053,44 @@
                 mpvControls.classList.remove('hidden');
                 mpvControls.classList.add('flex');
             }
-            document.getElementById('video-player-mode').textContent = 'Transmission du flux détecté au lecteur MPV fourni avec WariSat.';
-            document.getElementById('video-player-status').textContent = 'Ouverture du flux dans MPV…';
+            document.getElementById('video-player-mode').textContent = 'Le moteur IA local analyse le flux détecté et choisit le lecteur adapté.';
+            document.getElementById('video-player-status').textContent = 'Analyse du flux détecté…';
             try {
+                const result = await window.warisatDesktop.openDetectedMediaWithAi(streamId);
+                if (!result?.plan || !['mpv', 'browser'].includes(result.engine)) {
+                    throw new Error('Le moteur média IA n’a pas fourni de stratégie de lecture valide.');
+                }
+                activeMediaPlayback = {
+                    url: null,
+                    plan: result.plan,
+                    engine: result.engine,
+                    detectedStreamId: streamId,
+                    browserUrl: result.browserUrl || null,
+                    startedAt: performance.now(),
+                    fallbackAttempted: result.fallbackAttempted === true,
+                    recordedEngines: new Set()
+                };
+                const aiStatus = document.getElementById('media-ai-status');
+                if (aiStatus) aiStatus.textContent = 'IA Média : ' + result.plan.reason.replace(/-/g, ' ') +
+                    (result.fallbackReason ? ' · MPV utilisé en secours' : '');
+
+                if (result.engine === 'browser') {
+                    if (typeof result.browserUrl !== 'string') throw new Error('Le flux local de lecture navigateur est absent.');
+                    const started = await playBrowserWithMediaAi(result.browserUrl, document.getElementById('video-player-status'), {
+                        alreadyPrepared: true
+                    });
+                    if (started) dismissDetectedStream();
+                    return;
+                }
+
+                document.getElementById('video-player-status').textContent = 'Ouverture du flux détecté dans MPV…';
                 await window.warisatDesktop.playDetectedStream(streamId);
-                document.getElementById('video-player-status').textContent = 'Le flux a été transmis à MPV.';
-                document.getElementById('desktop-mpv-status').textContent = 'Lecture MPV en cours';
+                document.getElementById('desktop-mpv-status').textContent = 'MPV démarre, attente de la première image…';
+                document.getElementById('video-player-status').textContent = 'MPV démarre avec le flux détecté…';
                 dismissDetectedStream();
             } catch (error) {
-                console.error('Impossible de transmettre le flux détecté à MPV :', error);
-                document.getElementById('video-player-status').textContent = error.message || 'Impossible de démarrer la lecture alternative.';
+                console.error('Impossible de démarrer le flux détecté :', error);
+                document.getElementById('video-player-status').textContent = error.message || 'Impossible de démarrer le lecteur vidéo.';
             }
         }
 
@@ -3170,7 +3224,7 @@
             status.textContent = 'Chargement du flux…';
         }
 
-        async function playBrowserWithMediaAi(url, statusElement, { fallback = false } = {}) {
+        async function playBrowserWithMediaAi(url, statusElement, { fallback = false, alreadyPrepared = false } = {}) {
             const video = document.getElementById('video-player');
             if (!video) return false;
             if (hlsPlayer) {
@@ -3187,9 +3241,9 @@
                 activeMediaPlayback.startedAt = performance.now();
             }
 
-            const isHlsUrl = /\.m3u8(?:$|[?#])/i.test(url);
+            const isHlsUrl = activeMediaPlayback?.plan?.mediaKind === 'hls' || /\.m3u8(?:$|[?#])/i.test(url);
             let browserUrl = url;
-            if (window.warisatDesktop?.prepareBrowserMediaUrl) {
+            if (!alreadyPrepared && window.warisatDesktop?.prepareBrowserMediaUrl) {
                 try {
                     const prepared = await window.warisatDesktop.prepareBrowserMediaUrl({
                         url,
