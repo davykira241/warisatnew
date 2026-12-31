@@ -1,21 +1,21 @@
 # Bibliothèque hors ligne WariSat Desktop
 
-La bibliothèque hors ligne conserve les vidéos autorisées sur le PC, dans le dossier utilisateur WariSat : userData/offline-media.
+La bibliothèque hors ligne conserve les vidéos autorisées sur le PC, dans le dossier utilisateur WariSat : `userData/offline-media`.
 
 ## Détection et téléchargement
 
-1. Ouvrir le serveur Films ou un autre serveur vidéo.
-2. Dès qu'une réponse vidéo téléchargeable est détectée, le bouton flottant **WariSat · Télécharger** apparaît au-dessus de la page.
-3. Ouvrir le menu du bouton, vérifier ou modifier le titre, puis choisir **Télécharger ce flux**.
-4. Pour consulter les transferts, ouvrir **Hors ligne** depuis la barre WariSat. La page est indépendante des serveurs et affiche les transferts actifs, leur progression, le volume reçu, l'annulation, ainsi que la bibliothèque des vidéos terminées.
+1. Ouvrir le serveur Films.
+2. Lancer une vidéo : le bouton **Télécharger** de la barre WariSat s'active lorsqu'une ou plusieurs sources vidéo compatibles sont détectées.
+3. Ouvrir le menu et choisir la source exacte à télécharger. Aucun téléchargement ne démarre automatiquement.
+4. Ouvrir **Hors ligne** depuis la barre WariSat pour suivre les transferts actifs, leur progression, les annuler et consulter la bibliothèque terminée.
 5. Dans la bibliothèque, choisir **Lire** pour lancer MPV à partir du fichier local, ou **Supprimer** pour libérer l'espace disque.
 
-L'assistant Films est une vue native WariSat séparée, superposée à la vue Films. Sur les autres serveurs, le bouton est rendu dans l'interface WariSat au-dessus de la page intégrée. Aucun téléchargement ne démarre automatiquement lors de la détection.
+Les téléchargements sont réservés au serveur Films. Le menu est intégré à la barre supérieure : aucun bouton flottant ni fenêtre de téléchargement séparée n'est utilisé.
 
 ## Formats pris en charge
 
-- Fichiers vidéo directs : MP4, M4V, WebM, MOV et MKV.
-- HLS VOD non chiffré, avec playlist complète EXT-X-ENDLIST, segments autonomes et pistes audio intégrées.
+- Fichiers vidéo directs : MP4, M4V, WebM, MOV, MKV et TS.
+- HLS VOD non chiffré, avec playlist complète EXT-X-ENDLIST et ressources compatibles avec le gestionnaire hors ligne.
 
 Les flux HLS en direct, les variantes avec pistes audio ou sous-titres séparés, les plages d’octets, les flux DASH et les playlists HLS chiffrées ou protégées sont refusés. Le mécanisme ne contourne ni DRM ni contrôle d’accès. La source doit autoriser le téléchargement.
 
@@ -23,12 +23,16 @@ Deux téléchargements peuvent être actifs simultanément. La limite est de 20 
 
 ## Accès hors ligne
 
-Après une connexion réussie avec un abonnement actif, WariSat conserve une autorisation locale chiffrée. Elle permet de rouvrir la page Hors ligne au démarrage sans réseau pendant 24 heures maximum, et jamais au-delà de l’expiration de l’abonnement. Une vérification en ligne réussie renouvelle cette fenêtre ; une déconnexion manuelle ou une suspension connue du compte la supprime. Une révocation à distance ne peut être connue qu’au retour du réseau.
+Après une connexion réussie avec un abonnement actif, WariSat conserve une autorisation locale chiffrée limitée à 24 heures, et jamais au-delà de l’expiration de l’abonnement.
+
+Un compte administrateur vérifié par Supabase reçoit également une autorisation locale chiffrée limitée à 24 heures, sans dépendre d'une date d'expiration d'abonnement. La déconnexion manuelle supprime cette autorisation. Un retour du réseau est nécessaire pour confirmer à nouveau l'identité et le rôle administrateur après expiration de la fenêtre locale.
+
+Une révocation à distance ne peut être connue qu'au retour du réseau. L'accès local de 24 heures est une tolérance hors ligne, pas une garantie contre une révocation pendant une période sans connexion.
 
 ## Confidentialité et sécurité
 
-- Les URL signées, cookies et en-têtes d’authentification ne sont pas enregistrés dans l’index local.
+- Les URL signées, cookies et en-têtes d'authentification ne sont pas enregistrés dans l'index local.
 - Les ressources réseau sont récupérées via le proxy média local sécurisé de WariSat.
-- L'assistant flottant Films utilise une vue native dédiée et un preload isolé ; le site Films ne reçoit pas les permissions IPC de WariSat.
+- Les téléchargements sont limités aux flux détectés sur la vue native Films et revérifiés dans le processus principal.
 - La lecture hors ligne passe par un serveur local lié à 127.0.0.1, sans exposer les fichiers sur le réseau.
 - Les métadonnées persistées sont limitées au titre, au format, à la taille, à l’identifiant local et à la date du téléchargement.

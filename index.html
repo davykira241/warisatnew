@@ -1847,7 +1847,13 @@
             currentSession = { ...profile, isAdmin, accessToken: authSession.access_token };
 
             if (isAdmin) {
-                await clearOfflineAccessSnapshot();
+                const adminOfflineAccess = await saveOfflineAccessSnapshot({
+                    ...profile,
+                    isAdmin: true
+                });
+                if (!adminOfflineAccess?.allowed) {
+                    showToast('Le stockage sécurisé hors ligne est indisponible sur ce PC.');
+                }
                 document.getElementById('auth-screen')?.classList.add('hidden');
                 const choiceEmail = document.getElementById('admin-choice-email');
                 if (choiceEmail) choiceEmail.textContent = profile.email;
@@ -3322,9 +3328,13 @@
 
             try {
                 let access = await window.warisatDesktop.getOfflineAccess();
-                if (!access?.allowed && currentSession && isSessionValid() && !currentSession.isAdmin) {
-                    await checkSubscriptionAccess();
-                    access = await window.warisatDesktop.getOfflineAccess();
+                if (!access?.allowed && currentSession && isSessionValid()) {
+                    if (currentSession.isAdmin === true) {
+                        access = await saveOfflineAccessSnapshot(currentSession);
+                    } else {
+                        await checkSubscriptionAccess();
+                        access = await window.warisatDesktop.getOfflineAccess();
+                    }
                 }
                 if (!access?.allowed) {
                     throw new Error('Téléchargement bloqué : abonnement actif et validation locale sécurisée requis' +
@@ -3390,13 +3400,23 @@
             }
             try {
                 let access = await window.warisatDesktop.getOfflineAccess();
-                const onlineSessionIsValid = Boolean(
-                    currentSession && isSessionValid() &&
-                    currentSession.isAdmin !== true && currentSession.blocked !== true
+                const onlineAdminSessionIsValid = Boolean(
+                    currentSession?.isAdmin === true &&
+                    isSessionValid() &&
+                    currentSession.blocked !== true
                 );
-                // Une session locale valide peut consulter la page, mais ne renouvelle
-                // jamais à elle seule la période de grâce hors ligne.
-                if (!access?.allowed && !onlineSessionIsValid) {
+                const onlineSubscriberSessionIsValid = Boolean(
+                    currentSession &&
+                    currentSession.isAdmin !== true &&
+                    isSessionValid() &&
+                    currentSession.blocked !== true
+                );
+                if (!access?.allowed && onlineAdminSessionIsValid) {
+                    access = await saveOfflineAccessSnapshot(currentSession);
+                }
+                // Un administrateur confirmé par Supabase dispose, comme un abonné,
+                // d'une fenêtre locale chiffrée de 24 heures.
+                if (!access?.allowed && !onlineAdminSessionIsValid && !onlineSubscriberSessionIsValid) {
                     await refreshOfflineAccessButton();
                     const message = 'L’accès hors ligne n’est plus valide. Connectez-vous à Internet pour vérifier votre abonnement.';
                     if (document.getElementById('tv-interface')?.classList.contains('hidden')) showAuthAlert(message);

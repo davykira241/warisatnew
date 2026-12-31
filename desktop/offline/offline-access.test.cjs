@@ -19,7 +19,7 @@ test('creates a local offline access record only for an active non-admin subscri
     assert.equal(record.verifiedAt, now);
     assert.equal(validateOfflineAccessRecord(record, now).allowed, true);
     assert.equal(buildOfflineAccessRecord({ ...record, blocked: true }, now), null);
-    assert.equal(buildOfflineAccessRecord({ ...record, isAdmin: true }, now), null);
+    assert.equal(buildOfflineAccessRecord({ ...record, isAdmin: true }, now).isAdmin, true);
 });
 
 test('limits offline entitlement to the 24-hour grace window and subscription expiry', () => {
@@ -77,4 +77,32 @@ test('normalizes a Unix-seconds subscription expiry into milliseconds', () => {
 
     assert.equal(record.expiresAt, expirySeconds * 1000);
     assert.equal(validateOfflineAccessRecord(record, now).allowed, true);
+});
+
+
+test('grants a verified administrator a 24-hour offline window without a subscription expiry', () => {
+    const now = Date.now();
+    const record = buildOfflineAccessRecord({
+        id: 'admin-123',
+        email: 'admin@example.com',
+        isAdmin: true
+    }, now);
+
+    assert.equal(record.isAdmin, true);
+    assert.equal(record.expiresAt, Number.MAX_SAFE_INTEGER);
+    assert.equal(validateOfflineAccessRecord(record, now).allowed, true);
+    assert.equal(
+        validateOfflineAccessRecord(record, now + OFFLINE_GRACE_MS - 1).allowed,
+        true
+    );
+    assert.equal(
+        validateOfflineAccessRecord(record, now + OFFLINE_GRACE_MS + 1).reason,
+        'offline-grace-expired'
+    );
+    assert.equal(buildOfflineAccessRecord({
+        id: 'admin-123',
+        email: 'admin@example.com',
+        isAdmin: true,
+        blocked: true
+    }, now), null);
 });
