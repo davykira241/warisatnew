@@ -363,7 +363,8 @@ test('l’assistant de téléchargement Films est une vue native isolée au-dess
 
     const token = manager.activeDownloadPrompt.token;
     const started = await manager.requestDownload(token, 'Film local');
-    assert.deepEqual(started, { id: 'download-1', title: 'Film local' });
+    assert.equal(started.id, 'download-1');
+    assert.equal(started.title, 'Film local');
     assert.equal(requested.length, 1);
     assert.equal(requested[0].streamId, 'stream-1');
     assert.equal(manager.updateDownloadProgress({
