@@ -3229,8 +3229,6 @@
             // Mémorisation silencieuse : aucune notification, fenêtre contextuelle
             // ou ouverture automatique de MPV lors de la détection d'un flux.
             detectedStreamId = stream.id;
-            const downloadButton = document.getElementById('download-detected-button');
-            if (downloadButton) downloadButton.classList.remove('hidden');
         }
 
         async function playDetectedStream() {
