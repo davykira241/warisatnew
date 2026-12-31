@@ -137,6 +137,18 @@ public class MainActivity extends BridgeActivity {
         return getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
     }
 
+    private String getWarisatDeviceDisplayName() {
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        String hardware = model;
+        if (!manufacturer.isEmpty() && !model.toLowerCase().startsWith(manufacturer.toLowerCase())) {
+            hardware = (manufacturer + " " + model).trim();
+        }
+        String deviceType = isAndroidTV() ? "WariSat Android TV" : "WariSat Android";
+        String fullName = hardware.isEmpty() ? deviceType : deviceType + " · " + hardware;
+        return fullName.length() > 80 ? fullName.substring(0, 80) : fullName;
+    }
+
     private final class WarisatNativeUI {
         @JavascriptInterface
         public boolean isAndroidTV() {
@@ -146,6 +158,11 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String getDeviceId(String legacyDeviceId) {
             return MainActivity.this.getPersistentWarisatDeviceId(legacyDeviceId);
+        }
+
+        @JavascriptInterface
+        public String getDeviceName() {
+            return MainActivity.this.getWarisatDeviceDisplayName();
         }
 
         @JavascriptInterface

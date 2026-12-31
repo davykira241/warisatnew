@@ -47,7 +47,8 @@ test("Android can explicitly recover its primary slot after an identity change",
   const recoverySql = fs.readFileSync(path.join(repositoryRoot, "supabase/device-session-primary-recovery.sql"), "utf8");
   assert.ok(html.includes("supabaseClient.rpc('recover_warisat_primary_device'"));
   assert.ok(html.includes("device-primary-recovery-pending"));
-  assert.ok(html.includes("device-primary-recovery-settings"));
+  assert.ok(html.includes("device-primary-transfer-current"));
+  assert.ok(!html.includes("device-primary-recovery-settings"), "the settings action uses the general primary transfer flow");
   assert.ok(html.includes("retryPendingDeviceSession()"));
   assert.ok(recoverySql.includes("auth.jwt() ->> 'auth_time'"));
   assert.ok(recoverySql.includes("auth.jwt() -> 'amr'"));
@@ -60,6 +61,20 @@ test("Android can explicitly recover its primary slot after an identity change",
   assert.ok(recoverySql.includes("auth_session_id = v_auth_session_id"));
   assert.ok(recoverySql.includes("revoke all on function public.recover_warisat_primary_device(uuid) from public, anon"));
   assert.ok(recoverySql.includes("grant execute on function public.recover_warisat_primary_device(uuid) to authenticated"));
+});
+
+test("Android device entries expose a model-specific name and support primary-role transfer", () => {
+  const patcher = fs.readFileSync(path.join(repositoryRoot, "scripts/patch-android-mainactivity.cjs"), "utf8");
+  const transferSql = fs.readFileSync(path.join(repositoryRoot, "supabase/device-primary-transfer.sql"), "utf8");
+  assert.ok(html.includes("window.WarisatNativeUI?.getDeviceName?.()"));
+  assert.ok(html.includes("promote.textContent = 'Définir principal'"));
+  assert.ok(html.includes("supabaseClient.rpc('transfer_warisat_primary_device'"));
+  assert.ok(patcher.includes("Build.MODEL"));
+  assert.ok(patcher.includes("Build.MANUFACTURER"));
+  assert.ok(patcher.includes("getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)"));
+  assert.ok(patcher.includes("public String getDeviceName()"));
+  assert.ok(transferSql.includes("interval '15 minutes'"));
+  assert.ok(transferSql.includes("session_row.auth_session_id = v_auth_session_id"));
 });
 
 test("Android fullscreen toggle uses the native immersive window, not DOM fullscreen", () => {
