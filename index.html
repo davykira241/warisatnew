@@ -1667,10 +1667,24 @@
                     item.appendChild(details);
 
                     if (isCurrent && !pending) {
+                        const currentActions = document.createElement('div');
+                        currentActions.className = 'flex shrink-0 items-center gap-2';
                         const current = document.createElement('span');
-                        current.className = 'shrink-0 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300';
+                        current.className = 'rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300';
                         current.textContent = currentDeviceIsPrimary ? 'Appareil principal' : 'Cet appareil';
-                        item.appendChild(current);
+                        currentActions.appendChild(current);
+                        if (!currentDeviceIsPrimary && ['android', 'windows', 'macos', 'linux'].includes(device.platform)) {
+                            const promote = document.createElement('button');
+                            promote.id = 'device-primary-transfer-current';
+                            promote.type = 'button';
+                            promote.className = 'rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-2 text-[10px] font-semibold text-amber-100 hover:bg-amber-400/20';
+                            promote.textContent = 'Définir principal';
+                            promote.addEventListener('click', () => {
+                                void transferWarisatPrimaryDevice();
+                            });
+                            currentActions.appendChild(promote);
+                        }
+                        item.appendChild(currentActions);
                     } else if (device.is_primary) {
                         const primary = document.createElement('span');
                         primary.className = 'shrink-0 rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300';
@@ -1720,6 +1734,28 @@
             } catch (error) {
                 console.error('Révocation de l’appareil impossible :', error);
                 showToast('Déconnexion impossible : ' + (error.message || 'erreur serveur'));
+            }
+        }
+
+        async function transferWarisatPrimaryDevice() {
+            if (!supabaseClient || !currentDeviceSessionRegistered) return;
+            if (!window.confirm(
+                'Définir cet appareil comme appareil principal ? Il pourra ensuite gérer et déconnecter les autres appareils. Une reconnexion récente est requise.'
+            )) return;
+            try {
+                const { data, error } = await supabaseClient.rpc('transfer_warisat_primary_device', {
+                    p_device_id: getWarisatDeviceId()
+                });
+                if (error) throw error;
+                if (!data?.transferred) {
+                    showToast(data?.message || 'Le transfert du rôle principal est impossible.');
+                    return;
+                }
+                showToast('Cet appareil est maintenant l’appareil principal.');
+                await loadDeviceSessions('device-sessions-list');
+            } catch (error) {
+                console.error('Transfert du rôle principal impossible :', error);
+                showToast('Transfert impossible : ' + (error.message || 'erreur serveur'));
             }
         }
 
