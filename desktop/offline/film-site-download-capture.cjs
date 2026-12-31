@@ -7,11 +7,13 @@ class FilmSiteDownloadCapture {
         getFilmsWebContents = () => null,
         getDownloadManager = () => null,
         getOfflineAccess = async () => ({ allowed: false }),
+        getFilmMetadata = async () => null,
         onError = () => {}
     } = {}) {
         this.getFilmsWebContents = getFilmsWebContents;
         this.getDownloadManager = getDownloadManager;
         this.getOfflineAccess = getOfflineAccess;
+        this.getFilmMetadata = typeof getFilmMetadata === 'function' ? getFilmMetadata : async () => null;
         this.onError = typeof onError === 'function' ? onError : () => {};
         this.session = null;
         this.pendingSignedDownloads = new Map();
@@ -159,6 +161,7 @@ class FilmSiteDownloadCapture {
                 }
             });
 
+            void this.captureFilmMetadata(manager, started.id, filmContents);
             void this.authorizeAndResume(item, manager, started);
             return true;
         } catch (error) {
@@ -168,6 +171,20 @@ class FilmSiteDownloadCapture {
             }
             this.reportError(error);
             return false;
+        }
+    }
+
+    async captureFilmMetadata(manager, id, webContents) {
+        try {
+            const metadata = await this.getFilmMetadata(webContents);
+            if (metadata && typeof manager?.setExternalDownloadMetadata === 'function') {
+                await manager.setExternalDownloadMetadata(id, metadata);
+            }
+            return metadata || null;
+        } catch {
+            // Les métadonnées sont facultatives : une page qui ne les expose pas
+            // ne doit jamais interrompre ni retarder le téléchargement vidéo.
+            return null;
         }
     }
 
