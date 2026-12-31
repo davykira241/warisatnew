@@ -5,7 +5,15 @@ function buildOfflineAccessRecord(profile, now = Date.now()) {
     if (!profile || typeof profile !== 'object') return null;
     const userId = String(profile.userId || profile.id || '').trim();
     const email = String(profile.email || '').trim().toLowerCase();
-    const expiresAt = Number(profile.expiresAt);
+    const rawExpiresAt = profile.expiresAt;
+    let expiresAt = Number(rawExpiresAt);
+    if (!Number.isFinite(expiresAt) && typeof rawExpiresAt === 'string') {
+        expiresAt = Date.parse(rawExpiresAt);
+    } else if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt < 1e12) {
+        // Accepter les timestamps Unix en secondes, puis stocker des millisecondes.
+        expiresAt *= 1000;
+    }
+    if (rawExpiresAt instanceof Date) expiresAt = rawExpiresAt.getTime();
     if (!userId || userId.length > 128 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
         !Number.isFinite(expiresAt) || expiresAt <= now || profile.blocked === true ||
         profile.isAdmin === true) return null;
