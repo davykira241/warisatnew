@@ -367,6 +367,65 @@ test('rejects encrypted HLS playlists without exposing key URIs in analysis outp
 });
 
 
+test('applique les métadonnées et jaquettes aux téléchargements WariSat standards', async () => {
+    const rootPath = await fs.mkdtemp(path.join(os.tmpdir(), 'warisat-standard-metadata-'));
+    const bytes = Buffer.from('standard-video-bytes');
+    const imageBytes = Buffer.from('cached-poster');
+    const streamManager = {
+        streamProxy: { port: 43215 },
+        async prepareBrowserPlayback() {
+            return { url: 'http://127.0.0.1:43215/s/standard-metadata', proxied: true };
+        }
+    };
+    const electronSession = {
+        async fetch(url) {
+            if (url.includes('/poster.jpg')) {
+                return new Response(imageBytes, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+            }
+            return new Response(bytes, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(bytes.length) } });
+        }
+    };
+    const updated = [];
+    const manager = new OfflineDownloadManager({
+        rootPath, electronSession, streamManager, maxBytes: 1024,
+        onMetadataUpdated: item => updated.push(item.id)
+    });
+    try {
+        await manager.initialize();
+        const started = await manager.startDownload({
+            stream: { url: 'https://cdn.example/standard.mp4', mimeType: 'video/mp4' },
+            title: 'Nom de fichier'
+        });
+        assert.equal((await manager.setDownloadMetadata(started.id, {
+            title: 'Titre enrichi',
+            overview: 'Synopsis local.',
+            releaseDate: '2022-05-01',
+            genres: ['Aventure'],
+            posterUrl: 'https://cdn.films.example/poster.jpg'
+        })).pending, true);
+
+        let snapshot = manager.listDownloads();
+        for (let attempt = 0; attempt < 100 && snapshot.active.length; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            snapshot = manager.listDownloads();
+        }
+        for (let attempt = 0; attempt < 50 && !snapshot.items[0]?.posterUrl?.includes('/cover/'); attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            snapshot = manager.listDownloads();
+        }
+        assert.equal(snapshot.active.length, 0);
+        assert.equal(snapshot.items[0].title, 'Titre enrichi');
+        assert.equal(snapshot.items[0].metadata.year, '2022');
+        assert.match(snapshot.items[0].posterUrl, /\\/cover\\/.+\\/poster$/);
+        assert.ok(updated.includes(started.id));
+        const cover = await fetch(snapshot.items[0].posterUrl);
+        assert.deepEqual(Buffer.from(await cover.arrayBuffer()), imageBytes);
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath, { recursive: true, force: true });
+    }
+});
+
 test('imports a native Films site MKV into the Offline library and reports progress', async () => {
     const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-native-film-download-'));
     const events=[];
