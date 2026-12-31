@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const { AdblockSettings } = require('./adblock-settings.cjs');
+const { isSignedFilmDownloadUrl } = require('../offline/signed-film-download-url.cjs');
 const { FilterListManager } = require('./filter-list-manager.cjs');
 const { WhitelistManager } = require('./whitelist-manager.cjs');
 const { StatisticsManager } = require('./statistics-manager.cjs');
@@ -84,6 +85,7 @@ class AdblockManager {
         userDataPath,
         onError = console.error,
         onStatusChange = () => {},
+        allowSignedDownloadRequest = () => false,
         filterListManager
     }) {
         this.session = electronSession;
@@ -91,6 +93,9 @@ class AdblockManager {
         this.coordinator = webRequestCoordinator;
         this.onError = onError;
         this.onStatusChange = onStatusChange;
+        this.allowSignedDownloadRequest = typeof allowSignedDownloadRequest === 'function'
+            ? allowSignedDownloadRequest
+            : () => false;
         const adblockDirectory = path.join(userDataPath, 'adblock');
         this.settings = new AdblockSettings(path.join(adblockDirectory, 'settings.json'));
         this.whitelist = new WhitelistManager(path.join(adblockDirectory, 'whitelist.json'));
@@ -206,6 +211,8 @@ class AdblockManager {
 
     async onBeforeRequest(details) {
         if (!this.ready || !this.settings.value.enabled) return {};
+        // Exception minimale : URL signée /dl/ et identifiant du WebContents Films uniquement.
+        if (isSignedFilmDownloadUrl(details.url) && this.allowSignedDownloadRequest(details)) return {};
 
         const sourceUrl = getTopFrameUrl(details) || details.referrer || '';
         if (sourceUrl && this.whitelist.has(sourceUrl)) return {};

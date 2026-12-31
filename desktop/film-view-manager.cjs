@@ -13,7 +13,7 @@ function isNavigationAbortedError(error) {
 const DEFAULT_FILMS_URL = 'https://french-stream.net';
 
 class FilmViewManager {
-    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {}, shouldBlockPopup = () => false, onDirectMediaPopup = () => {} }) {
+    constructor({ getWindow, partition, onStateChange = () => {}, onWebContentsCreated = () => {}, onWebContentsDestroyed = () => {}, shouldBlockPopup = () => false, onSignedDownloadPopup = () => false, onDirectMediaPopup = () => {} }) {
         if (typeof getWindow !== 'function') {
             throw new TypeError('getWindow doit être une fonction.');
         }
@@ -24,6 +24,7 @@ class FilmViewManager {
         this.onWebContentsCreated = onWebContentsCreated;
         this.onWebContentsDestroyed = onWebContentsDestroyed;
         this.shouldBlockPopup = shouldBlockPopup;
+        this.onSignedDownloadPopup = onSignedDownloadPopup;
         this.onDirectMediaPopup = onDirectMediaPopup;
         this.view = null;
         this.loadingPromise = null;
@@ -93,6 +94,16 @@ class FilmViewManager {
     }
 
     handleWindowOpen(contents, details = {}) {
+        // Les URL signées SD/HD démarrent un téléchargement natif dans cette vue,
+        // sans ouvrir une fenêtre secondaire ni naviguer vers le CDN.
+        try {
+            if (this.onSignedDownloadPopup(details.url, contents, details) === true) {
+                return { action: 'deny' };
+            }
+        } catch (error) {
+            console.warn('Démarrage du téléchargement signé impossible :', error.message);
+        }
+
         const targetUrl = normalizeHttpUrl(details.url);
         if (!targetUrl) return { action: 'deny' };
 

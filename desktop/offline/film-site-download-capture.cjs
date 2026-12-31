@@ -1,5 +1,7 @@
 'use strict';
 
+const { isSignedFilmDownloadUrl } = require('./signed-film-download-url.cjs');
+
 class FilmSiteDownloadCapture {
     constructor({
         getFilmsWebContents = () => null,
@@ -23,6 +25,77 @@ class FilmSiteDownloadCapture {
         this.session = electronSession;
         this.session.on('will-download', this.handleWillDownload);
         return true;
+    }
+
+    trackSignedDownload(value) {
+        if (!isSignedFilmDownloadUrl(value)) return false;
+        const now = Date.now();
+        for (const [url, pending] of this.pendingSignedDownloads) {
+            if (!pending || now - pending.startedAt > 2 * 60 * 60 * 1000) {
+                this.pendingSignedDownloads.delete(url);
+            }
+        }
+        if (this.pendingSignedDownloads.has(value)) return false;
+        this.pendingSignedDownloads.set(value, { startedAt: now });
+        while (this.pendingSignedDownloads.size > 20) {
+            this.pendingSignedDownloads.delete(this.pendingSignedDownloads.keys().next().value);
+        }
+        return true;
+    }
+
+    forgetSignedDownload(value) {
+        if (typeof value !== 'string') return false;
+        return this.pendingSignedDownloads.delete(value);
+    }
+
+    handleRequestCompleted(details = {}) {
+        const value = typeof details.url === 'string' ? details.url : '';
+        if (!this.pendingSignedDownloads.has(value)) return false;
+        const status = Number(details.statusCode || 0);
+        if (status === 403 || status === 410) {
+            this.pendingSignedDownloads.delete(value);
+            this.reportError({
+                code: 'token-expired',
+                message: 'Le lien de téléchargement signé a expiré ou a été refusé (HTTP ' + status + '). Retournez au lecteur Films et recliquez sur SD/HD pour générer un nouveau lien.'
+            });
+            return true;
+        }
+        if (status >= 200 && status < 300) {
+            this.pendingSignedDownloads.delete(value);
+            return true;
+        }
+        if (status >= 400) {
+            this.pendingSignedDownloads.delete(value);
+            this.reportError({
+                code: 'http-error',
+                message: 'Le serveur de téléchargement a répondu HTTP ' + status + '. Retournez au lecteur Films puis relancez le téléchargement.'
+            });
+            return true;
+        }
+        return false;
+    }
+
+    handleRequestError(details = {}) {
+        const value = typeof details.url === 'string' ? details.url : '';
+        if (!this.pendingSignedDownloads.has(value)) return false;
+        this.pendingSignedDownloads.delete(value);
+        const reason = String(details.error || '');
+        this.reportError({
+            code: 'network-error',
+            message: reason.includes('ERR_ABORTED')
+                ? 'La demande de téléchargement a été interrompue. Recliquez sur SD/HD dans le lecteur Films.'
+                : 'La connexion au serveur de téléchargement a échoué. Vérifiez la route réseau/VPN puis recliquez sur SD/HD.'
+        });
+        return true;
+    }
+
+    clearSignedDownloadItem(item) {
+        const chain = [];
+        try {
+            if (typeof item?.getURL === 'function') chain.push(item.getURL());
+            if (typeof item?.getURLChain === 'function') chain.push(...item.getURLChain());
+        } catch {}
+        for (const value of chain) this.forgetSignedDownload(value);
     }
 
     handleWillDownload(_event, item, webContents) {

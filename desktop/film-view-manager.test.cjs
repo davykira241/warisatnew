@@ -125,6 +125,45 @@ test('les fenêtres secondaires ne remplacent jamais le serveur Films, bloqueur 
     assert.equal(loadAttempts, 0);
 });
 
+test('les URL VIDZY signées du chemin /dl/ sont routées avant le bloqueur de popup', () => {
+    const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    const moduleStub = { exports: {} };
+    const fakeRequire = id => {
+        if (id === 'electron') return { WebContentsView: class WebContentsView {} };
+        if (id === 'node:path') return path;
+        if (id === './film-download-assistant.cjs') return require(path.join(projectRoot, 'desktop/film-download-assistant.cjs'));
+        if (id === './security/url-validator.cjs') return {
+            normalizeHttpUrl: value => {
+                try {
+                    const url = new URL(value);
+                    return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+                } catch { return null; }
+            }
+        };
+        throw new Error('Module inattendu dans le test : ' + id);
+    };
+    vm.runInNewContext(source, { module: moduleStub, exports: moduleStub.exports, require: fakeRequire, console, URL });
+    const { FilmViewManager } = moduleStub.exports;
+    const events = [];
+    const manager = new FilmViewManager({
+        getWindow: () => null,
+        partition: 'persist:test',
+        shouldBlockPopup: () => { events.push('adblock'); return true; },
+        onSignedDownloadPopup: (url, contents, details) => {
+            events.push(['signed-download', url, contents, details.referrer.url]);
+            return url.startsWith('https://u14.vidzy.org/dl/');
+        },
+        onDirectMediaPopup: () => { events.push('generic-media'); return true; }
+    });
+    const contents = { getURL: () => 'https://films.example/watch/1' };
+    const signedUrl = 'https://u14.vidzy.org/dl/asset/sd.mp4?e=1798768231&r=1048576&t=g&s=signature&fn=';
+    const result = manager.handleWindowOpen(contents, {
+        url: signedUrl, referrer: { url: 'https://player.example/embed/1' }
+    });
+    assert.deepEqual(result, { action: 'deny' });
+    assert.deepEqual(events, [['signed-download', signedUrl, contents, 'https://player.example/embed/1']]);
+});
+
 test('le plein écran HTML du serveur Films est relayé à la fenêtre hôte', () => {
     const source = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
     const moduleStub = { exports: {} };

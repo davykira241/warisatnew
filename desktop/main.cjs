@@ -22,6 +22,7 @@ const { OfflineDownloadManager } = require('./offline/offline-download-manager.c
 const { N_m3u8DlRunner } = require('./offline/n-m3u8dl-runner.cjs');
 const { FilmDownloadSourceCache } = require('./offline/film-download-source-cache.cjs');
 const { FilmSiteDownloadCapture } = require('./offline/film-site-download-capture.cjs');
+const { isSignedFilmDownloadUrl, buildSignedFilmDownloadHeaders } = require('./offline/signed-film-download-url.cjs');
 const { buildOfflineAccessRecord, validateOfflineAccessRecord } = require('./offline/offline-access.cjs');
 
 const browserPartition = 'persist:warisat-beta3-vypn-lab';
@@ -299,6 +300,7 @@ function createWindow() {
         partition: browserPartition,
         onStateChange: state => sendToMain('film-view:state-changed', state),
         onWebContentsCreated: webContents => {
+            filmSiteDownloadCapture?.attach(webContents.session);
             filmMonitor?.detach();
             filmMonitor = new DevtoolsMonitor(webContents, {
                 onMediaDetected: stream => {
@@ -326,6 +328,30 @@ function createWindow() {
         shouldBlockPopup: (url, referrer) => Boolean(
             adBlockManager?.shouldBlockPopup(url, referrer)
         ),
+        onSignedDownloadPopup: (rawUrl, webContents, details) => {
+            if (!isSignedFilmDownloadUrl(rawUrl)) return false;
+            if (!webContents || webContents.isDestroyed?.() || webContents !== filmViewManager?.webContents) return false;
+            const capture = filmSiteDownloadCapture;
+            if (!capture || typeof capture.trackSignedDownload !== 'function') {
+                sendToMain('offline:download-error', {
+                    code: 'download-unavailable',
+                    message: 'Le gestionnaire de téléchargements Films n’est pas prêt. Rechargez le lecteur puis réessayez.'
+                });
+                return true;
+            }
+            // Garder l’URL signée exacte : la même vue et sa session réutilisent les cookies.
+            // Seuls le Referer du clic et le User-Agent de cette vue sont repris.
+            if (!capture.trackSignedDownload(rawUrl)) return true;
+            try {
+                webContents.downloadURL(rawUrl, {
+                    headers: buildSignedFilmDownloadHeaders(webContents, details)
+                });
+            } catch (error) {
+                capture.forgetSignedDownload(rawUrl);
+                capture.reportError(error);
+            }
+            return true;
+        },
         onDirectMediaPopup: url => {
             if (!isDirectMediaUrl(url)) return false;
             return Boolean(filmMonitor?.offerPopup(url));
@@ -776,6 +802,11 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         ipcMain,
         webRequestCoordinator,
         userDataPath: app.getPath('userData'),
+        allowSignedDownloadRequest: details => {
+            const contents = filmViewManager?.webContents;
+            return Boolean(contents && !contents.isDestroyed?.() &&
+                details.webContentsId === contents.id && isSignedFilmDownloadUrl(details.url));
+        },
         onStatusChange: status => sendToMain('adblock-status-changed', status),
         onError: (error, source) => {
             console.error(`Erreur Adblock (${source}):`, error.message);
@@ -843,7 +874,14 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         getOfflineAccess: readOfflineEntitlement,
         onError: error => sendToMain('offline:download-error', error)
     });
-    filmSiteDownloadCapture.attach(browserSession);
+    webRequestCoordinator.addHandler('completed', 'signed-film-download-completed', details => {
+        filmSiteDownloadCapture?.handleRequestCompleted(details);
+        return {};
+    });
+    webRequestCoordinator.addHandler('errorOccurred', 'signed-film-download-network-error', details => {
+        filmSiteDownloadCapture?.handleRequestError(details);
+        return {};
+    });
     createWindow();
 
     app.on('activate', () => {

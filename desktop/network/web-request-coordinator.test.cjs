@@ -5,7 +5,7 @@ const { WebRequestCoordinator } = require('./web-request-coordinator.cjs');
 test('coordinates a single Electron listener per event and composes request headers', async () => {
     const calls = new Map();
     const webRequest = {};
-    for (const method of ['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived']) {
+    for (const method of ['onBeforeRequest', 'onBeforeSendHeaders', 'onHeadersReceived', 'onCompleted', 'onErrorOccurred']) {
         webRequest[method] = (...args) => {
             calls.set(method, (calls.get(method) || 0) + 1);
             if (args[0] !== null) webRequest[`${method}Listener`] = args[1];

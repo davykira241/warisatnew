@@ -1,8 +1,12 @@
 const EVENTS = {
     beforeRequest: 'onBeforeRequest',
     beforeSendHeaders: 'onBeforeSendHeaders',
-    headersReceived: 'onHeadersReceived'
+    headersReceived: 'onHeadersReceived',
+    completed: 'onCompleted',
+    errorOccurred: 'onErrorOccurred'
 };
+
+const CALLBACK_EVENTS = new Set(['beforeRequest', 'beforeSendHeaders', 'headersReceived']);
 
 class WebRequestCoordinator {
     constructor(electronSession, { onError = console.error } = {}) {
@@ -16,6 +20,10 @@ class WebRequestCoordinator {
     attach() {
         for (const [event, method] of Object.entries(EVENTS)) {
             const listener = (details, callback) => {
+                if (!CALLBACK_EVENTS.has(event)) {
+                    void this.dispatch(event, details).catch(error => this.onError(error, event));
+                    return;
+                }
                 let called = false;
                 const finish = response => {
                     if (called) return;

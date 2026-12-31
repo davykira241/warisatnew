@@ -126,6 +126,33 @@ test('cancels an unsupported native download and reports a recoverable error', a
 });
 
 
+test('un HTTP 403 ou 410 sur une URL signée signale une expiration sans exposer son jeton', () => {
+    const errors = [];
+    const capture = new FilmSiteDownloadCapture({ onError: error => errors.push(error) });
+    const url = 'https://u14.vidzy.org/dl/asset/sd.mp4?e=1798768231&r=1048576&t=g&s=very-secret-token&fn=';
+    assert.equal(capture.trackSignedDownload(url), true);
+    assert.equal(capture.handleRequestCompleted({ url, statusCode: 403 }), true);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, 'token-expired');
+    assert.match(errors[0].message, /recliquez sur SD\/HD/);
+    assert.doesNotMatch(errors[0].message, /very-secret-token/);
+    assert.equal(capture.trackSignedDownload(url), true);
+    assert.equal(capture.handleRequestCompleted({ url, statusCode: 410 }), true);
+    assert.equal(errors.length, 2);
+    capture.dispose();
+});
+
+test('une réponse 200/206 clôt le suivi du lien signé sans erreur', () => {
+    const errors = [];
+    const capture = new FilmSiteDownloadCapture({ onError: error => errors.push(error) });
+    const url = 'https://u14.vidzy.org/dl/asset/sd.mp4?e=1798768231&s=signature';
+    assert.equal(capture.trackSignedDownload(url), true);
+    assert.equal(capture.handleRequestCompleted({ url, statusCode: 206 }), true);
+    assert.equal(capture.handleRequestCompleted({ url, statusCode: 403 }), false);
+    assert.deepEqual(errors, []);
+    capture.dispose();
+});
+
 test('wires the native Films download capture into Electron session and the Offline notification channel', () => {
     const fs = require('node:fs');
     const path = require('node:path');
@@ -134,7 +161,10 @@ test('wires the native Films download capture into Electron session and the Offl
     const preload = fs.readFileSync(path.join(root, 'desktop/preload.cjs'), 'utf8');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     assert.match(main, /new FilmSiteDownloadCapture/);
-    assert.match(main, /filmSiteDownloadCapture\.attach\(browserSession\)/);
+    assert.match(main, /filmSiteDownloadCapture\?\.attach\(webContents\.session\)/);
+    assert.doesNotMatch(main, /filmSiteDownloadCapture\.attach\(browserSession\)/);
+    assert.match(main, /webContents\.downloadURL\(rawUrl/);
+    assert.match(main, /isSignedFilmDownloadUrl\(rawUrl\)/);
     assert.match(main, /getFilmsWebContents:\s*\(\)\s*=>\s*filmViewManager\?\.webContents/);
     assert.match(main, /filmDownloadSourceCache\.getRelatedCandidates\(streamId\)/);
     assert.match(main, /offlineDownloadManager\.inspectDownloadSources\(candidates\)/);
