@@ -39,3 +39,27 @@ test('MPV fallback uses structured IPC events rather than human log parsing', ()
     assert.match(manager, /file_error/);
     assert.doesNotMatch(manager, /log-message|request_log_messages/);
 });
+
+
+test('the isolated Films download overlay and preload are syntactically valid and sandboxed', () => {
+    const preloadPath = 'desktop/film-download-overlay-preload.cjs';
+    const preload = fs.readFileSync(path.join(projectRoot, preloadPath), 'utf8');
+    assert.doesNotThrow(() => new vm.Script(preload, { filename: preloadPath }));
+
+    const overlayPath = 'desktop/film-download-overlay.html';
+    const overlay = fs.readFileSync(path.join(projectRoot, overlayPath), 'utf8');
+    const scripts = [...overlay.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+        .map(match => match[1])
+        .filter(script => script.trim());
+    assert.equal(scripts.length, 1, 'L’assistant flottant doit avoir un script applicatif unique.');
+    assert.doesNotThrow(() => new vm.Script(scripts[0], { filename: overlayPath + ':inline-script' }));
+    assert.match(scripts[0], /warisatFilmDownload/);
+    assert.match(scripts[0], /onProgress/);
+
+    const manager = fs.readFileSync(path.join(projectRoot, 'desktop/film-view-manager.cjs'), 'utf8');
+    assert.match(manager, /contextIsolation:\s*true/);
+    assert.match(manager, /nodeIntegration:\s*false/);
+    assert.match(manager, /sandbox:\s*true/);
+    assert.match(manager, /film-download-overlay-preload\.cjs/);
+    assert.match(manager, /film-download-overlay\.html/);
+});
