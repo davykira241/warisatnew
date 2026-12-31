@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const ENGINES = new Set(['mpv', 'browser']);
 const FAILURE_CATEGORIES = new Set([
-    'format', 'decoder', 'unsupported', 'network', 'server',
+    'format', 'decoder', 'unsupported', 'network', 'server', 'proxy',
     'authentication', 'crash', 'cancelled', 'unknown'
 ]);
 const MAX_PROFILES = 250;
@@ -226,7 +226,7 @@ class MediaAiEngine {
         if (!ENGINES.has(plan.fallbackEngine) || plan.fallbackEngine === fromEngine) return false;
         if (plan.customHeadersRequired) return false;
         const category = FAILURE_CATEGORIES.has(failureCategory) ? failureCategory : 'unknown';
-        return ['format', 'decoder', 'unsupported', 'crash'].includes(category);
+        return ['format', 'decoder', 'unsupported', 'crash', 'proxy'].includes(category);
     }
 
     async recordOutcome({ plan, engine, success, failureCategory = 'unknown', startupMs } = {}) {
