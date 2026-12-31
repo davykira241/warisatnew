@@ -183,6 +183,8 @@ test('wires the native Films download capture into Electron session and the Offl
     assert.match(main, /filmSiteDownloadCapture\?\.attach\(webContents\.session\)/);
     assert.doesNotMatch(main, /filmSiteDownloadCapture\.attach\(browserSession\)/);
     assert.match(main, /webContents\.downloadURL\(rawUrl/);
+    assert.match(main, /signedFilmDownload = isSignedFilmDownloadUrl\(details\.url\)/);
+    assert.match(main, /signedFilmDownload\s*\?\s*\{ requestHeaders: details\.requestHeaders \}/);
     assert.match(main, /isSignedFilmDownloadUrl\(rawUrl\)/);
     assert.match(main, /getFilmsWebContents:\s*\(\)\s*=>\s*filmViewManager\?\.webContents/);
     assert.match(main, /filmDownloadSourceCache\.getRelatedCandidates\(streamId\)/);
