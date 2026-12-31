@@ -408,8 +408,8 @@ test('rejects unsupported native site downloads and enforces the existing 20 GB 
     });
     try {
         await manager.initialize();
-        await assert.rejects(manager.startExternalDownload({fileName:'page.html',mimeType:'text/html'}),/format vidéo accepté/);
-        await assert.rejects(manager.startExternalDownload({fileName:'film.mp4',mimeType:'video/mp4',totalBytes:17}),/limite de stockage/);
+        assert.throws(() => manager.startExternalDownload({fileName:'page.html',mimeType:'text/html'}),/format vidéo accepté/);
+        assert.throws(() => manager.startExternalDownload({fileName:'film.mp4',mimeType:'video/mp4',totalBytes:17}),/limite de stockage/);
     } finally {
         await manager.close();
         await fs.rm(rootPath,{recursive:true,force:true});
