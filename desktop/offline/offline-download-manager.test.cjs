@@ -365,3 +365,55 @@ test('rejects encrypted HLS playlists without exposing key URIs in analysis outp
         assert.equal(JSON.stringify(result).includes('private-key'),false);
     } finally { await manager.close(); await fs.rm(rootPath,{recursive:true,force:true}); }
 });
+
+
+test('imports a native Films site MKV into the Offline library and reports progress', async () => {
+    const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-native-film-download-'));
+    const events=[];
+    const manager=new OfflineDownloadManager({
+        rootPath,electronSession:{},streamManager:{streamProxy:{port:43210}},maxBytes:1024
+    });
+    manager.onProgress=event=>events.push(event);
+    try {
+        await manager.initialize();
+        const started=await manager.startExternalDownload({
+            fileName:'Le Film Complet.mkv',mimeType:'application/octet-stream',totalBytes:20
+        });
+        assert.equal(manager.listDownloads().active[0].source,'site');
+        assert.equal(manager.reportExternalDownloadProgress(started.id,10,20),true);
+        await fs.writeFile(started.filePath,Buffer.from('native-site-video'));
+        const record=await manager.completeExternalDownload(started.id);
+        assert.equal(record.kind,'file');
+        assert.match(record.entryName,/\\.mkv$/i);
+        assert.equal(manager.listDownloads().active.length,0);
+        assert.equal(manager.listDownloads().items.length,1);
+        assert.ok(events.some(event=>event.source==='site'&&event.state==='downloading'));
+        assert.ok(events.some(event=>event.source==='site'&&event.state==='completed'));
+        const response=await fetch(manager.getPlaybackUrl(started.id));
+        assert.equal(await response.text(),'native-site-video');
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath,{recursive:true,force:true});
+    }
+});
+
+test('rejects unsupported native site downloads and enforces the existing 20 GB size limit', async () => {
+    const rootPath=await fs.mkdtemp(path.join(os.tmpdir(),'warisat-native-film-reject-'));
+    const manager=new OfflineDownloadManager({
+        rootPath,electronSession:{},streamManager:{streamProxy:{port:43211}},maxBytes:16
+    });
+    try {
+        await manager.initialize();
+        await assert.rejects(manager.startExternalDownload({fileName:'page.html',mimeType:'text/html'}),/format vidéo accepté/);
+        await assert.rejects(manager.startExternalDownload({fileName:'film.mp4',mimeType:'video/mp4',totalBytes:17}),/limite de stockage/);
+    } finally {
+        await manager.close();
+        await fs.rm(rootPath,{recursive:true,force:true});
+    }
+});
+
+test('recognizes AVI direct files and opaque MKV response filenames', () => {
+    assert.equal(extensionForDirect('https://cdn.example/film.avi','application/octet-stream'),'avi');
+    assert.equal(extensionForDirect('https://cdn.example/download','video/x-msvideo'),'avi');
+    assert.equal(extensionForDirect('https://cdn.example/download.php','application/octet-stream',{'content-disposition':'attachment; filename="film.mkv"'}),'mkv');
+});
