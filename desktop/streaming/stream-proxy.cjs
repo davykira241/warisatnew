@@ -266,7 +266,7 @@ class StreamProxy {
 
     async resolveCookieHeader(session, target) {
         if (this.cookieResolver) {
-            const cacheKey = target.origin.toLowerCase();
+            const cacheKey = (target.origin + target.pathname).toLowerCase();
             const cached = this.cookieCache.get(cacheKey);
             let cookieJar = cached && cached.expiresAt > Date.now() ? cached.cookies : null;
             if (!cookieJar) {
