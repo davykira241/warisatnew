@@ -186,7 +186,7 @@ class FilmViewManager {
         if (!win || win.isDestroyed() || !overlay || overlay.webContents.isDestroyed()) return false;
         const [contentWidth, contentHeight] = win.getContentSize();
         const width = Math.min(316, Math.max(250, contentWidth - 24));
-        const height = this.downloadOverlayExpanded ? 255 : 60;
+        const height = this.downloadOverlayExpanded ? 285 : 60;
         const x = Math.max(8, contentWidth - width - 14);
         const y = Math.min(Math.max(48, 58), Math.max(8, contentHeight - height - 8));
         overlay.setBounds({
