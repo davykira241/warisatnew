@@ -241,7 +241,7 @@ test('la détection de flux alimente le bouton Télécharger de la barre sans la
     const scrollElementStart = normalizedHtml.lastIndexOf('<div', scrollStart);
     const scrollMarkup = normalizedHtml.slice(scrollElementStart, menuIndex);
     let scrollDepth = 0;
-    for (const tag of scrollMarkup.matchAll(/<\\/?div\\b[^>]*>/gi)) {
+    for (const tag of scrollMarkup.matchAll(/<\/?div\b[^>]*>/gi)) {
         scrollDepth += tag[0].startsWith('</') ? -1 : 1;
     }
     assert.equal(scrollDepth, 0, 'Le menu Télécharger doit être un frère de la zone à défilement horizontal, et non un de ses descendants.');
