@@ -30,6 +30,8 @@
     .progress{display:none;width:100%;height:5px;margin-top:7px;border-radius:99px;background:#393939;overflow:hidden}
     .progress.visible{display:block}
     .progress-fill{width:0;height:100%;background:#f5b444;transition:width .18s}
+    .progress.indeterminate .progress-fill{width:35%;animation:download-progress-slide 1.1s ease-in-out infinite alternate}
+    @keyframes download-progress-slide{from{transform:translateX(0)}to{transform:translateX(185%)}}
     .footer{margin-top:8px;color:#777;font-size:9px;letter-spacing:.1em;text-transform:uppercase}
 </style>
 </head>
@@ -131,7 +133,10 @@
         setMessage(update.message || 'Téléchargement en cours…');
         if (Number(update.totalBytes) > 0) {
             progress.classList.add('visible');
+            progress.classList.remove('indeterminate');
             progressFill.style.width = Math.min(100, Number(update.downloadedBytes) / Number(update.totalBytes) * 100) + '%';
+        } else if (Number(update.downloadedBytes) > 0) {
+            progress.classList.add('visible', 'indeterminate');
         }
         if (update.state === 'completed') {
             downloadButton.disabled = false;
