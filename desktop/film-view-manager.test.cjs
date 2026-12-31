@@ -425,3 +425,23 @@ test('le bouton de récupération de métadonnées cible le titre sélectionné 
     assert.match(main, /Aucune métadonnée détectable sur cette page/);
     assert.match(main, /ipcMain\.handle\('offline:update-metadata'/);
 });
+
+
+test('le lecteur Hors ligne bascule automatiquement vers MPV si Chromium ne décode pas le codec', () => {
+    const html = fs.readFileSync(path.join(projectRoot, 'index.html'), 'utf8');
+    const main = fs.readFileSync(path.join(projectRoot, 'desktop/main.cjs'), 'utf8');
+    const preload = fs.readFileSync(path.join(projectRoot, 'desktop/preload.cjs'), 'utf8');
+
+    const fallback = html.match(/async function fallbackOfflinePlaybackToMpv\(\) \{[\\s\\S]*?\n        \}/);
+    const videoError = html.match(/video\.addEventListener\('error', \(\) => \{[\\s\\S]*?\n            \}\);/);
+    const initialPlay = html.match(/await video\.play\(\);[\\s\\S]*?\n                \}/);
+
+    assert.ok(fallback, 'Le repli automatique vers MPV doit exister.');
+    assert.match(fallback[0], /playOfflineDownload\(id\)/);
+    assert.match(fallback[0], /closeOfflineInlinePlayer\(\)/);
+    assert.match(videoError?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
+    assert.match(initialPlay?.[0] || '', /NotSupportedError/);
+    assert.match(initialPlay?.[0] || '', /fallbackOfflinePlaybackToMpv\(\)/);
+    assert.match(preload, /playOfflineDownload: id => ipcRenderer\.invoke\('offline:play', id\)/);
+    assert.match(main, /ipcMain\.handle\('offline:play'[\\s\\S]*?mpvManager\.play\(\{ url \}\)/);
+});
