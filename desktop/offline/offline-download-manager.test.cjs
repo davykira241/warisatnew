@@ -409,7 +409,8 @@ test('applique les métadonnées et jaquettes aux téléchargements WariSat stan
             await new Promise(resolve => setTimeout(resolve, 10));
             snapshot = manager.listDownloads();
         }
-        for (let attempt = 0; attempt < 50 && !snapshot.items[0]?.posterUrl?.includes('/cover/'); attempt += 1) {
+        for (let attempt = 0; attempt < 50 &&
+            (!snapshot.items[0]?.posterUrl?.includes('/cover/') || !updated.includes(started.id)); attempt += 1) {
             await new Promise(resolve => setTimeout(resolve, 20));
             snapshot = manager.listDownloads();
         }
