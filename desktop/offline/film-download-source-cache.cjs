@@ -61,6 +61,41 @@ class FilmDownloadSourceCache {
         };
     }
 
+    getRelatedCandidates(id, { limit = 12, windowMs = 5 * 60 * 1000 } = {}) {
+        if (typeof id !== 'string' || !Number.isInteger(limit) || limit < 1 ||
+            !Number.isFinite(windowMs) || windowMs < 0) return [];
+        this.prune();
+        const reference = this.entries.get(id)?.stream;
+        if (!reference) return [];
+
+        const contextKey = stream => [
+            String(stream?.frameKey || stream?.frameId || stream?.frameUrl || ''),
+            String(stream?.pageUrl || '')
+        ].join('|');
+        const referenceKey = contextKey(reference);
+        const referenceTime = Number(reference.timestamp || reference.lastNotifiedAt || this.now());
+        const matches = [];
+
+        for (const [candidateId, entry] of this.entries) {
+            const candidate = entry?.stream;
+            if (!candidate || contextKey(candidate) !== referenceKey) continue;
+            const candidateTime = Number(candidate.timestamp || candidate.lastNotifiedAt || referenceTime);
+            if (candidateId !== id && Math.abs(referenceTime - candidateTime) > windowMs) continue;
+            matches.push({ id: candidateId, timestamp: candidateTime, stream: candidate });
+        }
+
+        matches.sort((left, right) => right.timestamp - left.timestamp);
+        const selected = matches.slice(0, limit);
+        if (!selected.some(item => item.id === id)) {
+            selected.push({ id, timestamp: referenceTime, stream: reference });
+        }
+        return selected.slice(0, limit).map(item => ({
+            ...item.stream,
+            headers: { ...(item.stream.headers || {}) },
+            responseHeaders: { ...(item.stream.responseHeaders || {}) }
+        }));
+    }
+
     prune() {
         const now = this.now();
         for (const [id, entry] of this.entries) {
