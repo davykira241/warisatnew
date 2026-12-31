@@ -182,8 +182,10 @@ class MpvManager {
                         this.onStateChange({
                             state: 'error',
                             engine: 'mpv',
-                            failureCategory: classifyFailure(message),
-                            message: 'MPV n’a pas pu décoder ou lire ce flux.'
+                            failureCategory: player.playbackStarted ? 'unknown' : classifyFailure(message),
+                            message: player.playbackStarted
+                                ? 'La lecture MPV s’est interrompue après son démarrage.'
+                                : 'MPV n’a pas pu ouvrir ou décoder ce flux.'
                         });
                         return;
                     }
